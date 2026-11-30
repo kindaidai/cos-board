@@ -1,7 +1,7 @@
 import {STATE,PHASE} from '../contract.js';
 import {leadAgent} from '../judge/lead-agent.js';
 import {heartbeatAlive} from './state.js';
-export function answerability({enabled,row,state,lead,herdr,ask,heartbeat,now}) {
+export function answerability({enabled,row,state,lead,herdr,ask,heartbeat,deliveryInProgress=false,now}) {
   const no=(code,reason)=>({ok:false,code,reason});
   if(enabled!==true)return no('disabled','ボードからの回答はまだ有効になっていません');
   if([STATE.DRAFT,STATE.DONE].includes(row.ledgerStateRaw)||!state?.structureTrusted||state.phase===PHASE.CANCEL)return no('task_inactive','このタスクは回答を受け付けていません');
@@ -12,6 +12,6 @@ export function answerability({enabled,row,state,lead,herdr,ask,heartbeat,now}) 
   if(ask.mixedProtocol)return no('mixed_protocol','依頼の形で届いた答えがあります。主担当の put を待っています');
   if(ask.rewritten)return no('ask_changed','公開後に問いが書き換えられました');
   if(ask.state!=='waiting')return no('already_answered','この問いは答え済みです');
-  if(!heartbeatAlive(heartbeat,lead,Number(now)))return no('no_waiter','主担当が待ち受けていません。CoS の画面で答えてください');
+  if(!heartbeatAlive(heartbeat,lead,Number(now))&&!deliveryInProgress)return no('no_waiter','主担当が待ち受けていません。CoS の画面で答えてください');
   return {ok:true};
 }

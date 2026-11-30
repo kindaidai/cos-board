@@ -120,3 +120,26 @@ test('--stopは従来どおり後続引数を無視する', async t => {
   const r=await run(['--stop','--unknown'],s.env);
   assert.equal(r.code,0,r.stderr);assert.match(r.stdout,/動いていません/);
 });
+
+test('--restartでanswersを変更し設定を表示する', {timeout:30000}, async t=>{
+ const s=await setup(t);assert.equal((await run(s.args,s.env)).code,0);
+ const r=await run(['--restart',...s.args,'--answers','off'],s.env);assert.equal(r.code,0,r.stderr);assert.match(r.stdout,/設定: answers=off/);
+ const b=await(await fetch(`http://127.0.0.1:${s.port}/api/board`)).json();assert.equal(b.settings.answers,'off');
+});
+test('--openはトークンを引数に出さず一時HTMLを1回開いて消す', {timeout:30000}, async t=>{
+ const s=await setup(t);const cmd=join(s.stateDir,'fake-open');
+ await writeFile(cmd,'#!/bin/bash\nprintf "%s\\n" "$@" > "$COS_BOARD_STATE_DIR/open-args"\ncat "$1" > "$COS_BOARD_STATE_DIR/open-copy"\n');await chmod(cmd,0o700);
+ const r=await run(['--open',...s.args],{...s.env,COS_BOARD_OPEN_CMD:cmd});assert.equal(r.code,0,r.stderr);
+ const token=await readFile(join(s.stateDir,'token'),'utf8'),args=await readFile(join(s.stateDir,'open-args'),'utf8');
+ assert.equal(args.trim().split('\n').length,1);assert.ok(!args.includes(token));assert.ok(!(r.stdout+r.stderr).includes(token));assert.match(await readFile(join(s.stateDir,'open-copy'),'utf8'),new RegExp('#token='+token));
+ await assert.rejects(readFile(args.trim()),{code:'ENOENT'});
+});
+test('--openはanswers offなら通常のURLを開く', {timeout:30000}, async t=>{
+ const s=await setup(t);const cmd=join(s.stateDir,'fake-open');await writeFile(cmd,'#!/bin/bash\nprintf "%s" "$1" > "$COS_BOARD_STATE_DIR/open-args"\n');await chmod(cmd,0o700);
+ const r=await run(['--open',...s.args,'--answers','off'],{...s.env,COS_BOARD_OPEN_CMD:cmd});assert.equal(r.code,0,r.stderr);assert.match(r.stdout,/回答は無効/);assert.equal(await readFile(join(s.stateDir,'open-args'),'utf8'),`http://127.0.0.1:${s.port}`);
+});
+test('起動時に5MBを超すログを1世代だけ回す', {timeout:30000}, async t=>{
+ const s=await setup(t);await writeFile(join(s.stateDir,'board.log'),'x'.repeat(5*1024*1024+1));await writeFile(join(s.stateDir,'board.log.1'),'old');
+ const r=await run(s.args,s.env);assert.equal(r.code,0,r.stderr);assert.equal((await readFile(join(s.stateDir,'board.log.1'))).length,5*1024*1024+1);
+ const {stat}=await import('node:fs/promises');assert.equal((await stat(join(s.stateDir,'board.log.1'))).mode&0o777,0o600);
+});

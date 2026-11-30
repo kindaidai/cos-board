@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {writeFile,readFile,readdir,symlink} from 'node:fs/promises';
+import {join} from 'node:path';
+import {setup,waitUntil} from './answer-helpers.js';
+import {runEvents} from '../src/watch/run.js';
+import {createEventStore} from '../src/watch/store.js';
+const snapshot=()=>({ledger:{ok:true},rows:[{id:'DEMO-101',workspace:''}],tasks:{'DEMO-101':{asks:[{number:1,protocol:2,openId:'o',state:'waiting',title:'秘密の問い'}]}},herdr:{workspaces:[],agents:[]}});
+async function fixture(t){const {root}=await setup(t);await writeFile(join(root,'ledger.md'),'ledger');return {cosRoot:root,stateDir:join(root,'state'),intervalMs:5,settleMs:10};}
+test('settle中の引き継ぎでは控えも項目も出さない',async t=>{
+ const options=await fixture(t);const result=await runEvents(options,{read:async()=>snapshot(),sleep:async()=>{await writeFile(join(options.cosRoot,'watch.pid'),'222\n');},pid:111});
+ assert.equal(result.code,3);assert.doesNotMatch(result.stdout,/^ask\t/m);assert.deepEqual(await readdir(join(options.stateDir,'events')),[]);
+});
+test('settle中に解決した問いは出さない',async t=>{
+ const options=await fixture(t),controller=new AbortController();let resolved=false;
+ const result=await runEvents({...options,signal:controller.signal},{read:async()=>{const s=snapshot();if(resolved)s.tasks['DEMO-101'].asks=[];return s;},sleep:async ms=>{if(ms===10)resolved=true;else controller.abort();}});
+ assert.equal(result.stdout,'');assert.deepEqual(await readdir(join(options.stateDir,'events')),[]);
+});
+test('同じkeysの控えが30秒以内なら残り時間を待つ',async t=>{
+ const options=await fixture(t);const store=await createEventStore(options.stateDir);await store.saveBatch(['ask:DEMO-101:1:o'],1000);let time=1000;const waits=[];
+ const result=await runEvents({...options,batchCooldownMs:30000},{read:async()=>snapshot(),now:()=>time,sleep:async ms=>{waits.push(ms);time+=ms;}});
+ assert.equal(result.code,0);assert.ok(waits.includes(29990));assert.ok(time>=31000);
+});
+test('台帳の一時失敗は一覧の失敗回数に数えず、回復してから続ける',async t=>{
+ const options=await fixture(t);let reads=0;
+ const result=await runEvents({...options,maxFailures:2},{read:async()=>{const s=snapshot();s.tasks['DEMO-101'].asks=[];reads++;if(reads===2)s.ledger.ok=false;if(reads>=3){s.herdr=null;s.herdrError='一覧失敗';}return s;},sleep:async()=>{}});
+ assert.equal(result.code,1);assert.equal(reads,4);assert.match(result.stderr,/一覧失敗/);
+});
+test('2つの見張りが同時に動いても後から起動した方へ引き継ぐ',async t=>{
+ const options=await fixture(t);let release,waiting=false;
+ const first=runEvents(options,{pid:111,read:async()=>snapshot(),sleep:()=>{waiting=true;return new Promise(r=>{release=r;});}});
+ await waitUntil(()=>waiting);const second=await runEvents(options,{pid:222,read:async()=>snapshot(),sleep:async()=>{}});release();
+ assert.equal(second.code,0);assert.equal((await first).code,3);assert.equal((await readdir(join(options.stateDir,'events'))).filter(n=>n.startsWith('batch-')).length,1);
+});
+test('watch.pidのsymlink越しに別のファイルを書き換えない',async t=>{
+ const options=await fixture(t),target=join(options.cosRoot,'untouched');await writeFile(target,'そのまま');await symlink(target,join(options.cosRoot,'watch.pid'));
+ const result=await runEvents(options,{read:async()=>snapshot(),sleep:async()=>{}});assert.equal(result.code,2);assert.equal(await readFile(target,'utf8'),'そのまま');
+});
+
+
+test('一覧が取れなくてもaskはmax-failuresを待たずに出す',async t=>{
+ const options=await fixture(t);let reads=0;
+ const result=await runEvents({...options,maxFailures:100},{read:async()=>{const s=snapshot();if(++reads===1)s.tasks['DEMO-101'].asks=[];else s.herdr=null;return s;},sleep:async()=>{}});
+ assert.equal(result.code,0);assert.match(result.stdout,/^ask\t/m);assert.ok(reads<100);
+});
+
+for(const [count,expected] of [[1,120000],[2,240000],[3,480000],[5,1800000]])test(`answerの確認${count}回後は${expected}ms待って再通知する`,async t=>{
+ const options=await fixture(t),store=await createEventStore(options.stateDir);let time=45000;
+ for(let i=0;i<count;i++){const b=await store.saveBatch(['answer:DEMO-101:1:a'],time);await store.markDone(b.id,time);}
+ const s=snapshot();s.tasks['DEMO-101'].asks=[];s.tasks['DEMO-101'].records=[{number:1,answer:{answerId:'a',at:new Date(0).toISOString()}}];
+ const r=await runEvents({...options,intervalMs:60000},{now:()=>time,read:async()=>s,sleep:async ms=>{time+=ms;}});assert.equal(r.code,0);assert.equal(time-45000,expected+10);
+});
+
+test('settle中も一覧の連続失敗を数え、上限なら項目を出して1',async t=>{
+ const options=await fixture(t);let reads=0;
+ const result=await runEvents({...options,maxFailures:2},{read:async()=>{const s=snapshot();if(++reads===1)s.tasks['DEMO-101'].asks=[];else{s.herdr=null;s.herdrError='一覧失敗';}return s;},sleep:async()=>{}});
+ assert.equal(result.code,1);assert.match(result.stdout,/^ask\t/m);assert.match(result.stderr,/一覧失敗/);
+});

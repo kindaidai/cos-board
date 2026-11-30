@@ -14,13 +14,13 @@ test('4種別、報告優先の時刻、古い順、固有キー',()=>{
   assert.equal(rows[2].sinceSource,'report'); assert.equal(rows[3].sinceSource,'ledger');
   assert.equal(new Set(rows.map(r=>r.key)).size,4);
 });
-test('問いを参照する台帳・報告は未回答で古くない問いが全てあれば抑止する',()=>{
+test('問いを参照する台帳・報告は回答済みか一覧にある問いが全てあれば抑止する',()=>{
   assert.equal(typeof mod.buildTurns,'function');
   for (const answered of [true,false]) {
     const a={...task(),asks:[{...ask,answered}],nextAction:'ユーザー: ask/1.md へ回答',ledgerState:'あなた待ち',latestReport:{state:'need-user',text:'ask/1 を確認',at:'2026-11-27T08:00:00.000Z'}};
     const rows=mod.buildTurns([a],now);
-    assert.equal(rows.length,1);
-    assert.equal(rows[0].askFile,answered ? null : ask.file);
+    assert.equal(rows.length,answered ? 0 : 1);
+    if(!answered)assert.equal(rows[0].askFile,ask.file);
   }
   const missing={...task(),nextAction:'ユーザー: ask/2 を確認'};
   assert.equal(mod.buildTurns([missing],now)[0].kind,'ask');
@@ -71,7 +71,7 @@ test('札は問い・タスクの許可に付き、workspaceなしと独立セ�
   assert.equal(mod.buildTurns([{kind:'session',workspace:{id:'w1C8',number:2,label:''},panes:[pane]}],now)[0].label,null);
 });
 
-test('古い問いや答え済みの問いへの参照は台帳・報告の待ちを抑止しない',()=>{
+test('古く一覧にない問いへの参照は残し、答え済みへの参照は抑止する',()=>{
   for (const source of ['ledger','report']) {
     for (const old of [{...ask,stale:true},{...ask,answered:true}]) {
       const a={...task(),asks:[old,{...ask,number:2,file:'2.md'}]};
@@ -79,8 +79,13 @@ test('古い問いや答え済みの問いへの参照は台帳・報告の待�
       if(source==='ledger') a.nextAction='あなた: '+text;
       else a.latestReport={state:'need-user',text,at:'2026-11-27T08:00:00.000Z'};
       const rows=mod.buildTurns([a],now);
-      assert.equal(rows.length,2);
-      assert.ok(rows.some(r=>r.askFile===null && r.summary===text));
+      assert.equal(rows.length,old.answered ? 1 : 2);
+      assert.equal(rows.some(r=>r.askFile===null && r.summary===text),!old.answered);
     }
   }
+});
+
+for(const state of ['answered','acked','applied','legacy-answered'])test(`${state}のask/1.mdを指すneed-userを出し直さない`,()=>{
+ const card={...task(),asks:[{...ask,answered:true,state,stale:true}],latestReport:{state:'need-user',text:'ask/1.md: 配色',at:'2026-11-27T08:00:00.000Z'}};
+ assert.deepEqual(mod.buildTurns([card],now),[]);
 });

@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {writeFile,readFile,rename,readdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
-import {setup} from './answer-helpers.js';
+import {setup,waitUntil} from './answer-helpers.js';
 import * as ops from '../src/answer/operations.js';
 import {waitForAnswers} from '../src/answer/wait.js';
 const run=(root,args,session='lead-session')=>new Promise((resolve,reject)=>{
@@ -30,6 +29,7 @@ test('CLI は権限・引数・各状態を検査し、答えの本文は ack �
  assert.equal((await run(root,['wait','DEMO-101','--owner-pid','bad'])).code,2);
  const failed=await run(root,['wait','DEMO-101','--owner-pid','99999999']);assert.equal(failed.code,6);assert.ok(failed.stderr);
 });
+const heartbeat=async dir=>JSON.parse(await readFile(join(dir,'wait.json'),'utf8'));
 const dependencies={processInfo:async()=>({start:'開始',parent:1,command:'shell'}),alive:()=>true};
 test('wait は既存の CoS の答えを何度でも通知し、記録を消費しない',async t=>{
  const {root,dir,args}=await setup(t);await ops.openAsk(args);await ops.putAnswer({...args,actor:{role:'cos',session:'cos-session'},note:'秘密の本文'});
@@ -43,7 +43,7 @@ test('wait は親への代替なし・持ち主消失・タスク差し替え・
  for(const effect of ['owner','task','signal']){
   const controller=new AbortController();let alive=true;
   const promise=waitForAnswers({...args,ownerPid:123,intervalMs:10,signal:controller.signal},{...dependencies,alive:()=>alive});
-  await delay(30);
+  await waitUntil(()=>heartbeat(dir));
   if(effect==='owner')alive=false;
   if(effect==='task')await rename(join(root,'tasks','DEMO-101'),join(root,'tasks','OLD'));
   if(effect==='signal')controller.abort();
@@ -55,10 +55,10 @@ test('新しい待ち受けが古いものを終了させ、heartbeatは2秒ご�
  const {dir,args}=await setup(t);const firstController=new AbortController(),secondController=new AbortController();
  t.after(()=>{firstController.abort();secondController.abort();});
  const first=waitForAnswers({...args,now:undefined,ownerPid:123,intervalMs:20,signal:firstController.signal},dependencies);
- await delay(50);const initial=JSON.parse(await readFile(join(dir,'wait.json')));
+ const initial=await waitUntil(()=>heartbeat(dir));
  const second=waitForAnswers({...args,now:undefined,ownerPid:123,intervalMs:20,signal:secondController.signal},dependencies);
- assert.equal((await first).code,3);await delay(80);const before=JSON.parse(await readFile(join(dir,'wait.json')));assert.notEqual(before.owner,initial.owner);
- await delay(2050);const after=JSON.parse(await readFile(join(dir,'wait.json')));assert.ok(after.at>before.at);assert.equal(after.owner,before.owner);secondController.abort();assert.equal((await second).code,0);
+ assert.equal((await first).code,3);const before=await waitUntil(async()=>{const value=await heartbeat(dir);return value.owner!==initial.owner&&value;});assert.notEqual(before.owner,initial.owner);
+ const after=await waitUntil(async()=>{const value=await heartbeat(dir);return value.at>before.at&&value;});assert.ok(after.at>before.at);assert.equal(after.owner,before.owner);secondController.abort();assert.equal((await second).code,0);
 });
 test('wait は pane・lead の答えと受領済みを通知しない',async t=>{
  const {args}=await setup(t);await ops.openAsk(args);await ops.putAnswer({...args,choice:1});
@@ -67,22 +67,22 @@ test('wait は pane・lead の答えと受領済みを通知しない',async t=>
 
 test('実際の持ち主プロセスを止めるとwaitが終了する',async t=>{
  const {dir,args}=await setup(t);const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)']);const closed=new Promise(r=>child.once('close',r));t.after(async()=>{child.kill();await closed;});
- const waiting=waitForAnswers({...args,ownerPid:child.pid,intervalMs:10},{processInfo:dependencies.processInfo});await delay(40);child.kill();await closed;
+ const waiting=waitForAnswers({...args,ownerPid:child.pid,intervalMs:10},{processInfo:dependencies.processInfo});await waitUntil(()=>heartbeat(dir));child.kill();await closed;
  assert.equal((await waiting).code,6);assert.ok(!(await readdir(dir)).includes('wait.json'));
 });
 test('タスクの名前を変えても自分のheartbeatを残さない',async t=>{
  const {root,dir,args}=await setup(t);const controller=new AbortController();t.after(()=>controller.abort());
- const promise=waitForAnswers({...args,ownerPid:123,intervalMs:10,signal:controller.signal},dependencies);await delay(50);
+ const promise=waitForAnswers({...args,ownerPid:123,intervalMs:10,signal:controller.signal},dependencies);await waitUntil(()=>heartbeat(dir));
  const moved=join(root,'tasks','MOVED');await rename(join(root,'tasks','DEMO-101'),moved);assert.equal((await promise).code,6);assert.ok(!(await readdir(join(moved,'ask'))).includes('wait.json'));
 });
 
 test('開始時刻が同じ待ち受けも一方だけが残る',async t=>{
- const {args}=await setup(t);const time=Date.now(),RealDate=Date;
+ const {args,dir}=await setup(t);const time=Date.now(),RealDate=Date;
  globalThis.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[time]));}static now(){return time;}};t.after(()=>{globalThis.Date=RealDate;});
  const a=new AbortController(),b=new AbortController();t.after(()=>{a.abort();b.abort();});
  const first=waitForAnswers({...args,ownerPid:123,intervalMs:10,signal:a.signal},dependencies);
- await delay(40);const second=waitForAnswers({...args,ownerPid:123,intervalMs:10,signal:b.signal},dependencies);
- const winner=await Promise.race([first,second,delay(200).then(()=>({code:'timeout'}))]);a.abort();b.abort();await Promise.all([first,second]);assert.equal(winner.code,3);
+ await waitUntil(()=>heartbeat(dir));const second=waitForAnswers({...args,ownerPid:123,intervalMs:10,signal:b.signal},dependencies);
+ let completed;void first.then(value=>{completed=value;});void second.then(value=>{completed=value;});const winner=await waitUntil(()=>completed);a.abort();b.abort();await Promise.all([first,second]);assert.equal(winner.code,3);
 });
 
 test('入口はシンボリックリンク経由でもリポジトリへ移動して実行する',async t=>{
@@ -92,4 +92,10 @@ test('入口はシンボリックリンク経由でもリポジトリへ移動�
 });
 test('持ち主の開始時刻が変われば終了する',async t=>{
  const {args}=await setup(t);let reads=0;const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1},{alive:()=>true,processInfo:async()=>({start:++reads<3?'元':'別',parent:1,command:'claude'})});assert.equal(result.code,6);assert.match(result.reason,/変わりました/);
+});
+
+test('waitの終了案内はack後に未回答のwaitを再開してから適用する順番を示す',async t=>{
+ const {args}=await setup(t);await ops.openAsk(args);await ops.putAnswer({...args,actor:{role:'cos',session:'cos-session'},choice:1});
+ const result=await waitForAnswers({...args,ownerPid:123,intervalMs:10},dependencies);
+ assert.equal(result.code,0);assert.match(result.stdout,/ack DEMO-101 1[^\n]*未回答[^\n]*wait DEMO-101[^\n]*適用を始め/);
 });

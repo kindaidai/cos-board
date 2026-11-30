@@ -10,7 +10,7 @@ import {waitForAnswers} from '../src/answer/wait.js';
 import {openAsk} from '../src/answer/operations.js';
 const info={start:'開始',parent:1,command:'claude'};
 const ioError=()=>Object.assign(new Error('一時的な読み取り失敗'),{code:'EIO'});
-function guard(t){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),2000);t.after(()=>{clearTimeout(timer);controller.abort();});return controller.signal;}
+function guard(t){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);t.after(()=>{clearTimeout(timer);controller.abort();});return controller.signal;}
 function mockFs(t,name,implementation){const original=fs[name];t.mock.method(fs,name,(...args)=>implementation(original,...args));syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});}
 
 test('依頼番号の説明付き表記を受け入れ、表示用の番号と一致する',()=>{

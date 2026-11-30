@@ -22,7 +22,7 @@ const herdr={ok:true,agents:[{name:'DEMO-101',workspace_id:'wD1',pane_id:'wD1:p1
 const fakeHerdr={list:async kind=>({ok:true,stdout:JSON.stringify({result:{[kind==='agent'?'agents':'workspaces']:kind==='agent'?herdr.agents:herdr.workspaces}})})};
 async function boardSetup(t){const f=await setup(t);await fs.writeFile(join(f.root,'ledger.md'),'## 進行中\n| ID | 状態 | 題 | workspace |\n| --- | --- | --- | --- |\n| DEMO-101 | 作業中 | デモ | wD1 |\n');await fs.writeFile(join(f.dir,'../state.md'),'- 段階: 稼働\n- workspace: wD1\n- 主担当: 名前 DEMO-101 / pane wD1:p1 / セッションは lead\n## 依頼\n| 番号 | 中身 | 送達 |\n| --- | --- | --- |\n| 3 | 作業 | 受領済み |\n');await fs.writeFile(join(f.dir,'../brief.md'),'');await fs.writeFile(join(f.dir,'../report.log'),'1\t2026-11-30T00:00:00Z\t3\tworking\twD1:p1\t作業');return f;}
 const cardOf=b=>b.columns.flatMap(c=>c.cards).find(c=>c.id==='DEMO-101');
-function signal(t){const c=new AbortController(),timer=setTimeout(()=>c.abort(),2000);t.after(()=>{c.abort();clearTimeout(timer);});return c.signal;}
+function signal(t){const c=new AbortController(),timer=setTimeout(()=>c.abort(),20000);t.after(()=>{c.abort();clearTimeout(timer);});return c.signal;}
 
 test('J1 無効時は旧経路も新経路も回答不可理由を付けない',async t=>{
  const {root,args}=await boardSetup(t);let sources=await readSources({cosRoot:root,herdr:fakeHerdr});

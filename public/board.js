@@ -1,9 +1,14 @@
+import {readToken} from './token.js';
+import {mountAnswerForm} from './answer-form.js';
 import { deadlineView, answerSummary, askDetailTarget, staleAskNotice, askHeading, turnView, waited, detailContent, questionView } from './turn-view.js';
 import { createPoller } from './poller.js';
 import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
 import { paneView } from './pane-view.js';
 
+let storage;
+try{storage=window.sessionStorage;}catch{/* 保存不可でもページ内で使う */}
+const token=readToken({location:window.location,storage,history:window.history});
 const state = {data:null, fetchedAt:null, connected:null};
 const time = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const dateTime = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
@@ -73,14 +78,31 @@ function closeActions(id, label) {
   } else actions.append(closeButton(`場所 ${label} を閉じる`,'arm',id,()=>closeController.arm(id)));
   return actions;
 }
-let detailKey=null;
-function openDetail(turn) {
+let detailKey=null,answerForm=null,answerTarget=null;
+const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
+function targetAsk(turn){const card=cards(state.data).find(c=>c.id===turn.taskId);return {card,ask:card?.asks.find(a=>a.file===turn.askFile)};}
+function answerButton(turn){return closeButton('答える','turn-answer',turn.key,()=>openDetail(turn,true));}
+function openDetail(turn,answer=false) {
+  answerForm?.destroy();answerForm=null;answerTarget=null;
+  document.getElementById('answer-form')?.replaceChildren();
   const content=detailContent(state.data,turn);
   document.getElementById('detail-title').textContent=content.title;
   document.getElementById('detail-subtitle').textContent=content.subtitle;
   document.getElementById('detail-body').textContent=content.body;
   document.getElementById('detail-stale').textContent='';
   detailKey=turn.key;
+  if(answer){
+    const {card,ask}=targetAsk(turn);
+    if(ask?.canAnswer&&state.data.canWrite){
+      answerTarget={taskId:turn.taskId,file:turn.askFile,openId:ask.openId};
+      const due=deadlineView(ask.deadline,Date.now());
+      document.getElementById('detail-subtitle').textContent=content.subtitle+(turn.label?' · 【'+turn.label+'】':'')+(due?' · '+due.text:'');
+      answerForm=mountAnswerForm({container:document.getElementById('answer-form'),ask,leadWorking:card.leadWorking,onPhaseChange:phase=>{if(phase==='done')document.getElementById('detail-stale').textContent='';},send:async value=>{
+        const response=await fetch('/api/answer',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify({taskId:turn.taskId,ask:ask.number,openId:ask.openId,...value})});
+        return {status:response.status,body:await response.json()};
+      }});
+    }
+  }
   document.getElementById('detail').showModal();
 }
 function detailButton(turn,label,scope='list') {
@@ -107,6 +129,7 @@ function turnRow(turn) {
   if(due)description.append(element('p','deadline '+due.className,due.text));
   if(turn.answerBlocked)description.append(element('p','turn-meta',turn.answerBlocked));
   const actions=element('div','turn-actions');
+  if(turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
   if (view.detailLabel) actions.append(detailButton(turn,view.detailLabel));
   if (view.focusTarget) actions.append(closeButton('場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
   row.append(description,actions);
@@ -115,7 +138,9 @@ function turnRow(turn) {
 function renderTurns(data,connected) {
   const section=document.getElementById('turns');
   const heading=element('div','turn-heading');
-  heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','','答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
+  heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
+  if(token&&!data.canWrite)heading.append(element('p','alert warn','ボードが起動し直されました。bin/cos-board-up --open で開き直してください'));
+  else if(!token&&data.settings?.answers==='on')heading.append(element('p','alert warn','答えるには bin/cos-board-up --open で開き直してください'));
   if (data.cos) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
   section.replaceChildren(heading,...(data.turns.length ? data.turns.map(turnRow) : [element('p','empty','いま、あなたの番はありません')]));
   const staleAsks=[...data.drafts,...data.columns.flatMap(column=>column.cards)]
@@ -132,7 +157,10 @@ function renderTurns(data,connected) {
   }
   section.classList.toggle('stale',connected===false);
   if (document.getElementById('detail').open) {
-    document.getElementById('detail-stale').textContent=data.turns.some(t=>t.key===detailKey) ? '' : 'この項目はもう待ちではありません';
+    const current=answerTarget?cards(data).find(c=>c.id===answerTarget.taskId)?.asks.find(a=>a.file===answerTarget.file):null;
+    const stale=answerForm?.phase==='done'?false:answerTarget?(!current?.canAnswer||!data.canWrite||current.openId!==answerTarget.openId):!data.turns.some(t=>t.key===detailKey);
+    document.getElementById('detail-stale').textContent=stale?'この項目はもう待ちではありません':'';
+    if(stale)answerForm?.disable();else answerForm?.enable();
   }
 }
 function card(value) {
@@ -157,8 +185,9 @@ function card(value) {
       const turn=askDetailTarget(value,ask);
       box.append(element('strong','',askHeading(ask,turn?.label)));
       const due=deadlineView(ask.deadline,Date.now());
+      if(ask.canAnswer&&state.data.canWrite)box.append(answerButton(turn));
+      if(ask.protocol===2&&ask.answerBlocked)box.append(element('p','turn-meta',ask.answerBlocked.reason));
       if(due)box.append(element('p','deadline '+due.className,due.text));
-      if(ask.answerBlocked)box.append(element('p','turn-meta',ask.answerBlocked.reason));
       if (ask.stale) box.append(element('p','turn-meta',staleAskNotice(ask,value.currentRequest)));
       appendQuestion(box,ask);
       if (!ask.question && ask.error) box.append(element('p','',ask.error));
@@ -258,7 +287,7 @@ function render({data,fetchedAt,connected}) {
 const poller = createPoller({
   interval:1000,
   fetchBoard:async signal=>{
-    const response = await fetch('/api/board',{signal,cache:'no-store'});
+    const response = await fetch('/api/board',{signal,cache:'no-store',headers:token?{'X-CoS-Board-Token':token}:{}});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   },

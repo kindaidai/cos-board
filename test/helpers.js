@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url';
 export const fakeHerdr = fileURLToPath(new URL('./fixtures/fake-herdr.js', import.meta.url));
 export async function fixtureDirectory(t) {
   const directory = await mkdtemp(join(tmpdir(), 'cos-board-test-'));
-  t.after(() => rm(directory, {recursive: true, force: true}));
+  t.after(() => rm(directory,{recursive:true,force:true,maxRetries:20,retryDelay:50}));
   const root = join(directory, 'cos');
   await cp(new URL('./fixtures/cos', import.meta.url), root, {recursive: true});
   const calls = join(directory, 'calls.log');
-  return {directory, root, calls, env: {...process.env, FAKE_HERDR_CALLS: calls, COS_BOARD_TERMINAL_APP: 'none'}};
+  return {directory, root, calls, env: {...process.env, FAKE_HERDR_CALLS: calls, COS_BOARD_STATE_DIR:join(directory,'state'), COS_BOARD_TERMINAL_APP: 'none'}};
 }
 export async function readCalls(file) {
   try {return (await readFile(file, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));}

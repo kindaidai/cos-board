@@ -11,7 +11,7 @@ import { fixtureDirectory, fakeHerdr } from './helpers.js';
 const cli = await import('../src/io/options.js').catch(() => null);
 test('起動引数の既定値・port 0・不正値を検査する', () => {
   assert.ok(cli, 'options が未実装');
-  assert.deepEqual(cli.parseOptions([], '/home/test'),{port:4270,cosRoot:'/home/test/develop/.cos',herdrPath:'herdr',skillPath:'/home/test/.claude/skills/chief-of-staff/SKILL.md',terminalApp:undefined});
+  assert.deepEqual(cli.parseOptions([], '/home/test'),{port:4270,cosRoot:'/home/test/develop/.cos',herdrPath:'herdr',skillPath:'/home/test/.claude/skills/chief-of-staff/SKILL.md',terminalApp:undefined,answers:'on'});
   assert.equal(cli.parseOptions(['--terminal-app','com.example.term']).terminalApp,'com.example.term');
   assert.equal(cli.parseOptions(['--skill-path','~/custom/SKILL.md'], '/home/test').skillPath, '/home/test/custom/SKILL.md');
   assert.equal(cli.parseOptions(['--port','0','--cos-root','/tmp/fixture','--herdr','/tmp/fake']).port,0);
@@ -89,4 +89,10 @@ test('空白と日本語を含む配置先から画面のファイルを読め�
   const assets = await readAssets();
   assert.match(assets['/'].body, /<!doctype html>/i);
   assert.match(assets['/poller.js'].body, /createPoller/);
+});
+
+test('同じportへの起動失敗で稼働中のトークンを書き換えない', {timeout:5000}, async t=>{
+ const {readFile}=await import('node:fs/promises');const f=await startFixture(t);const path=join(f.env.COS_BOARD_STATE_DIR,'token');const before=await readFile(path,'utf8');
+ const child=spawn(process.execPath,['bin/cos-board.js','--port',new URL(f.url).port,'--cos-root',f.root,'--herdr',fakeHerdr,'--skill-path',fileURLToPath(new URL('./fixtures/chief-of-staff.md',import.meta.url))],{env:f.env});child.stdout.resume();child.stderr.resume();const [code]=await once(child,'exit');assert.equal(code,1);assert.equal(await readFile(path,'utf8'),before);
+ const b=await(await fetch(f.url+'/api/board',{headers:{'X-CoS-Board-Token':before}})).json();assert.equal(b.canWrite,true);
 });

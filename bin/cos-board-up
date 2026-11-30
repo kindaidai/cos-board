@@ -10,6 +10,8 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 port="${COS_BOARD_PORT:-4270}"
 dir="${COS_BOARD_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/cos-board}"
+case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
+export COS_BOARD_STATE_DIR="$dir"
 log="$dir/board.log"
 pidfile="$dir/board.pid"
 url="http://127.0.0.1:$port"
@@ -27,13 +29,13 @@ our_pid() {
 
 mode=start
 case "${1:-}" in
-  --stop|--restart) mode="${1#--}"; shift ;;
+  --stop|--restart|--open) mode="${1#--}"; shift ;;
 esac
 if [ "$mode" != stop ]; then
   case "${1:-}" in
     "") ;;
     --) shift ;;
-    *) echo "usage: cos-board-up [--stop | --restart [-- <引数>] | -- <cos-board.js の引数>]" >&2; exit 2 ;;
+    *) echo "usage: cos-board-up [--stop | --open [-- <引数>] | --restart [-- <引数>] | -- <cos-board.js の引数>]" >&2; exit 2 ;;
   esac
 fi
 
@@ -59,13 +61,26 @@ if [ "$mode" = stop ] || [ "$mode" = restart ]; then
   fi
 fi
 
+show_settings() {
+  local settings
+  settings="$(curl -fsS --max-time 2 "$url/api/board" | sed -nE 's/.*"settings"[[:space:]]*:[[:space:]]*\{[^}]*"answers"[[:space:]]*:[[:space:]]*"(on|off)".*/answers=\1/p')"
+  [ -n "$settings" ] || { echo '設定を取得できませんでした' >&2; return 1; }
+  echo "設定: $settings"
+}
+open_board() { node "$repo/bin/cos-board-open.js" "$dir" "$url"; }
+
 if alive; then
   if [ "$#" -gt 0 ]; then echo "ボードは起動済みです。引数は反映されていません（変えるには --restart）: $url"
   else echo "ボードは起動済みです: $url"; fi
+  if [ "$mode" = open ]; then open_board; fi
   exit 0
 fi
 
 mkdir -p "$dir"
+if [ -f "$log" ] && [ "$(wc -c < "$log" | tr -d ' ')" -gt 5242880 ]; then
+  mv -f "$log" "$log.1"
+  chmod 600 "$log.1"
+fi
 printf '\n== %s 起動 port=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$port" >> "$log"
 # cd するのは、volta が package.json の node の版を使うため
 (cd "$repo" && exec nohup node bin/cos-board.js --port "$port" "$@" >> "$log" 2>&1 < /dev/null) &
@@ -78,7 +93,10 @@ for _ in $(seq 50); do
     listener="$(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -n 1)"
     [ -n "$listener" ] && pid="$listener" && echo "$pid" > "$pidfile"
     if [ "$mode" = restart ]; then action="再起動しました"; else action="起動しました"; fi
-    echo "ボードを${action}: ${url}（pid ${pid}、ログ ${log}）"; exit 0
+    echo "ボードを${action}: ${url}（pid ${pid}、ログ ${log}）"
+    show_settings
+    if [ "$mode" = open ]; then open_board; fi
+    exit 0
   fi
   ps -p "$pid" > /dev/null 2>&1 || break
   sleep 0.1

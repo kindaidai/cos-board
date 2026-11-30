@@ -18,7 +18,7 @@ async function processInfo(pid) {
 }
 const alive=pid=>{try {process.kill(pid,0);return true;}catch{return false;}};
 export const receipt=(n,answerId)=>`ask/${n}.md の答えを受領（${answerId.slice(0,8)}）`;
-export function nextSteps(id,n,answerId){return `# 次に: cos-answer ack ${id} ${n} を実行し、終了コード 0 のときだけ答えを適用する。受領の報告: ${receipt(n,answerId)}。適用後に cos-answer applied ${id} ${n}\n`;}
+export function nextSteps(id,n,answerId){return `# 次に: cos-answer ack ${id} ${n} を実行し、終了コード 0 のときだけ進む。未回答の問いが残っていれば cos-answer wait ${id} を裏で走らせ直してから、答えの適用を始める。受領の報告: ${receipt(n,answerId)}。適用後に cos-answer applied ${id} ${n}\n`;}
 async function heartbeatWrite(dir,value) {
   const temp=join(dir,`.tmp-${process.pid}-${randomUUID()}`);
   try {const file=await open(temp,'wx',0o600);try{await file.writeFile(JSON.stringify(value)+'\n');await file.sync();}finally{await file.close();}await rename(temp,join(dir,'wait.json'));}

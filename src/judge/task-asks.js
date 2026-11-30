@@ -34,7 +34,7 @@ export function taskAsks({asks,brief,state,currentRequest,report,records=[]}) {
       since:record?.open?.at??source.mtime??null,body:isAnswered||error?null:source.text,error,
       protocol,state:status,openId:record?.open?.openId??null,deadline:record?.open?.deadline??null,
       rewritten:Boolean(record?.open && sha256!==record.open.askSha256),choices:record?.open?.options??[],
-      answer:record?.answer?Object.fromEntries(['by','at','choice','choiceText','note','withdrawn'].map(k=>[k,record.answer[k]])):null,
+      answer:record?.answer?Object.fromEntries(['answerId','by','at','choice','choiceText','note','withdrawn'].map(k=>[k,record.answer[k]])):null,
       canAnswer:false,answerBlocked:null};
   }).sort((a,b)=>a.number-b.number||a.file.localeCompare(b.file));
   const answeredRequests=new Set(values.filter(a=>a.answered&&a.request!==null).map(a=>a.request));

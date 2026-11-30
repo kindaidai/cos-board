@@ -1,21 +1,36 @@
+import {answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
 import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
 
-export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill}) {
-  let pending = null, cached = null, completedAt = -Infinity;
+export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, ready = Promise.resolve(), log = console.log}) {
+  let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
+    if (refreshing) return refreshing;
     if (pending) return pending;
     if (cached && now() - completedAt < 1000) return Promise.resolve(cached);
-    pending = Promise.resolve().then(readBoard).then(value => {cached = value; completedAt = now(); return value;}).finally(() => {pending = null;});
+    pending = read();
     return pending;
   }
+  function read() {
+    const version=generation;
+    pending=Promise.resolve().then(readBoard).then(value=>{if(version===generation){cached=value;completedAt=now();}return value;}).finally(()=>{pending=null;});
+    return pending;
+  }
+  function refresh() {
+    if(refreshing)return refreshing;
+    const previous=pending;
+    refreshing=Promise.resolve(previous).catch(()=>{}).then(()=>read()).finally(()=>{refreshing=null;});
+    return refreshing;
+  }
+  const invalidate=()=>{generation++;cached=null;};
   const send = (res, status, body = '', type = 'application/json; charset=utf-8') => {
     res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
       'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
     res.end(typeof body === 'string' ? body : JSON.stringify(body));
   };
   const server = createServer(async (req, res) => {
+    await ready;
     const port = server.address().port;
     const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
     if (!hosts.includes(req.headers.host)) return send(res,403,{error:'Host が不正です'});
@@ -27,8 +42,9 @@ export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.n
         // ボードのキャッシュを汚さず、SKILLの更新はHTTP取得ごとに確認する。
         const [value, skill] = await Promise.all([board(), checkSkill?.()]);
         const message = skillWarning(skill);
-        return send(res,200,message ? {...value, alerts:[...value.alerts, {level:'warn', message}]} : value);
+        return send(res,200,{...value,...(message?{alerts:[...value.alerts,{level:'warn',message}]}:{}),settings:{answers:answers?.enabled?'on':'off'},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
       }
+      if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,hosts,answers,refresh,invalidate,send,log,now});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
       if (req.method !== 'POST' || !['/api/focus','/api/close'].includes(path)) return send(res,404,{error:'見つかりません'});
       if (req.headers.origin && !hosts.map(host=>`http://${host}`).includes(req.headers.origin)) return send(res,403,{error:'Origin が不正です'});

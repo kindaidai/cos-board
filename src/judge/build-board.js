@@ -1,5 +1,5 @@
 import { answerability } from '../answer/answerability.js';
-import { heartbeatAlive } from '../answer/state.js';
+import { askState, heartbeatAlive } from '../answer/state.js';
 import { leadAgent } from './lead-agent.js';
 import { legacyAnswers } from './task-asks.js';
 import { currentRequest, latestRequestReport } from './current-request.js';
@@ -58,12 +58,17 @@ export function buildBoard(sources, now, {answerEnabled=false}={}) {
     const current = currentRequest(state.value);
     const currentReport = latestRequestReport(state.value, reports, current);
     const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport,records:taskSources.records});
+    // 同じ主担当への最近の配達中は、待ち受けが一度終了しても残りの回答を受け付ける。
+    const deliveryInProgress=Boolean(lead)&&(taskSources.records??[]).some(record=>{
+      const elapsed=Number(now)-Date.parse(record.answer?.at);
+      return !record.ambiguous&&record.open?.session===lead&&['answered','acked'].includes(askState(record))&&elapsed>=0&&elapsed<=600000;
+    });
     const legacy=legacyAnswers(taskSources.brief,state.value);
     for(const ask of questions.asks){
       if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
       const record=taskSources.records?.find(r=>r.number===ask.number);
       const eligibility=answerability({enabled:answerEnabled,row,state:state.value,lead,herdr,
-        ask:{...ask,open:record?.open,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number))},heartbeat:taskSources.heartbeat,now});
+        ask:{...ask,open:record?.open,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number))},heartbeat:taskSources.heartbeat,deliveryInProgress,now});
       ask.canAnswer=eligibility.ok;
       ask.answerBlocked=eligibility.ok?null:{code:eligibility.code,reason:eligibility.reason};
     }

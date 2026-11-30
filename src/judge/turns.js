@@ -33,9 +33,9 @@ export function buildTurns(cards, now) {
       !(card.currentRequest != null && card.latestReport.request < card.currentRequest) ? card.latestReport : null;
     const allFound=text=>{
       const refs=[...text.matchAll(/ask\/(\d+)(?:\.md)?/g)].map(m=>+m[1]);
-      return refs.length && refs.every(n=>pending.some(a=>a.number===n));
+      return refs.length && refs.every(n=>asks.some(a=>a.number===n&&(a.answered||!a.stale)));
     };
-    // 高い優先順位の元が一覧に出ている問いを指すときは、それだけを抑止する。
+    // 参照先が回答済み、または一覧に出ている問いなら、待ちの行を重ねない。
     const candidates=[action?.[1],report?.text].filter(text=>text!==undefined && text!==null);
     let text=candidates.find(text=>!allFound(text));
     if (text===undefined && !candidates.length && card.ledgerState===STATE.USER && !pending.length && !blocked.length) text=card.nextAction || 'あなたの作業を待っています';

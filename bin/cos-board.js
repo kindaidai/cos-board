@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import {createToken,stateDirectory} from '../src/io/token.js';
+import {putAnswer} from '../src/answer/operations.js';
 import { createRecordCache } from '../src/answer/store.js';
 import { createScreenCache } from '../src/io/screen-cache.js';
 import { createBlockedWatch } from '../src/io/blocked-watch.js';
@@ -12,6 +14,9 @@ import { resolveTerminalApp, createActivator } from '../src/io/terminal-app.js';
 
 try {
   const options = parseOptions(process.argv.slice(2));
+  const answers={enabled:false,submit:args=>putAnswer({...args,cosRoot:options.cosRoot})};
+  let initialized;
+  const ready=new Promise(resolve=>{initialized=resolve;});
   const blockedWatch = createBlockedWatch();
   const screenCache = createScreenCache();
   const recordCache = createRecordCache();
@@ -19,16 +24,18 @@ try {
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({herdr, terminal, assets, checkSkill, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date())});
-  server.on('error', error => {
-    console.error(error.code === 'EADDRINUSE' ? `ポート ${options.port} は使用中です。--port で変更してください。` : `起動できません: ${error.message}`);
-    process.exitCode = 1;
+  const server = createApp({herdr, terminal, assets, checkSkill, answers, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled})});
+  await new Promise((resolve,reject)=>{
+    server.once('error',reject);
+    server.listen(options.port,'127.0.0.1',resolve);
   });
-  server.listen(options.port,'127.0.0.1',()=>{
-    console.log(`http://127.0.0.1:${server.address().port}`);
-    console.log(terminal.bundleId ? `移ったあとに前面に出すアプリ: ${terminal.bundleId}` : '移ったあとにアプリを前面に出しません');
-  });
+  // ポートを確保できた起動だけがトークンを更新する。初期化前のHTTPは待たせる。
+  if(options.answers==='on')Object.assign(answers,await createToken(stateDirectory()));
+  if(answers.reason)console.error(answers.reason);
+  initialized();
+  console.log(`http://127.0.0.1:${server.address().port}`);
+  console.log(terminal.bundleId ? `移ったあとに前面に出すアプリ: ${terminal.bundleId}` : '移ったあとにアプリを前面に出しません');
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>server.close());
 } catch (error) {
-  console.error(error.message); process.exitCode = 1;
+  console.error(error.code==='EADDRINUSE'?'ポートは使用中です。--port で変更してください。':error.message); process.exitCode = 1;
 }

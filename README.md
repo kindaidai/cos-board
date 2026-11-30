@@ -10,6 +10,7 @@ Node.js 24 以上が必要です。依存パッケージやビルドはなく、
 
 ```sh
 bin/cos-board-up          # 裏で起動する。もう動いていれば何もしない
+bin/cos-board-up --open   # 回答できるタブを開く
 bin/cos-board-up --stop   # 裏で起動したボードを止める
 bin/cos-board-up --restart -- --cos-root /path/to/cos # 引数を反映して再起動する
 ```
@@ -39,6 +40,7 @@ npm start -- --port 4271 --cos-root ~/develop/.cos --herdr /path/to/herdr
 | `--cos-root` | `~/develop/.cos` | 台帳とタスクのディレクトリ |
 | `--herdr` | `herdr` | Herdr CLI の実行ファイル。通常は PATH から探す |
 | `--skill-path` | `~/.claude/skills/chief-of-staff/SKILL.md` | 判定表の更新を検出する読み取り専用の参照先 |
+| `--answers` | `on` | ボードからの回答を許可。`off` で無効 |
 | `--terminal-app` | 起動した端末のアプリ | 開いたあとに前面に出すアプリの bundle ID。`none` で前面に出さない |
 
 | 列 | 意味 |
@@ -129,7 +131,7 @@ FAKE_HERDR_AGENTS="$(node -e 'const j=JSON.parse(require("fs").readFileSync("tes
 一覧の題の下には問いと選択肢を表示し、推奨の選択肢を強調します。カードの問いの枠でも同じ選択肢を確認できます。
 `## 問い` がない ask は冒頭の本文段落を問いとして表示します。
 次の一手・報告・台帳の「あなた待ち」は1タスクにつき最大1行です。
-既存の問いを参照する文面は重ねて出しません。現在の依頼より番号が小さい `need-user` 報告からは行を作りません。回答は CoS の画面で行ってください。
+既存の問いを参照する文面は重ねて出しません。現在の依頼より番号が小さい `need-user` 報告からは行を作りません。「答える」がある問いはボードから回答できます。それ以外は CoS の画面で回答してください。
 問いには workspace ID の先頭の `w` を除いた文字列と問い番号の札（例 `【1C8-2】`）を、タスクの許可の確認には pane 番号の札（例 `【1C8-p1】`）を付けます。workspace が無い行や台帳に無いセッションには札を付けません。一覧とカードの問いの枠に札を表示します。CoS の画面で札と選択肢の番号を書いて答えます（例: `1C8-2 1`）。
 台帳に無いセッションの確認は、その pane で直接答えます。
 
@@ -195,15 +197,18 @@ FAKE_HERDR_SET=turns npm start -- --port 0 --cos-root test/fixtures/cos-turns --
 ## 問いの公開・回答・受領（protocol 2）
 
 従来の `ask/N.md` と `brief.md` / 依頼表の回答印は protocol 1 として引き続き読めます。
-主担当が `cos-answer open` で公開した問いは protocol 2 です。ボードは記録を読むだけで、回答ボタンや回答用 POST はありません。
+主担当が `cos-answer open` で公開した問いは protocol 2 です。ボードは公開済みで待ち受け、または同じ主担当への最近の配達中の答えがある問いに回答できます。書き込み先は `N.answer.json` とその作成用の一時ファイルだけです。
 
 ```sh
 bin/cos-answer --cos-root /tmp/demo-cos open DEMO-101 1 --request 2
 bin/cos-answer --cos-root /tmp/demo-cos wait DEMO-101
 # CoS または主担当のセッションで回答する
 bin/cos-answer --cos-root /tmp/demo-cos put DEMO-101 1 --choice 1 --note '補足'
-# 主担当が受領する。終了コード 0 のときだけ答えを適用する
+# 主担当が受領する。終了コード 0 のときだけ次へ進む
 bin/cos-answer --cos-root /tmp/demo-cos ack DEMO-101 1
+# 未回答の問いが残っていれば、適用を始める前に待ち受けを裏で走らせ直す
+bin/cos-answer --cos-root /tmp/demo-cos wait DEMO-101 &
+# 答えを適用してから印を付ける
 bin/cos-answer --cos-root /tmp/demo-cos applied DEMO-101 1
 bin/cos-answer --cos-root /tmp/demo-cos pending --all
 ```
@@ -251,7 +256,7 @@ open時点で旧方式の回答印があれば公開を拒否します。公開�
 主担当がputしてanswerを作れば、旧方式の印が残っていても混在エラーにしません。
 
 待ち受けは `--interval-ms`（既定1000）間隔で、未受領のboard / cosの答えを通知して終了します。
-答えの中身やackを作らず、何度起動しても同じ未受領の答えを通知できます。pane / leadの答えは通知しません。
+答えの中身やackを作らず、何度起動しても同じ未受領の答えを通知できます。pane / leadの答えは通知しません。ackが成功した後は、適用を始める前に未回答の問いが残っているか確認し、残っていればwaitを裏で走らせ直してください。適用中も次の答えで起きられるようにします。
 持ち主は `--owner-pid`、または祖先6段以内のclaudeです。見つからなければ終了コード6で失敗し、親シェルへ代替しません。
 持ち主の消失・開始時刻の変化・タスクディレクトリの差し替えでも終了コード6になります。
 待機中のpsの一時失敗は持ち主が生きていれば再点検し、連続5回の失敗で終了コード6になります。起動時の失敗は即座に終了します。
@@ -277,9 +282,9 @@ Turnにもdeadline、canAnswer、openId、answerBlocked（理由の文字列）�
 
 回答可否は順に、機能有効（disabled）、活動中のタスク（task_inactive）、記録に一致する主担当（lead_missing）、
 公開済み（not_open）、現在の主担当が公開（open_stale）、記録の正常性（record_error）、旧方式だけの回答印がない（mixed_protocol）、
-本文に改変がない（ask_changed）、未回答（already_answered）、6秒以内の待ち受け（no_waiter）を検査します。
+本文に改変がない（ask_changed）、未回答（already_answered）、6秒以内の待ち受け、または同じタスク・同じ主担当のsessionが公開した問いへの最近の配達中の答え（no_waiter）を検査します。配達中として認めるのはansweredまたはackedで、answer.atが未来でなく10分以内のものです。適用済み・取り下げ・エラー・別sessionの記録は含めません。
 壊れたopenはセッション不一致より先にrecord_errorと判定します。
-列・canFocus・依頼表の読めるかどうかには依存しません。この段階の起動では機能を無効にしているため、回答可否の判定を呼ばず、すべての問いをcanAnswer:false / answerBlocked:nullにします。no_waiterの案内は「主担当が待ち受けていません。CoS の画面で答えてください」です。
+列・canFocus・依頼表の読めるかどうかには依存しません。`--answers on` ではこの判定を有効にします。`off` では従来どおり判定を呼ばず、すべての問いをcanAnswer:false / answerBlocked:nullにします。no_waiterの案内は「主担当が待ち受けていません。CoS の画面で答えてください」です。
 
 answeredには「答えを配達中」、ackedには「答えを適用中」のバッジを付けます。
 元の要確認がないときだけ、記録エラー、回答から60秒以上、公開後の書き換えの順に要確認を出します。
@@ -307,3 +312,148 @@ askの実体のパスが一致することを検査します。検査と書き�
 待ち受け終了時は同じ `tasks` 内で名前を変えたディレクトリもinodeで照合して、自分のheartbeatだけを消します。
 タスクをcos-rootの外へ移した場合は安全な探索範囲の外なので、移動先のwait.jsonが残ることがあります。
 この場合も待ち受けは終了コード6で停止し、heartbeatは更新されず6秒で失効します。
+
+
+## ボードから答える
+
+`bin/cos-board-up --open` で開いたタブで、一覧またはカードの「答える」を押します。
+選択肢は番号・全文・推奨の印を表示し、押すとすぐ確認画面になります。選んだ文言と
+「取り消せません」を確認して「確定」を押してください。「やめる」で選択へ戻ります。
+自由記述だけなら「文章で答える」を開き、2000字まで入力して「この答えを送る」を押します。
+補足を入力してから選択肢を押すこともできます。Tab・Enterで操作でき、選択時には数字キー1〜8も使えます。
+確定表示になってから400msは「確定」を押せません。確定・やめるはダイアログ下端の専用行に表示します。空欄で送ろうとした場合は入力を促す理由を表示します。
+入力中の定期更新ではフォームを作り直しません。問いが消えた・回答不可になった・公開IDが変わった場合は送信を止めます。同じ公開IDの問いが再び回答可能になれば、書きかけの選択と文章を保って操作を再開できます。送信中・送信済みのフォームは編集状態に戻しません。
+
+`--open` は停止中なら起動します。起動済みなら現在の設定で開きます。設定を変える場合は
+`bin/cos-board-up --restart -- --answers off` のように再起動します。起動時には `設定: answers=on/off` を表示します。
+
+トークンは起動ごとに更新し、状態ディレクトリの `token` に0600で保存します。
+新規ディレクトリは0700です。ディレクトリがsymlink・通常のディレクトリでない・別所有者なら回答を無効にし、理由を1行出します。
+状態ディレクトリは `COS_BOARD_STATE_DIR`、未指定なら `${XDG_STATE_HOME:-~/.local/state}/cos-board`。
+`--state-dir` 引数はありません。`--open` は0600の一時HTMLをOSの `open` に渡し、5秒後に削除します。SIGINT・SIGTERMでも削除し、起動時には1分より古い `open-*.html` を掃除します。トークンは現在のボードに照合し、一致しなければブラウザに渡しません。
+別の開き方が必要なら `COS_BOARD_OPEN_CMD` に実行ファイルのパスを指定できます。
+回答を無効にしているときは普通のURLを開きます。
+
+ブラウザではURLのフラグメントから読み、すぐURLから除去して **sessionStorage** に保存します。
+別タブでは `--open` で開き直してください。サーバーの再起動後も同様です。
+トークンはHTTP応答・ログ・標準出力・OSコマンドの引数には載せません。cookieは使いません。
+ログとpidは既存ファイルも0600にし、起動時にログが5MiBを超えていれば `board.log.1` に回します（1世代）。
+回答ログは時刻・タスクID・問い番号・answerId先頭8桁・boardだけで、回答本文は残しません。
+
+### HTTPの回答入口
+
+脅威モデルは、別サイト、127.0.0.1の別ポートのページやサービス、同じMacの別ユーザーです。
+同じユーザーのプロセスは信頼します。`POST /api/answer` は次をすべて検査します。
+
+- 回答機能が有効（無効なら404）。Hostは待受ポートの127.0.0.1またはlocalhost。
+- Originが必須で、同じポートのHTTP originのみ。Sec-Fetch-Siteがあればsame-originのみ。
+- Content-Typeはapplication/json、本文は16384バイトまで。
+- X-CoS-Board-Tokenが同じ長さ・同じ値。比較はtimingSafeEqual。
+- 本文は `{taskId, ask, openId, choice, note}`。taskIdは有効なID、askは1〜9999の整数、openId・noteは文字列、choiceは整数またはnull。
+- キャッシュを読み直し、タスク・問い・回答可否・openIdを再検査する。同時の読み直しは共有する。
+- putAnswerにactor `{role:'board', session:null}` とexpectOpenIdを必ず渡し、本文SHAも再検査する。
+
+成功は201。既に回答済みなら409 `already_answered` と先の回答、待受不在や公開後の変更などは409 `not_answerable`。
+不正な本文は400、保存先の問題は500。答えの変更・取消のHTTP入口はありません。
+`GET /api/board` のsettings.answersとcanWriteは要求ごとに付け、キャッシュにトークン判定を混ぜません。
+
+### 架空の問いで手動確認（bash）
+
+実際のCoSディレクトリを使わず、フィクスチャのコピーで確認できます。
+次のheartbeatは手動確認専用の疑似待ち受けです。主担当プロセスへ回答を適用しません。
+
+```bash
+sandbox_dir=$(mktemp -d)
+cp -R test/fixtures/cos "$sandbox_dir/cos"
+export COS_BOARD_STATE_DIR="$sandbox_dir/state"
+export COS_BOARD_PORT=14270
+export COS_BOARD_TERMINAL_APP=none
+export CLAUDE_CODE_SESSION_ID=fixture-demo-session
+mkdir -p "$sandbox_dir/cos/tasks/DEMO-101/ask"
+cat > "$sandbox_dir/cos/tasks/DEMO-101/ask/1.md" <<'ASK'
+# ask/1 表示方法を選ぶ
+- 依頼: 1
+## 問い
+架空の画面をどちらの表示にしますか？
+## 選択肢
+1. 一覧（推奨）
+2. カード
+ASK
+bin/cos-answer --cos-root "$sandbox_dir/cos" open DEMO-101 1
+node --input-type=module - "$sandbox_dir/cos" <<'HEARTBEAT' &
+import {writeFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+const root=process.argv[2], startedAt=new Date().toISOString(), owner=randomUUID();
+const beat=()=>writeFile(root+'/tasks/DEMO-101/ask/wait.json',JSON.stringify({version:1,task:'DEMO-101',session:'fixture-demo-session',owner,pid:process.pid,startedAt,at:new Date().toISOString()}));
+await beat();setInterval(beat,2000);
+HEARTBEAT
+heartbeat_pid=$!
+bin/cos-board-up --open -- --cos-root "$sandbox_dir/cos" --herdr "$PWD/test/fixtures/fake-herdr.js" --skill-path "$PWD/test/fixtures/chief-of-staff.md"
+# ブラウザで「答える」→選択肢→「確定」。by:boardとopenIdを確認する
+cat "$sandbox_dir/cos/tasks/DEMO-101/ask/1.answer.json"
+bin/cos-board-up --stop
+kill "$heartbeat_pid"
+rm -rf "$sandbox_dir"
+```
+
+## CoS向けの見張り `cos-events`
+
+`bin/cos-events` は現在の台帳・問い・報告・回答記録・Herdrの一覧から、CoSが未確認の項目を毎回すべて計算します。
+読み取り位置や行数は記憶しません。変化がなければ待機を続け、項目があれば既定1秒のsettle後に読み直して出力し、終了します。
+既存の `cos-watch` や主担当の回答待ち受けを置き換える設定変更は行いません。
+
+```bash
+bin/cos-events --cos-root /path/to/cos --herdr /path/to/herdr
+# 出力を処理した次の起動で、末尾の batch ID を渡す（複数指定可能）
+bin/cos-events --cos-root /path/to/cos --done a1b2c3d4 --done e5f60718
+```
+
+| 引数 | 既定値 | 意味 |
+| --- | --- | --- |
+| `--cos-root` | `~/develop/.cos` | 台帳とタスクの場所 |
+| `--herdr` | `herdr` | 一覧取得に使う実行ファイル |
+| `--interval-ms` | `1000` | 確認間隔 |
+| `--settle-ms` | `1000` | 出力前に状態を読み直すまでの待ち |
+| `--max-failures` | `300` | 起動後のHerdr連続取得失敗の上限 |
+| `--done ID` | なし | 処理済みの控え。何回でも指定可能 |
+| `--batch-cooldown-ms` | `30000` | 同じ未確認項目を再通知するまでの最短時間。試験用に短縮可能 |
+| `--answer-repeat-ms` | `120000` | 未受領回答の初回再通知間隔。確認回数に応じて倍増し、最大30分。試験用に短縮可能 |
+
+すべての時間と回数は正の整数です。`--state-dir` 引数はありません。
+保存先はボードと同じ `COS_BOARD_STATE_DIR`、未指定なら `${XDG_STATE_HOME:-~/.local/state}/cos-board` です。
+実際のCoSを使わず試す場合は台帳のフィクスチャを一時ディレクトリへコピーし、`--herdr "$PWD/test/fixtures/fake-herdr.js"` と一時的な `COS_BOARD_STATE_DIR` を指定してください。
+
+出力はタブ区切りで、次の順です。
+
+```text
+ask       ID  問い番号  方式(1/2)  題
+ask-error ID  問い番号  理由
+report    ID  通し番号  依頼番号   状態  本文
+blocked   ID  workspace  pane      state_change_seq
+closed    ID  workspace
+answer    ID  問い番号  answerId   alive/none
+batch     控えのID
+```
+
+- `ask` は未回答、`ask-error` は記録エラーです。旧方式は本文のmtime、新方式はopenIdで区別します。
+- `report` はnote以外の最後の完全な報告がneed-user・need-external・doneのときに出ます。need-userがaskを指していても抑止しません。末尾の不完全行は読みません。最後の完全行が壊れている場合は依頼番号 `-`、状態 `unreadable` で知らせます。
+- `blocked` と `closed` はHerdrの両一覧が取得できた回だけ計算します。
+- `answer` は未受領の回答が作られて45秒以上経過し、主担当のpaneがworkingでない場合です。本文は出さず、待ち受けの生存状態を添えます。ack後は対象から消えます。一覧が取得できない場合はworkingでないものとして判定します。
+
+`<state-dir>/events/` を0700、各ファイルを0600で作ります。`batch-<id>.json` は出力した鍵の控えで、新しい100件を残します。
+`--done` はその控えから独立した `done-<id>` を作り、控えを消します。確認済み時刻と鍵、回数の重複を防ぐための控えIDだけを保存し、題・報告本文・回答本文は保存しません。
+複数のdoneを読むときに統合し、共有の `seen.json` は作りません。同じタスクを含むdoneが200件を超えると、元の控えID・鍵・確認時刻を独立した集約ファイルにまとめ、鍵と回数を保ちます。mtimeが変わらないファイルの内容は再読しません。台帳から消えたタスクの鍵だけを持つdoneは掃除します。
+確認済みの項目は出しませんが、未受領のanswerは確認した回数に応じて2分・4分・8分・16分・最大30分の間隔で再通知します。`--done` を忘れた同じ項目も、直前の控えから既定30秒は再通知しません。
+
+CoS側に書くファイルは `watch.pid` だけです。次の見張りがpidを書き換えると、先の見張りは引き継ぎを検出して終了します。
+settle中にも確認し、引き継ぎ後に項目や控えを出さないようにします。
+
+| 終了コード | 意味 |
+| --- | --- |
+| `0` | 項目を出力した（SIGINT/SIGTERMによる停止も0） |
+| `1` | 起動時のHerdr取得失敗、または連続取得失敗の上限。後者は未確認項目があれば先に出力 |
+| `2` | 引数不正、台帳なし、初期台帳不正、保存先などのエラー |
+| `3` | 別の見張りへ引き継ぎ |
+
+Herdrの一覧が取れない回もask・ask-error・report・answerは計算して出し、blockedとclosedだけ省きます。起動時の取得失敗や連続失敗上限に達した回は、出す項目があれば出してから終了コード1で終了します。
+起動後に台帳が一時的に読めなくなった回は飛ばし、Herdrの連続失敗には数えません。

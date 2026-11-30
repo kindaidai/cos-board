@@ -89,3 +89,21 @@ test('/api/board も記録を返し、回答 POST の入口を持たない',asyn
  const response=await fetch(url+'/api/board');assert.equal(response.status,200);const board=await response.json();assert.deepEqual(validateBoard(board),[]);assert.equal(cardOf(board).asks[0].state,'waiting');
  assert.equal((await fetch(url+'/api/answer',{method:'POST',body:'{}'})).status,404);
 });
+
+
+for(const [name,age,status,session,allowed] of [
+ ['未受領',0,'answered','lead-session',true],['受領済み適用中',599999,'acked','lead-session',true],
+ ['10分ちょうど',600000,'answered','lead-session',true],['10分超',600001,'answered','lead-session',false],
+ ['未来',-1,'answered','lead-session',false],['別の主担当',0,'answered','old-session',false],
+ ['適用済み',0,'applied','lead-session',false],['取り下げ',0,'withdrawn','lead-session',false],['壊れた記録',0,'error','lead-session',false],
+])test(`待ち受けなしの連続回答: ${name}`,async t=>{
+ const {root,dir,args}=await boardFixture(t);await ops.openAsk(args);await writeFile(join(dir,'2.md'),question);await ops.openAsk({...args,ask:2});
+ if(status==='withdrawn')await ops.withdrawAsk({...args,reason:'中止'});
+ else await ops.putAnswer({...args,choice:1,now:new Date(+now-age)});
+ if(['acked','applied'].includes(status))await ops.ackAnswer(args);
+ if(status==='applied')await ops.markApplied(args);
+ if(status==='error')await writeFile(join(dir,'1.ack.json'),'{');
+ if(session!=='lead-session'){const path=join(dir,'1.open.json');const open=JSON.parse(await readFile(path,'utf8'));await writeFile(path,JSON.stringify({...open,session}));}
+ const b=buildBoard(await readSources({cosRoot:root,herdr:fakeHerdr}),now,{answerEnabled:true});const ask=cardOf(b).asks.find(a=>a.number===2);
+ assert.equal(ask.canAnswer,allowed);assert.equal(ask.answerBlocked?.code??null,allowed?null:'no_waiter');
+});
