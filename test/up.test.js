@@ -27,7 +27,6 @@ async function freePort() {
 async function setup(t) {
   const f = await fixtureDirectory(t);
   const stateDir = await mkdtemp(join(tmpdir(), 'cos-board-up-'));
-  t.after(() => rm(stateDir, {recursive:true, force:true}));
   const port = await freePort();
   // volta のシムと同じく、本物の node を子プロセスとして起動する偽の node を PATH の先頭に置く
   const shim = join(stateDir, 'node');
@@ -35,7 +34,8 @@ async function setup(t) {
   await chmod(shim, 0o755);
   const env = {...f.env, PATH:`${stateDir}:${process.env.PATH}`, COS_BOARD_PORT:String(port), COS_BOARD_STATE_DIR:stateDir};
   const args = ['--', '--cos-root', f.root, '--herdr', fakeHerdr, '--skill-path', skill];
-  t.after(() => run(['--stop'], env));
+  // pid ファイルを消す前に止める（先に消すと --stop が起動したボードを見つけられず、残る）
+  t.after(async () => {await run(['--stop'], env); await rm(stateDir, {recursive:true, force:true});});
   return {env, args, port, stateDir};
 }
 
