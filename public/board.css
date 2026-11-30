@@ -95,3 +95,7 @@ dialog::backdrop { background:rgb(0 0 0 / .5); overflow:hidden; overscroll-behav
 
 .stale-asks { color: var(--muted); font-size: .85rem; white-space: nowrap; overflow-x: auto; }
 .stale-asks .turn-detail { display: inline-block; width: auto; margin: 0; }
+
+.deadline { font-variant-numeric:tabular-nums; font-size:12px; }
+.deadline.due-soon { color:var(--warn); background:var(--warn-bg); padding:4px 8px; }
+.deadline.overdue { color:var(--error); background:var(--error-bg); padding:4px 8px; font-weight:700; }

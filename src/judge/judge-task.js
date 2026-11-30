@@ -1,3 +1,4 @@
+import { leadAgent } from './lead-agent.js';
 import { overlay } from './overlay.js';
 import { currentRequest } from './current-request.js';
 import { CLEANUP_REQUEST_PREFIX, STATE, STATE_COLUMN, STATUS, REPORT, DELIVERY, PHASE, COLUMN } from '../contract.js';
@@ -45,10 +46,7 @@ export function judgeTask({row, state, reports, lead, herdr, asks = [], now}) {
   else if (row.ledgerStateRaw === STATE.DONE) result = stay('5', '台帳で完了しており workspace が残っている');
   else if (typeof lead !== 'string' || !lead.trim()) result = stay('6', 'lead が読めない', {needsCheck: 'lead が読めない'});
   else {
-    const candidates = herdr.agents.filter(a => a.name === row.id);
-    const agent = candidates[0];
-    const isLead = candidates.length === 1 && agent.pane_id === state.lead?.pane && agent.workspace_id === state.workspace && agent.agent === 'claude' &&
-      (agent.agent_session == null || agent.agent_session === '' || agent.agent_session === lead);
+    const isLead = leadAgent({row,state,lead,herdr});
     if (!isLead) result = stay('6', '記録に一致する主担当が居ない', {state: STATE.LOST, basis: 'herdr'});
     else result = judgePanes({row, state, reports, panes: herdr.agents.filter(a => a.workspace_id === row.workspace)});
   }

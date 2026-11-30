@@ -48,3 +48,16 @@ export function askDetailTarget(card, ask) {
 export function staleAskNotice(ask, currentRequest) {
   return ask.stale ? `古い問いの可能性（依頼 ${ask.request}。いまは依頼 ${currentRequest}）` : '';
 }
+
+export function deadlineView(deadline,nowMs) {
+  if(!deadline||!Number.isFinite(Date.parse(deadline)))return null;
+  const remaining=Date.parse(deadline)-nowMs;
+  return {text:`期限 ${format.format(new Date(deadline))}${remaining<=0?'（期限切れ）':`（あと ${Math.ceil(remaining/60000)} 分）`}`,
+    className:remaining<=0?'overdue':remaining<3600000?'due-soon':''};
+}
+export function answerSummary(ask) {
+  if(!ask.answer)return `ask/${ask.number}`;
+  const by={board:'ボード',cos:'CoS',pane:'主担当',lead:'主担当'}[ask.answer.by];
+  const status={answered:'配達中',acked:'適用中',applied:'適用済み',withdrawn:'取り下げ'}[ask.state];
+  return `ask/${ask.number}: ${by}・${ask.answer.choiceText||[...ask.answer.note].slice(0,60).join('')}・${status}`;
+}

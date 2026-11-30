@@ -1,4 +1,4 @@
-import { askDetailTarget, staleAskNotice, askHeading, turnView, waited, detailContent, questionView } from './turn-view.js';
+import { deadlineView, answerSummary, askDetailTarget, staleAskNotice, askHeading, turnView, waited, detailContent, questionView } from './turn-view.js';
 import { createPoller } from './poller.js';
 import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
@@ -103,6 +103,9 @@ function turnRow(turn) {
   appendQuestion(description,turn);
   description.append(element('p','turn-meta',turn.title+(turn.taskId ? ' · '+turn.taskId : '')+' · '+view.location),
     element('p','turn-meta',view.since+' · '+view.waited));
+  const due=deadlineView(turn.deadline,Date.now());
+  if(due)description.append(element('p','deadline '+due.className,due.text));
+  if(turn.answerBlocked)description.append(element('p','turn-meta',turn.answerBlocked));
   const actions=element('div','turn-actions');
   if (view.detailLabel) actions.append(detailButton(turn,view.detailLabel));
   if (view.focusTarget) actions.append(closeButton('場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
@@ -153,6 +156,9 @@ function card(value) {
       const box=element('div',ask.stale ? 'ask-box stale-ask' : 'ask-box');
       const turn=askDetailTarget(value,ask);
       box.append(element('strong','',askHeading(ask,turn?.label)));
+      const due=deadlineView(ask.deadline,Date.now());
+      if(due)box.append(element('p','deadline '+due.className,due.text));
+      if(ask.answerBlocked)box.append(element('p','turn-meta',ask.answerBlocked.reason));
       if (ask.stale) box.append(element('p','turn-meta',staleAskNotice(ask,value.currentRequest)));
       appendQuestion(box,ask);
       if (!ask.question && ask.error) box.append(element('p','',ask.error));
@@ -164,7 +170,7 @@ function card(value) {
       article.append(box);
     }
     const answered=value.asks.filter(a=>a.answered);
-    if (answered.length) article.append(element('p','turn-meta','答え済み: '+answered.map(a=>'ask/'+a.number).join('、')));
+    if (answered.length) article.append(element('p','turn-meta','答え済み: '+answered.map(a=>a.protocol===2?answerSummary(a):'ask/'+a.number).join('、')));
     if (value.askError) article.append(element('p','check',value.askError));
     if (value.needsCheck) article.append(element('p','check',`要確認: ${value.needsCheck}`));
     if (value.diagnostics?.length) {

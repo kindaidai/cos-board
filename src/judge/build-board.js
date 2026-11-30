@@ -1,3 +1,7 @@
+import { answerability } from '../answer/answerability.js';
+import { heartbeatAlive } from '../answer/state.js';
+import { leadAgent } from './lead-agent.js';
+import { legacyAnswers } from './task-asks.js';
 import { currentRequest, latestRequestReport } from './current-request.js';
 import { taskDiagnostics } from './diagnostics.js';
 import { taskAsks } from './task-asks.js';
@@ -17,7 +21,7 @@ const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(sourc
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now) {
+export function buildBoard(sources, now, {answerEnabled=false}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -53,16 +57,27 @@ export function buildBoard(sources, now) {
     const lead = taskSources.lead?.kind === 'text' ? taskSources.lead.text.split(/\r?\n/)[0].replace(/\s/g, '') : null;
     const current = currentRequest(state.value);
     const currentReport = latestRequestReport(state.value, reports, current);
-    const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport});
+    const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport,records:taskSources.records});
+    const legacy=legacyAnswers(taskSources.brief,state.value);
+    for(const ask of questions.asks){
+      if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
+      const record=taskSources.records?.find(r=>r.number===ask.number);
+      const eligibility=answerability({enabled:answerEnabled,row,state:state.value,lead,herdr,
+        ask:{...ask,open:record?.open,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number))},heartbeat:taskSources.heartbeat,now});
+      ask.canAnswer=eligibility.ok;
+      ask.answerBlocked=eligibility.ok?null:{code:eligibility.code,reason:eligibility.reason};
+    }
     const decision = judgeTask({row, state: state.value, reports, lead, herdr, asks:questions.asks, now});
     const workspace = byWorkspace.get(row.workspace);
-    const card = {kind: 'task', currentRequest: current, diagnostics:taskDiagnostics({state,reports,brief:taskSources.brief}), id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: row.prs,
+    const card = {kind: 'task', currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: row.prs,
       nextAction: row.nextAction, state: decision.state, ledgerState: Object.values(STATE).includes(row.ledgerStateRaw) ? row.ledgerStateRaw : null,
       ledgerStateRaw: row.ledgerStateRaw, basis: decision.basis, rule: decision.rule, reason: decision.reason, needsCheck: decision.needsCheck, badges: decision.badges,
       latestReport: reports.value.findLast(r => r.state !== REPORT.NOTE) ?? null, latestNote: reports.value.findLast(r => r.state === REPORT.NOTE) ?? null,
       ...updatedAt(row.ledgerUpdatedRaw, reports.value, now), ledgerUpdatedRaw: row.ledgerUpdatedRaw,
       workspace: row.workspace ? {id: row.workspace, number: workspace?.number ?? null, present: herdr.ok ? Boolean(workspace) : null} : null,
-      ...questions, canFocus: decision.canFocus,
+      asks:questions.asks,askError:questions.askError, canFocus: decision.canFocus,
+      waiter:{alive:heartbeatAlive(taskSources.heartbeat,lead,+now)},
+      leadWorking:leadAgent({row,state:state.value,lead,herdr})?.agent_status===STATUS.WORKING,
       // 閉じてよいのは、台帳で完了し、記録どおりの workspace が残っているタスクだけ
       canClose: row.ledgerStateRaw === STATE.DONE && decision.canFocus, panes: herdr.ok ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
     if (decision.column === COLUMN.DRAFTS) board.drafts.push(card);

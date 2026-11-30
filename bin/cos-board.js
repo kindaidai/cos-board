@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createRecordCache } from '../src/answer/store.js';
 import { createScreenCache } from '../src/io/screen-cache.js';
 import { createBlockedWatch } from '../src/io/blocked-watch.js';
 import { parseOptions } from '../src/io/options.js';
@@ -13,11 +14,12 @@ try {
   const options = parseOptions(process.argv.slice(2));
   const blockedWatch = createBlockedWatch();
   const screenCache = createScreenCache();
+  const recordCache = createRecordCache();
   const herdr = createHerdr({path:options.herdrPath});
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({herdr, terminal, assets, checkSkill, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache}),new Date())});
+  const server = createApp({herdr, terminal, assets, checkSkill, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date())});
   server.on('error', error => {
     console.error(error.code === 'EADDRINUSE' ? `ポート ${options.port} は使用中です。--port で変更してください。` : `起動できません: ${error.message}`);
     process.exitCode = 1;

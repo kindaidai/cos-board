@@ -16,10 +16,10 @@ export const VALID_PANE = /^[A-Za-z0-9]+:p[A-Za-z0-9]+$/;
 export const TURN = Object.freeze({ASK:'ask', PERMISSION:'permission', MERGE:'merge', MANUAL:'manual'});
 export const VALID_ASK_FILE = /^\d{1,4}\.md$/;
 export const LIMITS = Object.freeze({askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
-/** @typedef {{file:string,number:number,answered:boolean,stale:boolean,title:string,question:string,options:string[],request:number|null,since:string|null,body:string|null,error:string|null}} Ask */
+/** @typedef {{file:string,number:number,answered:boolean,stale:boolean,title:string,question:string,options:string[],request:number|null,since:string|null,body:string|null,error:string|null,protocol:1|2,state:'waiting'|'answered'|'acked'|'applied'|'withdrawn'|'legacy-answered'|'error',openId:string|null,deadline:string|null,rewritten:boolean,choices:{id:number,text:string,recommended:boolean}[],answer:{by:string,at:string,choice:number|null,choiceText:string,note:string,withdrawn:boolean}|null,canAnswer:boolean,answerBlocked:{code:string,reason:string}|null}} Ask */
 /** @typedef {{ok:true,question:string,context:string[],options:string[],text:string}|{ok:false,reason:string}} Prompt */
 /** @typedef {'ask'|'permission'|'merge'|'manual'} TurnKind */
-/** @typedef {{key:string,label:string|null,kind:TurnKind,taskId:string|null,title:string,summary:string,question:string,options:string[],workspace:{id:string,number:number|null}|null,paneId:string|null,askFile:string|null,canFocus:boolean,direct:boolean,since:string|null,sinceSource:'file'|'report'|'ledger'|'observed'|null}} Turn */
+/** @typedef {{key:string,label:string|null,deadline:string|null,canAnswer:boolean,openId:string|null,answerBlocked:string|null,kind:TurnKind,taskId:string|null,title:string,summary:string,question:string,options:string[],workspace:{id:string,number:number|null}|null,paneId:string|null,askFile:string|null,canFocus:boolean,direct:boolean,since:string|null,sinceSource:'file'|'report'|'ledger'|'observed'|null}} Turn */
 export const ROLE = Object.freeze({LEAD:'lead', SIBLING:'sibling', OTHER:'other'});
 export const SYNC_SECTION_SHA256 = 'ac1ff0bfa9fad02ed012b21025ac2d02173750ce2fce75ee9e1c7f0539155b78';
 /** @typedef {{ok:true}|{ok:false,kind:'changed',section:'1. 同期する'}|{ok:false,kind:'unreadable',reason:'ファイルが無い'|'通常のファイルでない'|'節が無い'|'読み取りエラー'}} SkillMonitorResult */
@@ -37,7 +37,7 @@ export function skillWarning(result) {
 /** @typedef {'lead'|'sibling'|'other'} PaneRole */
 /** @typedef {{paneId:string, name:string|null, role:PaneRole, repo:string, agent:string, status:'idle'|'working'|'blocked'|'done'|'unknown', cwd:string, title:string,prompt:Prompt|null,blockedSince:string|null}} Pane */
 /** @typedef {{workspaceId:string, paneId?:string}} FocusTarget */
-/** @typedef {{kind:'task', currentRequest:number|null, diagnostics:string[], id:string, title:string, area:string, type:string, repos:string[], prs:string[], nextAction:string, state:LedgerState|null, ledgerState:LedgerState|null, ledgerStateRaw:string, basis:'herdr'|'report'|'ledger'|'ask', rule:string, reason:string, needsCheck:string|null, badges:string[], latestReport:Report|null, latestNote:Report|null, updatedAt:string|null, updatedSource:'ledger'|'report'|null, ledgerUpdatedRaw:string, workspace:{id:string,number:number|null,present:boolean|null}|null, canFocus:boolean, canClose:boolean, panes:Pane[],asks:Ask[],askError:string|null}} TaskCard */
+/** @typedef {{kind:'task', waiter:{alive:boolean},leadWorking:boolean, currentRequest:number|null, diagnostics:string[], id:string, title:string, area:string, type:string, repos:string[], prs:string[], nextAction:string, state:LedgerState|null, ledgerState:LedgerState|null, ledgerStateRaw:string, basis:'herdr'|'report'|'ledger'|'ask', rule:string, reason:string, needsCheck:string|null, badges:string[], latestReport:Report|null, latestNote:Report|null, updatedAt:string|null, updatedSource:'ledger'|'report'|null, ledgerUpdatedRaw:string, workspace:{id:string,number:number|null,present:boolean|null}|null, canFocus:boolean, canClose:boolean, panes:Pane[],asks:Ask[],askError:string|null}} TaskCard */
 /** @typedef {{kind:'session', workspace:{id:string,number:number,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
 /** @typedef {{generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
@@ -63,9 +63,11 @@ const timestamp = scalar(v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}
 const report = object({seq: integer, at: timestamp, request: integer, state: enumeration(Object.values(REPORT)), pane: string, text: string});
 const paneShape = object({paneId: string, name: nullable(string), role: enumeration(Object.values(ROLE)), repo: string, agent: string, status: enumeration(Object.values(STATUS)), cwd: string, title: string, prompt: nullable((v,p,e) => { if (object({ok:boolean})(v,p,e)) (v.ok ? object({question:string,context:array(string),options:array(string),text:string}) : object({reason:string}))(v,p,e); }), blockedSince: nullable(timestamp)});
 const pane = (v,p,e) => { paneShape(v,p,e); if (v && (v.status === STATUS.BLOCKED ? v.prompt == null : v.prompt !== null || v.blockedSince !== null)) e.push(p + ': blocked と確認画面が一致しません'); };
-const ask = (v,p,e) => { object({file:scalar(v=>typeof v==='string' && VALID_ASK_FILE.test(v),'問いの名前が不正'),number:integer,answered:boolean,stale:boolean,title:string,question:string,options:array(string),request:nullable(integer),since:nullable(timestamp),body:nullable(string),error:nullable(string)})(v,p,e); if (v && (v.answered ? v.body !== null || v.error !== null : (typeof v.body === 'string') === (typeof v.error === 'string'))) e.push(p+': 問いの本文とエラーが不整合'); };
-const turn = (v,p,e) => { object({key:string,label:nullable(string),kind:enumeration(Object.values(TURN)),taskId:nullable(string),title:string,summary:string,question:string,options:array(string),workspace:nullable(object({id:string,number:nullable(integer)})),paneId:nullable(string),askFile:nullable(string),canFocus:boolean,direct:boolean,since:nullable(timestamp),sinceSource:nullable(enumeration(['file','report','ledger','observed']))})(v,p,e); if (!v) return; const expected = v.kind === TURN.PERMISSION ? 'pane:'+v.paneId : v.askFile !== null ? 'ask:'+v.taskId+':'+v.askFile : 'task:'+v.taskId; if ((v.kind === TURN.PERMISSION) !== (typeof v.paneId === 'string') || (v.askFile !== null && (v.kind !== TURN.ASK || !VALID_ASK_FILE.test(v.askFile))) || v.key !== expected) e.push(p+': 種別とキーが不整合'); };
-const task = object({currentRequest: nullable(integer), diagnostics:array(string), kind: enumeration(['task']), id: string, title: string, area: string, type: string, repos: array(string), prs: array(string), nextAction: string,
+const choiceShape=object({id:integer,text:string,recommended:boolean});
+const answerShape=object({by:enumeration(['board','cos','pane','lead']),at:timestamp,choice:nullable(integer),choiceText:string,note:string,withdrawn:boolean});
+const ask = (v,p,e) => { object({protocol:enumeration([1,2]),state:enumeration(['waiting','answered','acked','applied','withdrawn','legacy-answered','error']),openId:nullable(string),deadline:nullable(timestamp),rewritten:boolean,choices:array(choiceShape),answer:nullable(answerShape),canAnswer:boolean,answerBlocked:nullable(object({code:string,reason:string})),file:scalar(v=>typeof v==='string' && VALID_ASK_FILE.test(v),'問いの名前が不正'),number:integer,answered:boolean,stale:boolean,title:string,question:string,options:array(string),request:nullable(integer),since:nullable(timestamp),body:nullable(string),error:nullable(string)})(v,p,e); if (v && (v.answered ? v.body !== null || v.error !== null : (typeof v.body === 'string') === (typeof v.error === 'string'))) e.push(p+': 問いの本文とエラーが不整合'); if(v && v.answered !== !['waiting','error'].includes(v.state))e.push(p+': 問いの状態と回答済みが不整合'); };
+const turn = (v,p,e) => { object({deadline:nullable(timestamp),canAnswer:boolean,openId:nullable(string),answerBlocked:nullable(string),key:string,label:nullable(string),kind:enumeration(Object.values(TURN)),taskId:nullable(string),title:string,summary:string,question:string,options:array(string),workspace:nullable(object({id:string,number:nullable(integer)})),paneId:nullable(string),askFile:nullable(string),canFocus:boolean,direct:boolean,since:nullable(timestamp),sinceSource:nullable(enumeration(['file','report','ledger','observed']))})(v,p,e); if (!v) return; const expected = v.kind === TURN.PERMISSION ? 'pane:'+v.paneId : v.askFile !== null ? 'ask:'+v.taskId+':'+v.askFile : 'task:'+v.taskId; if ((v.kind === TURN.PERMISSION) !== (typeof v.paneId === 'string') || (v.askFile !== null && (v.kind !== TURN.ASK || !VALID_ASK_FILE.test(v.askFile))) || v.key !== expected) e.push(p+': 種別とキーが不整合'); };
+const task = object({waiter:object({alive:boolean}),leadWorking:boolean,currentRequest: nullable(integer), diagnostics:array(string), kind: enumeration(['task']), id: string, title: string, area: string, type: string, repos: array(string), prs: array(string), nextAction: string,
   state: nullable(enumeration(Object.values(STATE))), ledgerState: nullable(enumeration(Object.values(STATE))), ledgerStateRaw: string,
   basis: enumeration(['herdr', 'report', 'ledger', 'ask']), rule: string, reason: string, needsCheck: nullable(string), badges: array(string),
   latestReport: nullable(report), latestNote: nullable(report), updatedAt: nullable(timestamp), updatedSource: nullable(enumeration(['ledger', 'report'])),
@@ -87,4 +89,30 @@ export function validateBoard(board) {
   if (Array.isArray(board?.columns) && (board.columns.length !== COLUMNS.length || board.columns.some((column, i) => column?.key !== COLUMNS[i]?.[0]))) errors.push('board.columns: 6 列を規定の順で指定');
   if (Array.isArray(board?.turns) && new Set(board.turns.map(t=>t?.key)).size !== board.turns.length) errors.push('board.turns: キーが重複');
   return errors;
+}
+
+// 答えの記録の契約。画面用の省略した問いとは分けて扱う。
+export const ANSWER = Object.freeze({
+  kinds:['open','answer','ack','applied'], by:['board','cos','pane','lead'],
+  states:['waiting','answered','acked','applied','withdrawn','legacy-answered','error'],
+  limits:Object.freeze({note:2000,question:2000,title:200,option:500,minOptions:2,maxOptions:8,bytes:65536}),
+});
+export const VALID_ASK_NUMBER = /^[1-9]\d{0,3}$/;
+export const VALID_RECORD_FILE = /^([1-9]\d{0,3})\.(open|answer|ack|applied)\.json$/;
+export const VALID_OPEN_FILE = /^([1-9]\d{0,3})\.open\.json$/;
+export const VALID_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const isTimestamp = v => typeof v==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString()===(v.length===20?v.replace('Z','.000Z'):v);
+const shortText=(v,max,empty=true)=>typeof v==='string' && (empty || v.trim().length>0) && [...v].length<=max;
+const sessionValue=v=>v===null || typeof v==='string';
+const natural=v=>Number.isSafeInteger(v)&&v>=0;
+export const validChoices=v=>Array.isArray(v)&&v.length>=2&&v.length<=8&&v.every((o,i)=>o && o.id===i+1 && shortText(o.text,500,false) && typeof o.recommended==='boolean');
+export function validateAnswerRecord(v,kind) {
+  if (!v || v.version!==1 || !VALID_ID.test(v.task) || !sessionValue(v.session) || !isTimestamp(v.at)) return false;
+  if (kind==='wait') return VALID_UUID.test(v.owner) && Number.isSafeInteger(v.pid) && v.pid>0 && isTimestamp(v.startedAt);
+  if(v.kind!==kind || !ANSWER.kinds.includes(kind) || !VALID_ASK_NUMBER.test(String(v.ask)) || typeof v.ask!=='number' || !VALID_UUID.test(v.openId))return false;
+  if(kind==='open')return /^[a-f0-9]{64}$/.test(v.askSha256) && (v.request===null||natural(v.request)) && shortText(v.title,200,false) && shortText(v.question,2000,false) && validChoices(v.options) && (v.deadline===null||isTimestamp(v.deadline));
+  if(!VALID_UUID.test(v.answerId))return false;
+  if(kind==='answer')return ANSWER.by.includes(v.by) && (v.choice===null || Number.isInteger(v.choice)&&v.choice>=1&&v.choice<=8) && shortText(v.choiceText,500) && shortText(v.note,2000) && typeof v.withdrawn==='boolean' && (!v.withdrawn || v.choice===null);
+  if(kind==='applied')return typeof v.abandoned==='boolean' && shortText(v.reason,2000) && (v.abandoned ? v.reason.trim().length>0 : v.reason==='');
+  return true;
 }

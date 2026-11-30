@@ -191,3 +191,119 @@ Herdr の `agent list` に `blocked` がある場合だけ、
 ```sh
 FAKE_HERDR_SET=turns npm start -- --port 0 --cos-root test/fixtures/cos-turns --herdr test/fixtures/fake-herdr.js --skill-path test/fixtures/chief-of-staff.md
 ```
+
+## 問いの公開・回答・受領（protocol 2）
+
+従来の `ask/N.md` と `brief.md` / 依頼表の回答印は protocol 1 として引き続き読めます。
+主担当が `cos-answer open` で公開した問いは protocol 2 です。ボードは記録を読むだけで、回答ボタンや回答用 POST はありません。
+
+```sh
+bin/cos-answer --cos-root /tmp/demo-cos open DEMO-101 1 --request 2
+bin/cos-answer --cos-root /tmp/demo-cos wait DEMO-101
+# CoS または主担当のセッションで回答する
+bin/cos-answer --cos-root /tmp/demo-cos put DEMO-101 1 --choice 1 --note '補足'
+# 主担当が受領する。終了コード 0 のときだけ答えを適用する
+bin/cos-answer --cos-root /tmp/demo-cos ack DEMO-101 1
+bin/cos-answer --cos-root /tmp/demo-cos applied DEMO-101 1
+bin/cos-answer --cos-root /tmp/demo-cos pending --all
+```
+
+`--cos-root` の既定は `~/develop/.cos` です。呼び出し元の `CLAUDE_CODE_SESSION_ID` を
+`tasks/<ID>/lead` の1行目と `cos.state` の `session=` に照合します。open・ack・applied・wait・withdraw・abandon は主担当、put は主担当または CoS、cleanup は CoS、pending は誰でも実行できます。
+主担当の再開時はまず `pending <ID>` を確認してください。
+
+問いの番号は先頭ゼロなしの1〜9999です。公開には題（200字まで）、`## 問い` の全文（2000字まで）、
+`## 選択肢` の2〜8個（各500字まで）が必要です。選択肢は1から連番の番号リスト、または箇条書きで統一します。
+`**` は除去し、「推奨」を含むものを推奨として記録します。`- 依頼: N` と `- 期限: YYYY-MM-DD HH:MM` は省略可能です。
+依頼番号には `- 依頼: 1（全 2 問のうち 1 問目）` のように説明を続けられます。先頭の整数を使い、整数に英字や小数点が直結する表記は拒否します。
+期限は日本時間からUTCへ変換します。表示用の題・問い・選択肢は従来どおり省略しますが、公開した `choices` は全文を保持します。
+
+記録はすべて `tasks/<ID>/ask/` 内に置きます（各64KBまで）。
+
+| ファイル | 内容 |
+| --- | --- |
+| `N.open.json` | version:1, kind:open, task, ask, openId, askSha256, session, request, title, question, options, deadline, at |
+| `N.answer.json` | version:1, kind:answer, task, ask, openId, answerId, by, session, at, choice, choiceText, note, withdrawn |
+| `N.ack.json` | version:1, kind:ack, task, ask, openId, answerId, session, at |
+| `N.applied.json` | version:1, kind:applied, task, ask, openId, answerId, session, at, abandoned, reason |
+| `wait.json` | version:1, task, session, owner, pid, startedAt, at |
+
+openId・answerId・owner は UUID、日時はUTCのISO形式です。session・request・deadline は null 可です。
+選択肢は `{id,text,recommended}`、自由記述では choice が null、choiceText が空文字です。
+by は board / cos / pane / lead（主担当の通常回答は pane、取り下げは lead）。
+note は CRLF を LF にし、LF以外の制御文字を空白にして前後を除去し、2000字までにします。
+choice と note が両方空の回答は拒否します。
+
+4つの記録は、一時ファイルを0600で最後まで書いて fsync し、ハードリンクで一度だけ公開します。
+すでに記録があれば書き換えず、先の記録を返します。公開後の問いのSHA-256が変わればputを拒否します。
+ackは現在の主担当だけが作れます。再度のackは先の回答と適用済みかを返すので、再適用を避けてください。
+読む順序は applied → ack → answer → open で、読み取り中に記録が追加されても参照不整合にしません。
+通常のappliedは `abandoned:false, reason:''` です。
+
+- `withdraw <ID> <N> <理由>`: 未回答の問いを取り下げ、answer・ack・appliedを記録します。先の答えがあれば何も追加しません。
+- `abandon <ID> <N> <理由>`: 主担当が受領済み・適用未完了の問いを打ち切り、appliedに `abandoned:true, reason:<理由>` を記録します。
+- `cleanup <ID>`: answered・acked・errorが残れば拒否します。wait.jsonと1時間より古い `.tmp-*` だけを消し、4つの記録は消しません。
+
+状態は waiting → answered → acked → applied。取り下げは withdrawn、壊れた記録・参照の不一致・ゼロ付きの別名は error です。
+旧方式の答え済みは legacy-answered です。Ask.answered は waiting / error のときfalse、それ以外はtrueです。
+open時点で旧方式の回答印があれば公開を拒否します。公開後に旧方式の印だけが届いた場合は waiting のまま、
+`ask/N: 依頼の形で届いた答えがある（主担当の put 待ち）` をdiagnosticsに出します。
+主担当がputしてanswerを作れば、旧方式の印が残っていても混在エラーにしません。
+
+待ち受けは `--interval-ms`（既定1000）間隔で、未受領のboard / cosの答えを通知して終了します。
+答えの中身やackを作らず、何度起動しても同じ未受領の答えを通知できます。pane / leadの答えは通知しません。
+持ち主は `--owner-pid`、または祖先6段以内のclaudeです。見つからなければ終了コード6で失敗し、親シェルへ代替しません。
+持ち主の消失・開始時刻の変化・タスクディレクトリの差し替えでも終了コード6になります。
+待機中のpsの一時失敗は持ち主が生きていれば再点検し、連続5回の失敗で終了コード6になります。起動時の失敗は即座に終了します。
+タスクディレクトリの検査と主担当・記録の読み取りも、一時的な入出力エラーでは再試行し、成功すると連続失敗数をリセットします。ディレクトリが消えた場合は即座に終了します。heartbeatの書き込みも連続5回まで再試行し、後始末の失敗はstderrの1行で知らせて終了コードを維持します。
+heartbeatのsessionは起動時に読んだleadを保持し、待機中にleadが変わった場合も終了コード6で停止します。
+wait.jsonは2秒ごとに更新し、新しい待ち受けが生きていれば古い方が終了コード3で終了します。
+SIGTERM / SIGINT や終了時は、自分のownerのwait.jsonだけを消します。
+
+終了コードは `0:作成・成功 / 2:不正な引数や状態 / 3:すでに存在 / 4:権限なし / 5:保存失敗 / 6:待ち受けの起動・継続失敗`。
+stdoutはタブ区切りで、openはopenId、putはanswerId・作成有無・by・日時とwaiterのalive/none、
+ackはanswerId・作成有無と回答JSON（再受領ならappliedのyes/no）、appliedはanswerId・作成有無を出します。
+pendingとcleanupは一覧や記録の入出力エラー（ENOENT以外）を終了コード5とstderrの理由で返します。
+ボードは一覧の読み取り失敗を問いのエラーとして表示します。
+`--note=--から始まる文` と `--note '--から始まる文'` の両方を受け付けます。ほかのオプションでは次のオプションを値として消費しません。
+pendingは waiting / ack / resume / error の行と次の操作、waitはanswerIdと次の操作を出し、回答本文はackだけが出します。
+受領の報告文は **`ask/<N>.md の答えを受領（<answerId の先頭8桁>）`** に統一し、答えの本文を報告へ転載しません。
+
+## ボードの状態と回答可否
+
+APIのAskにはprotocol、state、openId、deadline、rewritten、choices、answer、canAnswer、answerBlockedを追加しています。
+カードのwaiter.aliveは今の主担当と同じsessionでheartbeatが6秒以内、leadWorkingは記録に一致する主担当のpaneがworkingかを表します。
+Turnにもdeadline、canAnswer、openId、answerBlocked（理由の文字列）を出します。
+
+回答可否は順に、機能有効（disabled）、活動中のタスク（task_inactive）、記録に一致する主担当（lead_missing）、
+公開済み（not_open）、現在の主担当が公開（open_stale）、記録の正常性（record_error）、旧方式だけの回答印がない（mixed_protocol）、
+本文に改変がない（ask_changed）、未回答（already_answered）、6秒以内の待ち受け（no_waiter）を検査します。
+壊れたopenはセッション不一致より先にrecord_errorと判定します。
+列・canFocus・依頼表の読めるかどうかには依存しません。この段階の起動では機能を無効にしているため、回答可否の判定を呼ばず、すべての問いをcanAnswer:false / answerBlocked:nullにします。no_waiterの案内は「主担当が待ち受けていません。CoS の画面で答えてください」です。
+
+answeredには「答えを配達中」、ackedには「答えを適用中」のバッジを付けます。
+元の要確認がないときだけ、記録エラー、回答から60秒以上、公開後の書き換えの順に要確認を出します。
+規則0〜14の条件は維持し、待ちの問いは未回答かエラーでstaleでないものです。
+protocol 2のwaitingは古い問いと推測せず、待ちに残します。旧経路の回答印だけが付いた混在の場合のみ、従来の古い問いの推測を残します。
+適用済み・取り下げの問いでは、公開後の書き換えによる要確認を出しません。
+
+期限付きの一覧行を期限の早い順に先頭へ置きます。期限はカードと一覧に日本時間で表示し、60分未満はdue-soon、
+期限後はoverdueとして「期限切れ」を併記します。色だけに頼らず、明暗両方で文字が読めるようにしています。
+回答済み行は「誰が・選択肢または自由記述の先頭60字・配達中／適用中／適用済み／取り下げ」です。
+画面への出力はtextContentを使います。
+
+未解決のprotocol 2の問いは件数制限なく読みます。これに従来の新しい順30件を加えます。
+解決済み（applied / withdrawn）のJSON記録はプロセス内でinode・mtime・sizeが変わるまで再利用し、
+変更・置換・削除時は読み直します。CLIにはこのキャッシュを使いません。
+
+### 脅威モデル
+
+同じ利用者として動くプロセスは、もともとファイルを直接書けるため信頼します。
+書く前にcos-root、tasks、対象タスク、askが自分の所有する通常のディレクトリで、シンボリックリンクでないこと、
+askの実体のパスが一致することを検査します。検査と書き込みの間に同じ利用者が差し替える競合は防ぎません。
+読み取りは通常ファイル・サイズ・経路を検査し、記録の型とtask / ask / openId / answerIdのつながりも確認します。
+台帳、state.md、brief.md、report.log、lead、N.mdには書きません。テストは一時ディレクトリだけを使います。
+
+待ち受け終了時は同じ `tasks` 内で名前を変えたディレクトリもinodeで照合して、自分のheartbeatだけを消します。
+タスクをcos-rootの外へ移した場合は安全な探索範囲の外なので、移動先のwait.jsonが残ることがあります。
+この場合も待ち受けは終了コード6で停止し、heartbeatは更新されず6秒で失効します。

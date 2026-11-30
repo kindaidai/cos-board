@@ -1,0 +1,11 @@
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+export const question='# ask/1 選ぶ\n- 依頼: 2\n- 期限: 2026-12-01 09:00\n## 問い\n質問\n\n全文も保持\n## 選択肢\n1. **はい（推奨）**\n2. いいえ\n';
+export async function setup(t) {
+ const root=await mkdtemp(join(tmpdir(),'answer-test-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const dir=join(root,'tasks','DEMO-101','ask');await mkdir(dir,{recursive:true});
+ await writeFile(join(dir,'1.md'),question);await writeFile(join(dir,'../lead'),'lead-session\n');
+ await writeFile(join(root,'cos.state'),'session=cos-session\n');
+ return {root,dir,args:{cosRoot:root,id:'DEMO-101',ask:1,actor:{role:'lead',session:'lead-session'},now:new Date('2026-11-30T00:00:00Z')}};
+}

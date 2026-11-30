@@ -13,10 +13,11 @@ export function buildTurns(cards, now) {
     const isTask=card.kind==='task';
     const base={taskId:isTask ? card.id : null,title:isTask ? card.title : card.workspace.label,
       workspace:card.workspace ? {id:card.workspace.id,number:card.workspace.number} : null,
-      paneId:null,askFile:null,question:'',options:[],canFocus:isTask ? card.canFocus : true,direct:!isTask,since:null,sinceSource:null};
+      deadline:null,canAnswer:false,openId:null,answerBlocked:null,paneId:null,askFile:null,question:'',options:[],canFocus:isTask ? card.canFocus : true,direct:!isTask,since:null,sinceSource:null};
     const asks=isTask ? card.asks ?? [] : [];
     const pending=asks.filter(a=>!a.answered && !a.stale);
     for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,askFile:ask.file,question:ask.question,options:ask.options,
+      deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
       summary:(ask.title || ask.question).slice(0,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null});
     const blocked=card.panes.filter(p=>p.status===STATUS.BLOCKED);
     for (const pane of blocked) {
@@ -43,5 +44,5 @@ export function buildTurns(cards, now) {
     const kind=/ask\/\d+/.test(text) ? TURN.ASK : /マージ|merge/i.test(text) ? TURN.MERGE : TURN.MANUAL;
     add({...base,key:'task:'+card.id,kind,summary:text.slice(0,LIMITS.summaryChars),since,sinceSource:since ? report ? 'report' : 'ledger' : null});
   }
-  return [...turns.values()].sort((a,b)=>(a.since===null)-(b.since===null) || (Date.parse(a.since)-Date.parse(b.since) || 0) || a.key.localeCompare(b.key));
+  return [...turns.values()].sort((a,b)=>(a.deadline===null)-(b.deadline===null) || (a.deadline&&b.deadline ? Date.parse(a.deadline)-Date.parse(b.deadline) : 0) || (a.since===null)-(b.since===null) || (Date.parse(a.since)-Date.parse(b.since) || 0) || a.key.localeCompare(b.key));
 }

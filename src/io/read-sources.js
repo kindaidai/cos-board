@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readAskRecords, readHeartbeat } from '../answer/store.js';
+import { askState } from '../answer/state.js';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { resolve } from 'node:path';
@@ -26,15 +29,18 @@ async function recheck(checked) {
     if (info.isSymbolicLink() || !info.isDirectory() || !sameFile(info,item.info)) throw new Error(item.path+': 検査中にディレクトリが差し替わりました');
   }
 }
-export async function listSafe(root, directories) {
+export async function listSafe(root, directories, {throwIOErrors = false} = {}) {
   try {
     const {directory,checked} = await checkDirectories(root,directories);
     const names = await readdir(directory);
     await recheck(checked);
     return {kind:'list',names};
-  } catch(error) {return failure(error);}
+  } catch(error) {
+    if(throwIOErrors && error.code && error.code!=='ENOENT')throw error;
+    return failure(error);
+  }
 }
-export async function readSafe(root, directories, filename, {maxBytes = Infinity} = {}) {
+export async function readSafe(root, directories, filename, {maxBytes = Infinity, throwIOErrors = false} = {}) {
   try {
     const {directory,checked:checkedDirectories} = await checkDirectories(root,directories);
     const path = resolve(directory, filename);
@@ -66,11 +72,12 @@ export async function readSafe(root, directories, filename, {maxBytes = Infinity
       return {kind:'text',text,mtime:opened.mtime.toISOString()};
     } finally { await file.close(); }
   } catch (error) {
+    if(throwIOErrors && error.code && error.code!=='ENOENT')throw error;
     return error.code === 'ENOENT' ? {kind:'missing'} : {kind:'error',reason:String(error.message).replace(/[\r\n]+/g, ' ')};
   }
 }
 
-export async function readSources({cosRoot, herdr, blockedWatch, screenCache, now = new Date()}) {
+export async function readSources({cosRoot, herdr, blockedWatch, screenCache, recordCache, now = new Date()}) {
   const commands = Promise.all([herdr.list('workspace'), herdr.list('agent')]);
   const [ledger, cosState] = await Promise.all([readSafe(cosRoot, [], 'ledger.md'), readSafe(cosRoot, [], 'cos.state')]);
   const rows = ledger.kind === 'text' ? parseLedger(ledger.text).value?.rows ?? [] : [];
@@ -80,14 +87,20 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, no
     const directory = ['tasks', row.id];
     const [state, report, lead] = await Promise.all(['state.md','report.log','lead'].map(name => readSafe(cosRoot, directory, name)));
     const brief = await readSafe(cosRoot,directory,'brief.md',{maxBytes:LIMITS.briefBytes});
-    const list = await listSafe(cosRoot,[...directory,'ask']);
+    const [records,heartbeat,list] = await Promise.all([readAskRecords(cosRoot,row.id,{cache:recordCache}),readHeartbeat(cosRoot,row.id),listSafe(cosRoot,[...directory,'ask'])]);
     let asks = list;
     if (list.kind === 'list') {
       const names=list.names.filter(name=>VALID_ASK_FILE.test(name)).sort((a,b)=>Number.parseInt(b)-Number.parseInt(a) || a.localeCompare(b));
-      const files=await Promise.all(names.slice(0,LIMITS.askFiles).map(async name=>({name,source:await readSafe(cosRoot,[...directory,'ask'],name,{maxBytes:LIMITS.askBytes})})));
-      asks={kind:'list',files,omitted:Math.max(0,names.length-LIMITS.askFiles)};
+      const selected=new Set(names.slice(0,LIMITS.askFiles));
+      for(const record of records)if(['waiting','answered','acked','error'].includes(askState(record)))selected.add(`${record.number}.md`);
+      const opened=new Set(records.map(r=>r.number));
+      const files=await Promise.all([...selected].map(async name=>{
+        const source=await readSafe(cosRoot,[...directory,'ask'],name,{maxBytes:LIMITS.askBytes});
+        return {name,source,...(source.kind==='text'&&opened.has(Number.parseInt(name)) ? {sha256:createHash('sha256').update(source.text).digest('hex')} : {})};
+      }));
+      asks={kind:'list',files,omitted:names.filter(n=>!selected.has(n)).length};
     }
-    tasks[row.id] = {state, report, lead, brief, asks};
+    tasks[row.id] = {state, report, lead, brief, asks, records, heartbeat};
   }));
   const [workspaces, agents] = await commands;
   const blocked = agents.ok ? parseHerdr(agents.stdout,'agents').value.filter(a=>a.agent_status==='blocked') : [];

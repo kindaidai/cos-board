@@ -3,7 +3,7 @@ import { COLUMN, DELIVERY, REPORT, STATE } from '../contract.js';
 import { latestRequestReport, referencedAsks } from './current-request.js';
 export { currentRequest } from './current-request.js';
 
-export function overlay(original, {state, reports, asks, currentRequest, now}) {
+function applyOverlay(original, {state, reports, asks, currentRequest, now}) {
   const pending = asks.filter(a => !a.answered && !a.stale);
   const report = latestRequestReport(state, reports, currentRequest);
   const references = referencedAsks(report);
@@ -30,4 +30,22 @@ export function overlay(original, {state, reports, asks, currentRequest, now}) {
       needsCheck:now != null && Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 30 * 60000 ? null : original.needsCheck};
   }
   return original;
+}
+
+
+export function overlay(original, context) {
+  const result=applyOverlay(original,context),asks=context.asks;
+  const badges=[...result.badges];
+  if(asks.some(a=>a.state==='answered'))badges.push('答えを配達中');
+  if(asks.some(a=>a.state==='acked'))badges.push('答えを適用中');
+  let needsCheck=result.needsCheck;
+  if(!needsCheck){
+    const error=asks.find(a=>a.state==='error');
+    const late=asks.find(a=>a.state==='answered'&&Number(context.now)-Date.parse(a.answer?.at)>=60000);
+    const rewritten=asks.find(a=>a.rewritten&&!['applied','withdrawn'].includes(a.state));
+    if(error)needsCheck=`問いの記録を読めない（ask/${error.number}: ${error.error}）`;
+    else if(late)needsCheck=`答えが届いていない可能性（ask/${late.number}）`;
+    else if(rewritten)needsCheck=`公開後に問いが書き換えられた（ask/${rewritten.number}）`;
+  }
+  return {...result,badges:[...new Set(badges)],needsCheck};
 }
