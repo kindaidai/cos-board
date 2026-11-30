@@ -1,3 +1,4 @@
+import {observeOverflow} from './overflow.js';
 import {createAnswerController} from './answer.js';
 
 // フォームだけを描画し、ボードの定期描画とは寿命を分ける。
@@ -21,6 +22,7 @@ export function mountAnswerForm({container,ask,leadWorking,send,taskId,draft='',
   details.append(summary,label,note,sendButton);
   const message=node('p');message.setAttribute('role','status');
   container.replaceChildren(warning,...(leadWorking?[node('p','主担当が動いています。pane で直接答えたなら、ここでは答えないでください')]:[]),choices,details,message);
+  const stopOverflow=observeOverflow(container);
   function render() {
     if(destroyed)return;
     const state=controller.state,locked=disabled||['sending','done'].includes(state.phase);
@@ -40,5 +42,5 @@ export function mountAnswerForm({container,ask,leadWorking,send,taskId,draft='',
   };
   const preventSubmit=event=>event.preventDefault();
   container.addEventListener('keydown',keydown);container.addEventListener('submit',preventSubmit);render();
-  return {get phase(){return controller.state.phase;},disable(){disabled=true;render();},enable(){disabled=false;render();},destroy(){destroyed=true;controller.dispose();clock.clearTimeout(closeTimer);container.removeEventListener('keydown',keydown);container.removeEventListener('submit',preventSubmit);}};
+  return {get phase(){return controller.state.phase;},disable(){disabled=true;render();},enable(){disabled=false;render();},destroy(){stopOverflow();destroyed=true;controller.dispose();clock.clearTimeout(closeTimer);container.removeEventListener('keydown',keydown);container.removeEventListener('submit',preventSubmit);}};
 }

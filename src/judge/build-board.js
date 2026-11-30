@@ -1,3 +1,4 @@
+import {ticketFromBrief} from '../parse/ticket.js';
 import { buildCosAsks } from './cos-asks.js';
 import { answerability } from '../answer/answerability.js';
 import { askState, heartbeatAlive } from '../answer/state.js';
@@ -22,7 +23,7 @@ const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(sourc
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {answerEnabled=false}={}) {
+export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -75,7 +76,7 @@ export function buildBoard(sources, now, {answerEnabled=false}={}) {
     }
     const decision = judgeTask({row, state: state.value, reports, lead, herdr, asks:questions.asks, now});
     const workspace = byWorkspace.get(row.workspace);
-    const card = {kind: 'task', currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: row.prs,
+    const card = {kind: 'task', ticket:ticketFromBrief(taskSources.brief?.text,row.area,ticketBaseUrl), currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: row.prs,
       nextAction: row.nextAction, state: decision.state, ledgerState: Object.values(STATE).includes(row.ledgerStateRaw) ? row.ledgerStateRaw : null,
       ledgerStateRaw: row.ledgerStateRaw, basis: decision.basis, rule: decision.rule, reason: decision.reason, needsCheck: decision.needsCheck, badges: decision.badges,
       latestReport: reports.value.findLast(r => r.state !== REPORT.NOTE) ?? null, latestNote: reports.value.findLast(r => r.state === REPORT.NOTE) ?? null,

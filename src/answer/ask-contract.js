@@ -20,14 +20,15 @@ export function parseAskContract(source) {
     if(!value || length(value)>500)return fail('選択肢が空か長すぎます');
     options.push({id:i+1,text:value,recommended:value.includes('推奨')});
   }
-  const requestLine=/^\s*-\s*依頼\s*[:：]\s*(.*)$/m.exec(text);
+  const header=text.split(/^##[ \t]+/m)[0];
+  const requestLine=/^\s*-\s*依頼\s*[:：]\s*(.*)$/m.exec(header);
   let request=null;
   if(requestLine){
     const match=/^(\d+)(?![\dA-Za-z.])/.exec(requestLine[1].trim());
     if(!match || !Number.isSafeInteger(Number(match[1])))return fail('依頼番号を読めません');
     request=Number(match[1]);
   }
-  const deadlineLine=/^\s*-\s*期限\s*[:：]\s*(.*)$/m.exec(text);
+  const deadlineLine=/^\s*-\s*期限\s*[:：]\s*(.*)$/m.exec(header);
   let deadline=null;
   if(deadlineLine){
     const value=deadlineLine[1].trim();

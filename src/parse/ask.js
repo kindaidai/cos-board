@@ -19,7 +19,7 @@ export function parseAsk(text) {
     const item = /^\s*(?:[-*+]\s+(.+)|(\d+\.\s+.+))$/.exec(line);
     return item ? [(item[1] ?? item[2]).replace(/\*\*/g, '').trim().slice(0,120)] : [];
   }).slice(0,6);
-  const request = /^\s*[-*]\s*依頼(?:番号)?\s*[:：]\s*(\d+)/m.exec(text);
+  const request = /^\s*[-*]\s*依頼(?:番号)?\s*[:：]\s*(\d+)/m.exec(text.split(/^##[ \t]+/m)[0]);
   return {title:title.slice(0,LIMITS.titleChars),question:question.slice(0,LIMITS.questionChars),options,request:request ? Number(request[1]) : null};
 }
 

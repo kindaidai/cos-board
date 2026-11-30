@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm,mkdir,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {buildBoard} from '../src/judge/build-board.js';
+import {readSources} from '../src/io/read-sources.js';
+import {createHerdr} from '../src/io/herdr-cli.js';
+import {fakeHerdr} from './helpers.js';
+import {validateBoard} from '../src/contract.js';
+const module=await import('../src/parse/ticket.js').catch(()=>({}));
+test('チケットの基底URLと先頭frontmatterのキーを厳密に検査する',()=>{
+ assert.equal(typeof module.ticketFromBrief,'function');
+ const {ticketFromBrief,validTicketBase}=module;
+ for(const value of ['http://tickets.example/','https://u@tickets.example/','https://tickets.example/?q=1','https://tickets.example/#x','https://tickets.example/browse','https://:p@tickets.example/'])assert.equal(validTicketBase(value),false,value);
+ assert.equal(validTicketBase('https://tickets.example/browse/'),true);
+ const brief='---\njira: DEMO-101 # コメント\n---\n本文';
+ assert.deepEqual(ticketFromBrief(brief,'共有','https://tickets.example/browse/'),{key:'DEMO-101',url:'https://tickets.example/browse/DEMO-101'});
+ assert.equal(ticketFromBrief(brief,'個人','https://tickets.example/'),null);
+ for(const key of ['A-1','DEMO-0','DEMO-12345678','demo-1','DEMO-1/x','DEMO-01'])assert.equal(ticketFromBrief(`---\njira: ${key}\n---`,'共有','https://tickets.example/'),null,key);
+ assert.equal(ticketFromBrief('本文\n'+brief,'共有','https://tickets.example/'),null);
+ assert.equal(ticketFromBrief('---\njira: DEMO-1','共有','https://tickets.example/'),null);
+});
+test('設定ファイルは指定された場所だけを読み、理由に中身を含めない',async t=>{
+ const {readTicketConfig}=await import('../src/io/ticket-config.js').catch(()=>({}));assert.equal(typeof readTicketConfig,'function');
+ const root=await mkdtemp(join(tmpdir(),'ticket-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const file=join(root,'cos-board','config.json');await mkdir(join(root,'cos-board'));
+ await writeFile(file,JSON.stringify({ticketBaseUrl:'https://tickets.example/browse/'}));
+ assert.equal((await readTicketConfig({env:{XDG_CONFIG_HOME:root},home:root})).base,'https://tickets.example/browse/');
+ await writeFile(file,'SECRET invalid');const invalid=await readTicketConfig({env:{COS_BOARD_CONFIG:file},home:root});assert.equal(invalid.base,null);assert.ok(invalid.reason);assert.ok(!invalid.reason.includes('SECRET'));
+ assert.equal((await readTicketConfig({env:{COS_BOARD_CONFIG:join(root,'missing')},home:root})).base,null);
+});
+test('カード・turn・CoS対象へticketを渡し契約でも検査する',async()=>{
+ const root=new URL('./fixtures/cos-turns',import.meta.url).pathname;
+ const sources=await readSources({cosRoot:root,herdr:createHerdr({path:fakeHerdr})});
+ sources.ledger.text=sources.ledger.text.replace('TURN-1 | 個人','TURN-1 | 共有');
+ sources.tasks['TURN-1'].brief={kind:'text',text:'---\njira: DEMO-101\n---'};
+ const board=buildBoard(sources,new Date('2026-11-30T00:00:00Z'),{ticketBaseUrl:'https://tickets.example/browse/'});
+ const card=board.columns.flatMap(c=>c.cards).find(c=>c.id==='TURN-1');
+ assert.deepEqual(card.ticket,{key:'DEMO-101',url:'https://tickets.example/browse/DEMO-101'});
+ assert.ok(board.turns.filter(t=>t.taskId==='TURN-1').every(t=>t.ticket?.key==='DEMO-101'));
+ assert.deepEqual(validateBoard(board),[]);
+ card.ticket={key:'bad',url:'javascript:alert(1)'};assert.ok(validateBoard(board).some(e=>e.includes('ticket')));
+});
+test('CoSの確認は対象タスクのticketを使い、不明な対象はnull',async()=>{
+ const {buildTurns}=await import('../src/judge/turns.js');
+ const ticket={key:'DEMO-101',url:'https://tickets.example/browse/DEMO-101'};
+ const card={kind:'task',id:'DEMO-1',ticket,asks:[],panes:[],nextAction:'',workspace:null};
+ const ask={number:1,file:'1.md',body:'# ask/1 確認\n- 対象: DEMO-1\n## 問い\n確認',title:'確認',question:'',options:[],since:null};
+ const turns=buildTurns([card],new Date(),{cosAsks:{asks:[ask]}});assert.deepEqual(turns[0].ticket,ticket);
+ ask.body=ask.body.replace('DEMO-1','UNKNOWN-1');assert.equal(buildTurns([card],new Date(),{cosAsks:{asks:[ask]}})[0].ticket,null);
+});

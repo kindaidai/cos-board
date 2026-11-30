@@ -1,3 +1,4 @@
+import {ticketForTarget} from '../parse/ticket.js';
 import { COS_TASK_ID, TURN, LIMITS, STATE, STATUS, REPORT } from '../contract.js';
 import { ledgerTime } from './updated-at.js';
 
@@ -11,7 +12,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     if (!turns.has(turn.key)) turns.set(turn.key,turn.question===turn.summary ? {...turn,question:''} : turn);};
   for (const card of cards) {
     const isTask=card.kind==='task';
-    const base={taskId:isTask ? card.id : null,title:isTask ? card.title : card.workspace.label,
+    const base={ticket:card.ticket??null,taskId:isTask ? card.id : null,title:isTask ? card.title : card.workspace.label,
       workspace:card.workspace ? {id:card.workspace.id,number:card.workspace.number} : null,
       deadline:null,canAnswer:false,openId:null,answerBlocked:null,paneId:null,askFile:null,question:'',options:[],canFocus:isTask ? card.canFocus : true,direct:!isTask,since:null,sinceSource:null};
     const asks=isTask ? card.asks ?? [] : [];
@@ -45,7 +46,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     add({...base,key:'task:'+card.id,kind,summary:text.slice(0,LIMITS.summaryChars),since,sinceSource:since ? report ? 'report' : 'ledger' : null});
   }
   for(const ask of cosAsks?.asks??[])if(!ask.answered)add({
-    key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,askFile:ask.file,
+    ticket:ticketForTarget(ask.body,cards),key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,askFile:ask.file,
     workspace:cos?{id:cos.workspaceId,number:cos.number}:null,canFocus:Boolean(cos),direct:false,paneId:null,
     question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
     openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,

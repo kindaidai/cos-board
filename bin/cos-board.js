@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {readTicketConfig} from '../src/io/ticket-config.js';
 import {createTurnWatch} from '../src/server/turn-watch.js';
 import {createToken,stateDirectory} from '../src/io/token.js';
 import {putAnswer} from '../src/answer/operations.js';
@@ -15,6 +16,8 @@ import { resolveTerminalApp, createActivator } from '../src/io/terminal-app.js';
 
 try {
   const options = parseOptions(process.argv.slice(2));
+  const ticketConfig=await readTicketConfig();
+  if(ticketConfig.reason)console.error(ticketConfig.reason);
   const answers={enabled:false,submit:args=>putAnswer({...args,cosRoot:options.cosRoot})};
   let initialized;
   const ready=new Promise(resolve=>{initialized=resolve;});
@@ -25,7 +28,7 @@ try {
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled})});
+  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,ticketBaseUrl:ticketConfig.base})});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(options.port,'127.0.0.1',resolve);

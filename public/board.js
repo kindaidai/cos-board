@@ -1,3 +1,6 @@
+import {parseMarkdown,renderMarkdown,parseDisplayInline,displayText} from './markdown.js';
+import {questionBody} from './question-body.js';
+import {createRenderGate,createActivationGuard,hasReadingSelection,allowActivation,nonemptySelection,addCopyButtons,copyButton} from './reading.js';
 import {readToken} from './token.js';
 import {mountAnswerForm} from './answer-form.js';
 import { COS_TASK_ID, findAsk, deadlineView, askDetailTarget, turnView, detailContent, questionView } from './turn-view.js';
@@ -15,7 +18,10 @@ const time = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digi
 const element = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) {
+    node.textContent = text;
+    if(['p','li','h3'].includes(tag)&&/\*\*|`/.test(String(text)))node.replaceChildren(...parseDisplayInline(text).map(part=>renderMarkdown(part,document)));
+  }
   return node;
 };
 async function sendFocus(target) {
@@ -30,7 +36,7 @@ async function sendFocus(target) {
 // DOMの寿命ではなく対象単位で保持し、定期描画で二重送信の印を失わない。
 const focusController = createFocusController({sendFocus, onChange:() => render(state)});
 function focus(target) {
-  if (!window.getSelection()?.isCollapsed) return;
+  if (!activation.allows(window.getSelection?.())) return;
   void focusController.focus(target);
 }
 async function sendClose(id) {
@@ -64,14 +70,19 @@ let detailKey=null,answerForm=null,answerTarget=null;
 const answerDrafts=new Map();
 const dialog=document.getElementById('detail');
 let outsidePointer=null;
+const activation=createActivationGuard();
+document.addEventListener('pointerdown',event=>activation.begin(event),true);
+document.addEventListener('pointermove',event=>activation.move(event),true);
+document.addEventListener('pointerup',event=>activation.move(event),true);
+document.addEventListener('keydown',()=>activation.keyboard(),true);
 const outside=event=>{
   if(event.target!==dialog)return false;
   const r=dialog.getBoundingClientRect();
   return event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom;
 };
-dialog.addEventListener('pointerdown',event=>{outsidePointer=outside(event)?event.pointerId:null;});
+dialog.addEventListener('pointerdown',event=>{outsidePointer=outside(event)?{id:event.pointerId,x:event.clientX,y:event.clientY}:null;});
 dialog.addEventListener('pointerup',event=>{
-  const dismiss=outsidePointer!==null&&outsidePointer===event.pointerId&&outside(event);
+  const dismiss=outsidePointer!==null&&outsidePointer.id===event.pointerId&&outside(event)&&activation.allows(window.getSelection?.())&&allowActivation(outsidePointer,event,window.getSelection?.());
   outsidePointer=null;
   if(dismiss&&answerForm?.phase!=='sending')dialog.close();
 });
@@ -87,15 +98,31 @@ function openDetail(turn,answer=false) {
   const content=detailContent(state.data,turn);
   document.getElementById('detail-title').textContent=content.title;
   document.getElementById('detail-subtitle').textContent=content.subtitle;
+  delete document.getElementById('detail-subtitle').dataset.deadline;
+  delete document.getElementById('detail-subtitle').dataset.deadlinePrefix;
   document.getElementById('detail-body').textContent=content.body;
+  document.getElementById('detail-body').replaceChildren(element('pre','',content.body));
   document.getElementById('detail-stale').textContent='';
+  const {ask:detailAsk,card:detailCard}=targetAsk(turn);
+  if(turn.kind!=='permission'&&detailAsk?.body){
+    const prepared=questionBody(content.body,Boolean(answer&&detailAsk.canAnswer&&state.data.canWrite&&detailAsk.choices?.length));
+    const body=document.getElementById('detail-body');
+    const markdown=renderMarkdown(parseMarkdown(prepared.body),document);markdown.className='markdown-content';
+    body.replaceChildren(...prepared.metadata.map(line=>element('p','question-metadata',line)),markdown);
+  }
+  addCopyButtons(document.getElementById('detail-body'),document);
+  const ticket=turn.ticket??detailCard?.ticket??state.data.turns.find(t=>t.key===turn.key)?.ticket;
+  const ticketBox=document.getElementById('detail-ticket');
+  if(ticketBox){
+    ticketBox.replaceChildren();
+    if(ticket){const link=element('a');const url=element('span','',ticket.url);link.append(element('span','',ticket.key+' '),url);link.href=ticket.url;link.target='_blank';link.rel='noopener noreferrer';ticketBox.append(link,copyButton(url,document));}
+  }
   detailKey=turn.key;
+  if(detailAsk){const due=deadlineView(detailAsk.deadline,Date.now()),subtitle=document.getElementById('detail-subtitle');const prefix=content.subtitle+(turn.label?' · 【'+turn.label+'】':'');subtitle.textContent=prefix+(due?' · '+due.text:'');if(due){subtitle.dataset.deadline=detailAsk.deadline;subtitle.dataset.deadlinePrefix=prefix;}}
   if(answer){
     const {card,ask}=targetAsk(turn);
     if(ask?.canAnswer&&state.data.canWrite){
       answerTarget={taskId:turn.taskId,file:turn.askFile,openId:ask.openId};
-      const due=deadlineView(ask.deadline,Date.now());
-      document.getElementById('detail-subtitle').textContent=content.subtitle+(turn.label?' · 【'+turn.label+'】':'')+(due?' · '+due.text:'');
       const draftKey=JSON.stringify([turn.key,ask.openId]);
       answerForm=mountAnswerForm({
         taskId:turn.taskId,container:document.getElementById('answer-form'),ask,leadWorking:card.leadWorking,
@@ -123,6 +150,8 @@ function appendQuestion(parent, source) {
     parent.append(list);
   }
 }
+function deadlineNode(value,due){const node=element('p','deadline '+due.className,due.text);node.dataset.deadline=value;return node;}
+function elapsedNode(turn,view){const node=element('p','turn-meta',view.since+' · '+view.waited);if(turn.since){node.dataset.since=turn.since;node.dataset.sinceSource=turn.sinceSource??'';}return node;}
 function turnRow(turn) {
   const view=turnView(turn,Date.now());
   const row=element('div','turn-row');
@@ -130,9 +159,9 @@ function turnRow(turn) {
   description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',view.summary));
   appendQuestion(description,turn);
   description.append(element('p','turn-meta',turn.title+(turn.taskId && turn.taskId!==COS_TASK_ID ? ' · '+turn.taskId : '')+' · '+view.location),
-    element('p','turn-meta',view.since+' · '+view.waited));
+    elapsedNode(turn,view));
   const due=deadlineView(turn.deadline,Date.now());
-  if(due)description.append(element('p','deadline '+due.className,due.text));
+  if(due)description.append(deadlineNode(turn.deadline,due));
   if(turn.answerBlocked)description.append(element('p','turn-meta',turn.answerBlocked));
   const actions=element('div','turn-actions');
   if(turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
@@ -173,7 +202,7 @@ function card(value) {
   const isTask = value.kind === 'task';
   const view = cardView(value);
   const article = element('article',`card ${value.needsCheck ? 'needs-check' : ''}`);
-  const heading = element('h3','',view.title); heading.title = view.title;
+  const heading = element('h3','',view.title); heading.title = displayText(view.title);
   article.append(heading,element('p','identifier',view.location));
   if (view.badges.length) {
     const badges = element('div','badges');
@@ -186,7 +215,7 @@ function card(value) {
   }
   if (view.summary) {
     const summary = element('p','card-summary',view.summary);
-    summary.title = view.summary; article.append(summary);
+    summary.title = displayText(view.summary); article.append(summary);
   }
   for (const ask of view.asks) {
     const box = element('div',ask.stale ? 'ask-box stale-ask' : 'ask-box');
@@ -198,7 +227,7 @@ function card(value) {
     if (ask.canAnswer && state.data.canWrite) box.append(answerButton(turn));
     if (ask.stale) box.append(element('span','turn-meta','古い問いの可能性'));
     const due = deadlineView(ask.deadline,Date.now());
-    if (due) box.append(element('p','deadline '+due.className,due.text));
+    if (due) box.append(deadlineNode(ask.deadline,due));
     box.addEventListener('click',event=>{event.stopPropagation();openDetail(turn);});
     article.append(box);
   }
@@ -265,7 +294,21 @@ function render({data,fetchedAt,connected}) {
   }));
   renderTurns(data,connected);
   document.title = `(${data.turns.length}) CoS ボード`;
+  addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
   if (focusedId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === focusedId)?.focus({preventScroll:true});
+}
+const renderGate=createRenderGate({selected:()=>hasReadingSelection(window.getSelection?.(),document),render:()=>render(state)});
+document.addEventListener('selectionchange',()=>renderGate.flush());
+// 待ち時間だけは本文のノードを交換せずに更新する。
+function updateElapsed(){
+  document.getElementById('connection').textContent=`最終取得 ${time.format(state.fetchedAt)}`;
+  for(const node of document.querySelectorAll('[data-deadline]')){
+    if(!node.dataset.deadline)continue;
+    const due=deadlineView(node.dataset.deadline,Date.now());if(!due)continue;
+    if(node.dataset.deadlinePrefix)node.textContent=node.dataset.deadlinePrefix+' · '+due.text;
+    else{node.textContent=due.text;node.className='deadline '+due.className;}
+  }
+  for(const node of document.querySelectorAll('[data-since]'))if(node.dataset.since)node.textContent=turnView({since:node.dataset.since,sinceSource:node.dataset.sinceSource},Date.now()).since+' · '+turnView({since:node.dataset.since,sinceSource:node.dataset.sinceSource},Date.now()).waited;
 }
 const poller = createPoller({
   interval:1000,
@@ -274,8 +317,8 @@ const poller = createPoller({
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   },
-  onData:data=>{Object.assign(state,{data,fetchedAt:new Date(),connected:true});render(state);},
-  onError:()=>{state.connected=false;render(state);},
+  onData:data=>{Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();},
+  onError:()=>{state.connected=false;renderGate.update({data:state.data,connected:false});},
 });
 document.addEventListener('visibilitychange',()=>document.hidden ? poller.pause() : void poller.resume());
 window.addEventListener('pagehide',()=>poller.pause());

@@ -124,6 +124,38 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 }
 .open-workspace.turn-answer:hover { background: var(--accent); filter: brightness(1.08); }
 
-#answer-form { display:flex; flex-direction:column; min-height: min(360px, 50dvh); }
+#answer-form { display:flex; flex-direction:column; }
 .answer-actions { position:sticky; bottom:0; z-index:1; display:flex; justify-content:flex-end; gap:12px; margin-top:auto; min-height:64px; padding-block:12px; background:var(--surface); border-top:1px solid var(--line); }
 .answer-actions button { min-width:100px; }
+
+/* 本文と回答欄を別々にスクロールできる詳細。 */
+#detail { width:90vw; max-width:1000px; max-height:90dvh; overflow:hidden; }
+#detail[open] { display:flex; flex-direction:column; }
+#detail > :not(#detail-body):not(#answer-form) { flex-shrink:0; }
+#detail h2 { margin-block:.5rem; }
+#detail-body { min-width:0; min-height:0; overflow:auto; flex:1 1 auto; overflow-wrap:anywhere; }
+#detail-body > div { min-width:0; max-width:100%; }
+#detail-body > div > :first-child { margin-top:0; }
+#detail-body pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+#detail-body .markdown-content pre { max-width:100%; white-space:pre; overflow-wrap:normal; word-break:normal; overflow-x:auto; background:var(--soft); padding:1rem; }
+#detail-body code { font-family:ui-monospace,monospace; }
+#detail-body blockquote { border-left:3px solid var(--line); margin-inline:0; padding-left:1rem; }
+.question-metadata { font-size:12px; color:var(--muted); margin:2px 0 8px; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }
+.markdown-table { max-width:100%; overflow-x:auto; }
+.markdown-table table { border-collapse:collapse; }
+.markdown-table th,.markdown-table td { border:1px solid var(--line); padding:6px 10px; }
+#answer-form { flex:0 0 auto; min-height:0; max-height:45dvh; overflow:auto; border-top:1px solid var(--line); --overflow-top:transparent; --overflow-bottom:transparent; box-shadow:inset 0 12px 12px -12px var(--overflow-top),inset 0 -12px 12px -12px var(--overflow-bottom); }
+#answer-form > * { flex-shrink:0; }
+#answer-form.overflow-top { --overflow-top:var(--ink); }
+#answer-form.overflow-bottom { --overflow-bottom:var(--ink); }
+#answer-form:empty { display:none; }
+.copy-block { position:relative; }
+.markdown-content .copy-block { margin-block:1rem; min-width:0; }
+#detail-body .markdown-content .copy-block > pre { margin:0; padding-inline-end:6rem; }
+#detail .markdown-content .copy-block > .copy-code { position:absolute; inset-block-start:4px; inset-inline-end:4px; padding:3px 7px; margin:0; font-size:11px; line-height:1.4; background:var(--surface); }
+.copy-inline { display:inline-flex; align-items:baseline; gap:.2em; max-width:100%; }
+.copy-inline code { min-width:0; overflow-wrap:anywhere; }
+.link-host { color:var(--muted); margin-inline-start:.25em; font-size:.85em; }
+.copy-code { font:inherit; font-size:11px; margin:4px; cursor:pointer; }
+#detail-ticket { font-size:12px; overflow-wrap:anywhere; }
+a { color:var(--accent); }
