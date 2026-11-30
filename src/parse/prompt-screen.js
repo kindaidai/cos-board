@@ -1,9 +1,10 @@
+import {firstCharacters} from './first-characters.js';
 import { LIMITS } from '../contract.js';
 
 export function parsePromptScreen(text) {
   const lines = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').split(/\r?\n/)
     .filter(line => !/^[\s─━│┃┌┐└┘├┤┬┴┼╭╮╰╯═║+\-|]+$/.test(line))
-    .slice(-LIMITS.promptLines).map(line => line.slice(0,LIMITS.lineChars));
+    .slice(-LIMITS.promptLines).map(line => firstCharacters(line,LIMITS.lineChars));
   let start = -1;
   for (let i=0;i<lines.length;i++) if (/^\s*(?:[❯>›]\s*)?1\.\s+/.test(lines[i])) start=i;
   const options=[];

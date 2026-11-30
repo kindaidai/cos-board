@@ -1,3 +1,4 @@
+import {firstCharacters} from '../parse/first-characters.js';
 import {cardForTarget} from '../parse/ticket.js';
 import { COS_TASK_ID, TURN, LIMITS, STATE, STATUS, REPORT, ROLE } from '../contract.js';
 import { ledgerTime } from './updated-at.js';
@@ -19,14 +20,14 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     const pending=asks.filter(a=>!a.answered && !a.stale);
     for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,form:ask.form??'question',paneOnly:ask.paneOnly??false,leadPaneId:card.panes.find(p=>p.role===ROLE.LEAD)?.paneId??null,askFile:ask.file,question:ask.question,options:ask.options,
       deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
-      summary:(ask.title || ask.question).slice(0,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null});
+      summary:firstCharacters(ask.title || ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null});
     const blocked=card.panes.filter(p=>p.status===STATUS.BLOCKED);
     for (const pane of blocked) {
       const summary=pane.prompt?.ok ? pane.prompt.question || '許可や入力を待っています' : '画面を読めません（'+(pane.prompt?.reason ?? '未読')+'）';
       add({...base,key:'pane:'+pane.paneId,kind:TURN.PERMISSION,paneId:pane.paneId,
         permission:pane.permission??null,permissionSeq:pane.permissionSeq??null,
         question:pane.prompt?.ok ? pane.prompt.question : '',options:pane.prompt?.ok ? pane.prompt.options : [],
-        summary:((card.isCos ? 'CoS が聞いています: ' : '')+summary).slice(0,LIMITS.summaryChars),
+        summary:firstCharacters((card.isCos ? 'CoS が聞いています: ' : '')+summary,LIMITS.summaryChars),
         since:pane.blockedSince,sinceSource:pane.blockedSince ? 'observed' : null});
     }
     if (!isTask) continue;
@@ -44,14 +45,14 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     if (text===undefined) continue;
     const since=report?.at ?? ledgerTime(card.ledgerUpdatedRaw,now);
     const kind=/ask\/\d+/.test(text) ? TURN.ASK : /マージ|merge/i.test(text) ? TURN.MERGE : TURN.MANUAL;
-    add({...base,key:'task:'+card.id,kind,summary:text.slice(0,LIMITS.summaryChars),since,sinceSource:since ? report ? 'report' : 'ledger' : null});
+    add({...base,key:'task:'+card.id,kind,summary:firstCharacters(text,LIMITS.summaryChars),since,sinceSource:since ? report ? 'report' : 'ledger' : null});
   }
   for(const ask of cosAsks?.asks??[])if(!ask.answered)add({
     permission:null,ticket:cardForTarget(ask.body,cards)?.ticket??null,prs:cardForTarget(ask.body,cards)?.prs??[],key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,form:ask.form??'question',paneOnly:ask.paneOnly??false,leadPaneId:cos?.paneId??null,askFile:ask.file,
     workspace:cos?{id:cos.workspaceId,number:cos.number}:null,canFocus:Boolean(cos),direct:false,paneId:null,
     question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
     openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
-    summary:(ask.title||ask.question).slice(0,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since?'file':null,
+    summary:firstCharacters(ask.title||ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since?'file':null,
   });
   return [...turns.values()].sort((a,b)=>(a.deadline===null)-(b.deadline===null) || (a.deadline&&b.deadline ? Date.parse(a.deadline)-Date.parse(b.deadline) : 0) || (a.since===null)-(b.since===null) || (Date.parse(a.since)-Date.parse(b.since) || 0) || a.key.localeCompare(b.key));
 }

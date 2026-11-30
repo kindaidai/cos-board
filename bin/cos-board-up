@@ -14,6 +14,7 @@ case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
 export COS_BOARD_STATE_DIR="$dir"
 log="$dir/board.log"
 pidfile="$dir/board.pid"
+argsfile="$dir/board-$port.args"
 url="http://127.0.0.1:$port"
 
 # /api/board がボードの JSON を返すときだけ「動いている」とみなす
@@ -28,16 +29,47 @@ our_pid() {
 }
 
 mode=start
+explicit_args=false
 case "${1:-}" in
   --stop|--restart|--open) mode="${1#--}"; shift ;;
 esac
 if [ "$mode" != stop ]; then
   case "${1:-}" in
     "") ;;
-    --) shift ;;
+    --) explicit_args=true; shift ;;
     *) echo "usage: cos-board-up [--stop | --open [-- <引数>] | --restart [-- <引数>] | -- <cos-board.js の引数>]" >&2; exit 2 ;;
   esac
 fi
+
+# 引数の記録は実行せず、NULで区切った配列としてだけ読む。
+read_previous_args() {
+  [ -f "$argsfile" ] && [ ! -L "$argsfile" ] && [ -r "$argsfile" ] || return 1
+  [ "$(stat -f %Lp "$argsfile" 2>/dev/null)" = 600 ] || return 1
+  [ "$(stat -f %u "$argsfile" 2>/dev/null)" = "$(id -u)" ] || return 1
+  previous_args=()
+  local argument=''
+  while IFS= read -r -d '' argument; do
+    previous_args[${#previous_args[@]}]="$argument"
+  done < "$argsfile"
+  # 最後の引数にもNULが必要。途中までの記録を使わない。
+  [ -z "$argument" ]
+}
+save_args() {
+  # mvが保存先をディレクトリと解釈して中へ移動することを防ぐ。
+  [ ! -d "$argsfile" ] || return 1
+  local temporary argument skip=false
+  temporary="$(mktemp "$argsfile.tmp.XXXXXX")" || return 1
+  chmod 600 "$temporary" || { rm -f "$temporary"; return 1; }
+  for argument in "$@"; do
+    if $skip; then skip=false; continue; fi
+    case "$argument" in
+      --port) skip=true ;;
+      --port=*) ;;
+      *) printf '%s\0' "$argument" >> "$temporary" || { rm -f "$temporary"; return 1; } ;;
+    esac
+  done
+  mv -f "$temporary" "$argsfile" || { rm -f "$temporary"; return 1; }
+}
 
 # 過去に作ったファイルも所有者だけが読み書きできるようにする。
 umask 077
@@ -49,12 +81,28 @@ if [ "$mode" = stop ] || [ "$mode" = restart ]; then
   if [ -z "$pid" ]; then
     rm -f "$pidfile"
     if alive; then echo "$url のボードはこの script で起動したものではありません。起動した端末で止めてください" >&2; exit 1; fi
-    if [ "$mode" = stop ]; then echo "ボードは動いていません"; exit 0; fi
+    if [ "$mode" = stop ]; then rm -f "$argsfile"; echo "ボードは動いていません"; exit 0; fi
+    if ! $explicit_args && [ -e "$argsfile" ]; then echo 'ボードは動いていませんでした。前の引数は使わず、既定で起動します'; fi
   else
+    if [ "$mode" = restart ] && ! $explicit_args; then
+      if [ -e "$argsfile" ] || [ -L "$argsfile" ]; then
+        if ! read_previous_args; then
+          echo '前の引数を読めません。-- で引数を付けてください' >&2
+          exit 2
+        fi
+        # bash 3.2のnounsetでも空配列を安全に展開する。
+        set -- "${previous_args[@]+"${previous_args[@]}"}"
+        printf '前の引数を引き継ぎました:'
+        if [ "$#" -gt 0 ]; then printf ' %q' "$@"; fi
+        printf '\n'
+      else
+        echo '前の引数の記録がありません。既定で起動します'
+      fi
+    fi
     kill "$pid"
     for _ in $(seq 50); do ps -p "$pid" > /dev/null 2>&1 || break; sleep 0.1; done
     rm -f "$pidfile"
-    if [ "$mode" = stop ]; then echo "ボードを止めました（pid ${pid}）"; exit 0; fi
+    if [ "$mode" = stop ]; then rm -f "$argsfile"; echo "ボードを止めました（pid ${pid}）"; exit 0; fi
     # 元のボードの応答を新しい起動の成功として扱わない。
     for _ in $(seq 50); do alive || break; sleep 0.1; done
     if alive; then echo "ボードを停止できませんでした: $url" >&2; exit 1; fi
@@ -95,6 +143,8 @@ for _ in $(seq 50); do
     # volta のシム経由だと、ポートを持つのは子の node。止めるときに要るのはそちらの pid
     listener="$(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -n 1)"
     [ -n "$listener" ] && pid="$listener" && echo "$pid" > "$pidfile"
+    # 古い記録を残すと、次の引数なしの起動し直しで古い引数に戻ってしまう。
+    if ! save_args "$@"; then [ -d "$argsfile" ] || rm -f "$argsfile"; echo '起動しましたが、引数を保存できませんでした' >&2; exit 1; fi
     if [ "$mode" = restart ]; then action="再起動しました"; else action="起動しました"; fi
     echo "ボードを${action}: ${url}（pid ${pid}、ログ ${log}）"
     show_settings

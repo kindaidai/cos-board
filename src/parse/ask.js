@@ -1,3 +1,4 @@
+import {firstCharacters} from './first-characters.js';
 import { ANSWER, LIMITS } from '../contract.js';
 
 // 公開時と表示時で同じ見出し範囲を使い、厳密さだけを呼び出し側で選ぶ。
@@ -26,10 +27,10 @@ export function parseAsk(text) {
   const choices = /^## 選択肢\s*\r?\n([\s\S]*?)(?=^#{1,2}\s|$(?![\s\S]))/m.exec(text)?.[1] ?? '';
   const options = choices.split(/\r?\n/).flatMap(line => {
     const item = /^\s*(?:[-*+]\s+(.+)|(\d+\.\s+.+))$/.exec(line);
-    return item ? [(item[1] ?? item[2]).replace(/\*\*/g, '').trim().slice(0,120)] : [];
+    return item ? [firstCharacters((item[1] ?? item[2]).replace(/\*\*/g, '').trim(),120)] : [];
   }).slice(0,6);
   const request = /^\s*[-*]\s*依頼(?:番号)?\s*[:：]\s*(\d+)/m.exec(text.split(/^##[ \t]+/m)[0]);
-  return {title:title.slice(0,LIMITS.titleChars),question:question.slice(0,LIMITS.questionChars),options:form==='work'?ANSWER.workOptions.map(o=>o.text):options,form,paneOnly,request:request ? Number(request[1]) : null};
+  return {title:firstCharacters(title,LIMITS.titleChars),question:firstCharacters(question,LIMITS.questionChars),options:form==='work'?ANSWER.workOptions.map(o=>o.text):options,form,paneOnly,request:request ? Number(request[1]) : null};
 }
 
 // 1つの回答記法全体を検査し、壊れた範囲の一部だけを回答済みにしない。
