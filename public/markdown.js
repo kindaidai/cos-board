@@ -81,10 +81,10 @@ export function parseMarkdown(text) {
         while(stack.length&&indent<stack.at(-1).indent)stack.pop();
         if(!stack.length||indent>stack.at(-1).indent) {
           if(stack.length>=2)return fallback();
-          const list={type,children:[]};
+          const list={type,...(type==='ol'?{start:Number.parseInt(m[2])}:{}),children:[]};
           if(stack.length)stack.at(-1).list.children.at(-1).children.push(list);else children.push(list);
           stack.push({indent,list});
-        } else if(type!==stack.at(-1).list.type){const list={type,children:[]};if(stack.length===1)children.push(list);else stack.at(-2).list.children.at(-1).children.push(list);stack.at(-1).list=list;}
+        } else if(type!==stack.at(-1).list.type){const list={type,...(type==='ol'?{start:Number.parseInt(m[2])}:{}),children:[]};if(stack.length===1)children.push(list);else stack.at(-2).list.children.at(-1).children.push(list);stack.at(-1).list=list;}
         stack.at(-1).list.children.push({type:'li',children:parseInline(m[3])});i++;
       }
       continue;
@@ -99,6 +99,7 @@ export function renderMarkdown(tree,document) {
   function render(node) {
     const el=document.createElement(tags.has(node.type)?node.type:node.type==='table-wrap'?'div':'span');
     if(node.type==='table-wrap')el.className='markdown-table';
+    if(node.type==='ol')el.start=node.start;
     if(node.type==='small')el.className='link-host';
     if(node.text!==undefined)el.textContent=node.text;
     if(node.type==='a'&&safeLink(node.href)){el.href=safeLink(node.href);el.target='_blank';el.rel='noopener noreferrer';}

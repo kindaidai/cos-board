@@ -11,7 +11,10 @@ import {parseAskContract} from './ask-contract.js';
 import {createOnce,checkWritable,readAskRecords,ambiguousNumber} from './store.js';
 import {askState} from './state.js';
 export const hashAsk=text=>createHash('sha256').update(text).digest('hex');
-export const cleanNote=text=>[...text.replace(/\r\n/g,'\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g,' ').trim()].slice(0,ANSWER.limits.note).join('');
+export const cleanNote=text=>{
+  const value=[...text.replace(/\r\n/g,'\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g,' ').trim()].slice(0,ANSWER.limits.note).join('');
+  return /^[\s\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\p{Default_Ignorable_Code_Point}]*$/u.test(value)?'':value;
+};
 const invalid=reason=>({code:'invalid',reason});
 const when=now=>new Date(now??Date.now()).toISOString();
 export async function identifyActor(cosRoot,id,session) {
@@ -69,10 +72,16 @@ export async function putAnswer(args) {
     const source=await readSafe(args.cosRoot,['tasks',args.id,'ask'],`${args.ask}.md`,{maxBytes:ANSWER.limits.bytes});
     if(source.kind!=='text'||hashAsk(source.text)!==record.open.askSha256)return invalid('ask_changed');
     if(args.expectOpenId!==undefined&&args.expectOpenId!==record.open.openId)return invalid('open_mismatch');
+    if(record.open.paneOnly&&args.actor.role!=='lead')return invalid('pane_only');
     const choice=args.choice??null;const option=record.open.options.find(o=>o.id===choice);
     if(choice!==null&&!option)return invalid('選択肢の範囲外です');
     if(args.note!==undefined&&typeof args.note!=='string')return invalid('補足は文字列が必要です');
-    const note=cleanNote(args.note??'');if(choice===null&&!note)return invalid('選択肢または補足が必要です');
+    const note=cleanNote(args.note??'');
+    if(record.open.form==='work'){
+      if(choice===null)return invalid('作業には「済んだ」か「できない」を選んでください');
+      if(choice===2&&!note)return invalid('できない理由を補足に書いてください');
+    }
+    if(choice===null&&!note)return invalid('選択肢または補足が必要です');
     return save(args,dir,'answer',{...base(args,'answer',record.open.openId),answerId:randomUUID(),by:args.actor.role==='lead'?'pane':args.actor.role,choice,choiceText:option?.text??'',note,withdrawn:false});
   });
 }

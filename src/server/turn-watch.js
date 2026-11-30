@@ -39,7 +39,7 @@ function message(pending,first,sound) {
   const item=pending[0];
   if(item.needsCheck)return {...output,title:'要確認: '+item.title,body:item.needsCheck};
   const turn=item.turn;
-  return {...output,title:'あなたの番: '+item.title,body:[turn.label?`【${turn.label}】`:null,kinds[turn.kind],turn.deadline?'期限 '+japanTime.format(new Date(turn.deadline)):null,turn.summary].filter(Boolean).join(' ')};
+  return {...output,title:'あなたの番: '+item.title,body:[turn.label?`【${turn.label}】`:null,turn.kind==='ask'&&turn.form==='work'?'あなたの作業':kinds[turn.kind],turn.deadline?'期限 '+japanTime.format(new Date(turn.deadline)):null,turn.summary].filter(Boolean).join(' ')};
 }
 
 export function createTurnWatch({getBoard,notify,permission=true,sound='request',intervalMs=1000,clock=globalThis,log=console.log}) {

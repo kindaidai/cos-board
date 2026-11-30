@@ -13,12 +13,12 @@ export function waited(since, nowMs) {
 export function turnView(turn, nowMs) {
   const place=turn.workspace ? '場所 '+(turn.workspace.number ?? turn.workspace.id) : '場所不明';
   const observed=turn.sinceSource==='observed';
-  return {kindLabel:labels[turn.kind],summary:withLabel(turn.summary,turn.label),
+  return {kindLabel:turn.kind==='ask'&&turn.form==='work'?'あなたの作業':labels[turn.kind],summary:withLabel(turn.summary,turn.label),
     location:place+(turn.direct ? ' · この pane で直接答える' : ''),
     since:turn.since ? format.format(new Date(turn.since)) : '時刻不明',
     waited:observed && turn.since ? Math.max(0,Math.floor((nowMs-Date.parse(turn.since))/60000))+' 分以上（ボードが気づいてから）' : waited(turn.since,nowMs),
-    detailLabel:turn.kind==='permission' ? (turn.permission?.readable?'全文を読む':'画面を読む') : turn.askFile ? '全文' : null,
-    focusTarget:turn.canFocus && turn.workspace ? {workspaceId:turn.workspace.id,...(turn.paneId ? {paneId:turn.paneId} : {})} : null};
+    detailLabel:turn.kind==='permission' ? (turn.permission?.readable?'全文を読む':'画面を読む') : turn.askFile ? (turn.form==='work'?'手順':'全文') : null,
+    focusTarget:turn.canFocus && turn.workspace ? {workspaceId:turn.workspace.id,...((turn.kind==='ask'?turn.leadPaneId:turn.paneId) ? {paneId:turn.kind==='ask'?turn.leadPaneId:turn.paneId} : {})} : null};
 }
 // 詳細・回答フォーム・更新時の検査で同じ問いを引く。
 export function findAsk(board, {taskId,askFile}) {
@@ -37,14 +37,16 @@ export function detailContent(board, turn) {
     body:ask?.body ?? ask?.error ?? '問いが見つかりません'};
 }
 
-export function questionView({question, options}) {
-  return {question,options:options.map(text=>({text,recommended:text.includes('推奨')}))};
+export function questionView({question, options, form}) {
+  // 作業の「済んだ・できない」は固定なので、一覧には並べない。
+  return {question,options:(form==='work' ? [] : options).map(text=>({text,recommended:text.includes('推奨')}))};
 }
 
 const withLabel = (text, label) => label ? `【${label}】${text}` : text;
 export function askDetailTarget(card, ask) {
   const place=card.workspace?.id.replace(/^w/,'');
-  return {key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,
+  return {key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,form:ask.form??'question',paneOnly:ask.paneOnly??false,
+    workspace:card.workspace??null,canFocus:card.canFocus??false,leadPaneId:card.panes?.find(p=>p.role==='lead')?.paneId??null,
     label:place ? `${place}-${ask.number}` : null};
 }
 export function deadlineView(deadline,nowMs) {

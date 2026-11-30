@@ -22,7 +22,7 @@ export function createRenderGate({render,selected,now=()=>Date.now()}) {
 }
 export const commandCode=text=>/^(?:! |\/|~\/|herdr |git |npm |gh )/.test(text);
 export async function copyText(node,{clipboard=globalThis.navigator?.clipboard,document=globalThis.document,selection=globalThis.window?.getSelection()}={}) {
-  try {if(!clipboard)throw Error();await clipboard.writeText(node.textContent);return true;}
+  try {if(!clipboard)throw Error();await clipboard.writeText(node.textContent.replace(/(?:\r?\n)+$/,''));return true;}
   catch {const range=document.createRange();range.selectNodeContents(node);selection?.removeAllRanges();selection?.addRange(range);return false;}
 }
 export function copyButton(node,document) {
@@ -35,6 +35,7 @@ export function copyButton(node,document) {
 export function addCopyButtons(root,document) {
   function walk(node,inPre=false) {
     const tag=node.tagName?.toLowerCase();
+    if((tag==='pre'||tag==='code')&&/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/u.test(node.textContent.replace(/(?:\r?\n)+$/,'')))return;
     if(tag==='pre'||tag==='code'&&!inPre&&commandCode(node.textContent)) {
       // pre の中にボタンを入れず、コピー対象の本文をそのまま保つ。
       const wrapper=document.createElement(tag==='pre'?'div':'span');wrapper.className=tag==='pre'?'copy-block':'copy-inline';

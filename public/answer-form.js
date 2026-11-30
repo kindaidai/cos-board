@@ -11,15 +11,16 @@ export function mountAnswerForm({container,ask,leadWorking,send,taskId,draft='',
   const controls=[];
   const submit=choice=>{if(!disabled&&!destroyed)void controller.submit(choice,note.value);};
   for(const option of ask.choices){const b=button(`${option.id}. ${option.text}${option.recommended?' ★':''}`,()=>submit(option.id));b.className='answer-choice'+(option.recommended?' recommended':'');choices.append(b);controls.push(b);}
-  const details=node('details'),summary=node('summary','文章で答える');
-  details.open=Boolean(draft);
-  const label=node('label','自由記述（2000 字まで）');label.htmlFor='answer-note';
+  const work=ask.form==='work';
+  const details=node(work?'div':'details'),summary=node('summary','文章で答える');
+  details.open=work||Boolean(draft);
+  const label=node('label',work?'補足（できないときは理由。2000 字まで）':'自由記述（2000 字まで）');label.htmlFor='answer-note';
   const note=node('textarea');note.id='answer-note';note.name='note';note.maxLength=2000;note.rows=4;note.value=draft;
   const updateWarning=()=>{warning.textContent=note.value?'押すと補足も一緒に記録され、取り消せません':'押すとすぐ記録され、取り消せません';};
   updateWarning();
   note.addEventListener('input',()=>{onDraftChange(note.value);updateWarning();});
   const sendButton=button('この答えを送る',()=>submit(null));
-  details.append(summary,label,note,sendButton);
+  if(work)details.append(label,note);else details.append(summary,label,note,sendButton);
   const message=node('p');message.setAttribute('role','status');
   container.replaceChildren(warning,...(leadWorking?[node('p','主担当が動いています。pane で直接答えたなら、ここでは答えないでください')]:[]),choices,details,message);
   const stopOverflow=observeOverflow(container);
@@ -29,7 +30,7 @@ export function mountAnswerForm({container,ask,leadWorking,send,taskId,draft='',
     for(const b of [...controls,sendButton])b.disabled=locked||!state.ready;
     note.disabled=locked;message.textContent=state.message;
   }
-  const controller=createAnswerController({send,taskId,clock,onChange:state=>{
+  const controller=createAnswerController({send,taskId,form:ask.form,clock,onChange:state=>{
     if(state.succeeded)onSuccess();
     if(destroyed)return;
     render();onPhaseChange(state.phase);

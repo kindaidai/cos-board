@@ -5,9 +5,9 @@ const mod = await import('../src/parse/ask.js').catch(()=>({}));
 test('問いの題の新旧形式・節・依頼番号を読み上限を守る',()=>{
   assert.equal(typeof mod.parseAsk,'function');
   for (const heading of ['# ask/1 題','# ask/1: 題']) {
-    assert.deepEqual(mod.parseAsk(heading+'\n\n- 依頼: 3\n\n## 問い\n\n一段落\n続き\n\n二段落'),{title:'題',question:'一段落\n続き',options:[],request:3});
+    assert.deepEqual(mod.parseAsk(heading+'\n\n- 依頼: 3\n\n## 問い\n\n一段落\n続き\n\n二段落'),{title:'題',question:'一段落\n続き',options:[],request:3,form:'question',paneOnly:false});
   }
-  assert.deepEqual(mod.parseAsk('本文'),{title:'',question:'',options:[],request:null});
+  assert.deepEqual(mod.parseAsk('本文'),{title:'',question:'',options:[],request:null,form:'question',paneOnly:false});
   assert.equal(mod.parseAsk('# '+'題'.repeat(150)+'\n## 問い\n'+'問'.repeat(400)).title.length,120);
   assert.equal(mod.parseAsk('## 問い\n'+'問'.repeat(400)).question.length,300);
 });

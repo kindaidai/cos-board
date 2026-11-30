@@ -38,7 +38,7 @@ export async function answerRequest({req,res,hosts,answers,refresh,invalidate,se
   }
   if(result.code==='already')return already(send,res,result.answer);
   if(result.code==='invalid'){
-    if(['ask_changed','open_mismatch','not_open'].includes(result.reason))return blocked(send,res,result.reason,'問いが更新されました。開き直してください');
+    if(['pane_only','ask_changed','open_mismatch','not_open'].includes(result.reason))return blocked(send,res,result.reason,result.reason==='pane_only'?'本人が主担当の pane で直接答えます':'問いが更新されました。開き直してください');
     return send(res,400,{error:result.reason});
   }
   return send(res,500,{error:'保存先を確認してください'});

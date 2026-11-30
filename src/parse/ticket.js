@@ -17,8 +17,11 @@ export function ticketFromBrief(text,area,base) {
   }
   return null;
 }
-export function ticketForTarget(body,cards) {
+export function cardForTarget(body,cards) {
   const header=(body??'').split(/^##[ \t]+/m)[0];
   const target=/^- 対象:\s*(\S+)[ \t]*$/m.exec(header)?.[1];
-  return cards.find(card=>card.id===target)?.ticket??null;
+  return cards.find(card=>card.id===target)??null;
+}
+export function ticketForTarget(body,cards) {
+  return cardForTarget(body,cards)?.ticket??null;
 }

@@ -1,9 +1,18 @@
-import { LIMITS } from '../contract.js';
+import { ANSWER, LIMITS } from '../contract.js';
 
+// 公開時と表示時で同じ見出し範囲を使い、厳密さだけを呼び出し側で選ぶ。
+export function parseAskHeader(text) {
+  const header=text.split(/^##[ \t]+/m)[0];
+  const field=name=>new RegExp('^[ \t]*-[ \t]*'+name+'[ \t]*[:：][ \t]*(.*)$','m').exec(header)?.[1]?.trim();
+  const kind=field('種類'), person=field('本人');
+  return {form:kind==='作業'?'work':'question',paneOnly:person!==undefined,
+    error:kind!==undefined&&!['作業','問い'].includes(kind)?'種類を読めません':person!==undefined&&person!=='pane'?'本人の指定を読めません':null};
+}
 export function parseAsk(text) {
+  const {form,paneOnly}=parseAskHeader(text);
   const title = /^#{1,6}\s+(.+)$/m.exec(text)?.[1].replace(/^ask\/\d+(?:\s*[:：]\s*|\s+)/, '').trim() ?? '';
   const heading = /^#{1,6}\s+.+$/m.exec(text);
-  const section = /^## 問い[ \t]*\r?(?:\n|$)([\s\S]*?)(?=^#{1,2}\s|$(?![\s\S]))/m.exec(text)?.[1];
+  const section = (form==='work' ? /^## 作業[ \t]*\r?(?:\n|$)([\s\S]*?)(?=^#{1,2}\s|$(?![\s\S]))/m : /^## 問い[ \t]*\r?(?:\n|$)([\s\S]*?)(?=^#{1,2}\s|$(?![\s\S]))/m).exec(text)?.[1];
   const intro = heading ? text.slice(heading.index + heading[0].length).split(/^##\s/m)[0] : '';
   const paragraph = [];
   for (const line of intro.split(/\r?\n/)) {
@@ -13,14 +22,14 @@ export function parseAsk(text) {
     }
     paragraph.push(line);
   }
-  const question = (section ?? paragraph.join('\n')).trim().split(/\r?\n\s*\r?\n/)[0] ?? '';
+  const question = (section ?? (form==='work'?'':paragraph.join('\n'))).trim().split(/\r?\n\s*\r?\n/)[0] ?? '';
   const choices = /^## 選択肢\s*\r?\n([\s\S]*?)(?=^#{1,2}\s|$(?![\s\S]))/m.exec(text)?.[1] ?? '';
   const options = choices.split(/\r?\n/).flatMap(line => {
     const item = /^\s*(?:[-*+]\s+(.+)|(\d+\.\s+.+))$/.exec(line);
     return item ? [(item[1] ?? item[2]).replace(/\*\*/g, '').trim().slice(0,120)] : [];
   }).slice(0,6);
   const request = /^\s*[-*]\s*依頼(?:番号)?\s*[:：]\s*(\d+)/m.exec(text.split(/^##[ \t]+/m)[0]);
-  return {title:title.slice(0,LIMITS.titleChars),question:question.slice(0,LIMITS.questionChars),options,request:request ? Number(request[1]) : null};
+  return {title:title.slice(0,LIMITS.titleChars),question:question.slice(0,LIMITS.questionChars),options:form==='work'?ANSWER.workOptions.map(o=>o.text):options,form,paneOnly,request:request ? Number(request[1]) : null};
 }
 
 // 1つの回答記法全体を検査し、壊れた範囲の一部だけを回答済みにしない。

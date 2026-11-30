@@ -36,7 +36,7 @@ export function taskAsks({asks,brief,state,currentRequest,report,reports=[],reco
     const error=record?.ambiguous?'名前があいまい':record?.error??(done?null:source.kind!=='text'?source.reason??'問いがありません':malformed?'問いの形を読めません':null);
     if(error){errors.push('ask/'+name+': '+error);if(record)status='error';}
     const isAnswered=!['waiting','error'].includes(status);
-    return {file:name,number,answered:isAnswered,stale:false,...parsed,request:record?.open?record.open.request:parsed.request,title:parsed.title||'ask/'+number,
+    return {file:name,number,answered:isAnswered,stale:false,...parsed,form:record?.open?(record.open.form??'question'):(parsed.form??'question'),paneOnly:Boolean(record?.open?.paneOnly||parsed.paneOnly),request:record?.open?record.open.request:parsed.request,title:parsed.title||'ask/'+number,
       since:record?.open?.at??source.mtime??null,body:isAnswered||error?null:source.text,error,
       protocol,state:status,openId:record?.open?.openId??null,deadline:record?.open?.deadline??null,
       rewritten:Boolean(record?.open && sha256!==record.open.askSha256),choices:record?.open?.options??[],

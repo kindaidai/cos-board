@@ -25,8 +25,9 @@ test('実際のDOM結線で選択・同内容poll・コピー・原文の詳細�
  selection.removeAllRanges=()=>{};selection.addRange=()=>{};
  const ask={file:'1.md',number:1,title:'相談',body:'# ask/1 相談\n## 問い\n`git status`\n## 選択肢\n1. A\n2. B\n',question:'',options:[],choices:[],canAnswer:false};
  const ticket={key:'DEMO-101',url:'https://tickets.example/browse/DEMO-101'};
- const card={kind:'task',id:'DEMO-101',title:'**相談** **`git status`**',latestReport:{text:'**準備** `git diff`'},workspace:{id:'wD1',number:1},asks:[ask],panes:[],badges:[],diagnostics:[],canFocus:true,ticket};
- const turn={key:'ask:DEMO-101:1.md',kind:'ask',taskId:card.id,askFile:'1.md',title:'相談',summary:'相談',question:'**本文** `npm test`',options:['**進める**','`gh pr list`'],deadline:'2026-11-30T00:02:00Z',canFocus:true,workspace:card.workspace,label:'D1-1',ticket};
+ const prs=[{label:'demo-backend#5012',url:'https://github.com/example/demo-backend/pull/5012'},{label:'demo-ui#4101',url:'https://github.com/example/demo-ui/pull/4101'}];
+ const card={kind:'task',id:'DEMO-101',title:'**相談** **`git status`**',latestReport:{text:'**準備** `git diff`'},workspace:{id:'wD1',number:1},asks:[ask],panes:[],badges:[],diagnostics:[],canFocus:true,ticket,prs};
+ const turn={key:'ask:DEMO-101:1.md',kind:'ask',taskId:card.id,askFile:'1.md',title:'相談',summary:'相談',question:'**本文** `npm test`',options:['**進める**','`gh pr list`'],deadline:'2026-11-30T00:02:00Z',canFocus:true,workspace:card.workspace,label:'D1-1',ticket,prs};
  let data={generatedAt:'2026-11-30T00:00:00Z',ledger:{ok:true},alerts:[],drafts:[],columns:[{key:'working',title:'作業中',available:true,cards:[card]}],turns:[turn],canWrite:true};
  const calls=[];t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push(url);return {ok:true,json:async()=>structuredClone(data)};});
  const timers=[];t.mock.method(globalThis,'setTimeout',(fn,ms)=>{timers.push({fn,ms});return timers.length;});t.mock.method(globalThis,'clearTimeout',()=>{});
@@ -40,9 +41,19 @@ test('実際のDOM結線で選択・同内容poll・コピー・原文の詳細�
  selection={isCollapsed:false,anchorNode:article,toString:()=> '相談',removeAllRanges(){},addRange(){}};
  data.columns[0].cards[0].title='変更';await refresh();assert.equal(nodes.board.children[0],article);
  selection.isCollapsed=true;doc.fire('selectionchange');assert.notEqual(nodes.board.children[0],article);
+ assert.equal(all(nodes.board).filter(n=>n.tagName==='A').length,0);
+ assert.equal(all(nodes.turns).filter(n=>n.tagName==='A').length,0);
  const button=all(nodes.turns).find(n=>n.textContent==='全文');button.click();
  assert.ok(all(nodes['detail-body']).some(n=>n.tagName==='CODE'&&n.textContent==='git status'));
  const copy=all(nodes['detail-ticket']).find(n=>n.className==='copy-code');copy.click();await settle();assert.ok(nodes['detail-ticket'].contains(selectedNode));assert.equal(selectedNode.textContent,ticket.url);
+ const links=all(nodes['detail-ticket']).filter(n=>n.tagName==='A');
+ assert.deepEqual(links.map(n=>n.href),[ticket.url,...prs.map(pr=>pr.url)]);
+ for(const link of links){assert.equal(link.target,'_blank');assert.equal(link.rel,'noopener noreferrer');}
+ const copies=all(nodes['detail-ticket']).filter(n=>n.className==='copy-code');
+ for(let i=0;i<prs.length;i++){assert.ok(links[i+1].textContent.includes(prs[i].label));copies[i+1].click();await settle();assert.equal(selectedNode.textContent,prs[i].url);}
+ data.columns[0].cards[0].ticket=null;data.turns[0].ticket=null;await refresh();
+ all(nodes.turns).find(n=>n.textContent==='全文').click();
+ assert.deepEqual(all(nodes['detail-ticket']).filter(n=>n.tagName==='A').map(n=>n.href),prs.map(pr=>pr.url));
  data.columns[0].cards[0].panes=[{paneId:'wD1:p1',status:'blocked',role:'lead',prompt:{ok:true,text:'  原文\n    二行目',question:'許可',options:[]}}];
  data.turns=[{...turn,key:'pane:wD1:p1',kind:'permission',askFile:null,paneId:'wD1:p1',question:'許可'}];await refresh();
  all(nodes.turns).find(n=>n.textContent==='画面を読む').click();assert.ok(all(nodes['detail-body']).some(n=>n.tagName==='PRE'&&n.textContent==='  原文\n    二行目'));

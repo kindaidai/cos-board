@@ -11,6 +11,7 @@ export function answerability({enabled,row,state,lead,herdr,ask,heartbeat,delive
 
 const no=(code,reason)=>({ok:false,code,reason});
 function questionAnswerability({ask,lead,heartbeat,deliveryInProgress,now,cos=false}) {
+  if(ask.paneOnly)return no('pane_only','本人が主担当の pane で直接答えます');
   if(ask.protocol!==2)return no('not_open','主担当が問いを公開していません');
   if(ask.state==='error')return no('record_error',(cos?'CoS の確認の記録を読めません: ':'問いの記録を読めません: ')+ask.error);
   if(ask.open?.session!==lead)return no('open_stale',cos?'CoS の会話が新しくなりました。CoS が聞き直します':'問いを公開した主担当のセッションが変わりました');

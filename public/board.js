@@ -91,7 +91,7 @@ dialog.addEventListener('pointercancel',()=>{outsidePointer=null;});
 dialog.addEventListener('close',()=>{answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
 function targetAsk(turn){return findAsk(state.data,turn);}
-function answerButton(turn){return closeButton('答える','turn-answer',turn.key,()=>openDetail(turn,true));}
+function answerButton(turn){return closeButton(turn.form==='work'?'進める':'答える','turn-answer',turn.key,()=>openDetail(turn,true));}
 function openDetail(turn,answer=false) {
   if(answerForm?.phase==='sending')return;
   answerForm?.destroy();answerForm=null;answerTarget=null;
@@ -120,18 +120,32 @@ function openDetail(turn,answer=false) {
     const subtitle=[turn.title,turn.taskId,'場所 '+(turn.workspace?.number??turn.workspace?.id??'不明'),turn.paneId,turn.label?'【'+turn.label+'】':null].filter(Boolean).join(' · ');
     document.getElementById('detail-subtitle').textContent=subtitle;
     permissionSnapshot.view=renderPermission({container:document.getElementById('detail-body'),actions:permissionActions,permission:current.permission,fallback:content.body,turn:current,onFocus:focus,document});
-  } else addCopyButtons(document.getElementById('detail-body'),document);
+  } else {
+    const body=document.getElementById('detail-body');
+    const target=detailAsk&&detailCard?.kind==='task'?askDetailTarget(detailCard,detailAsk):turn;
+    const focusTarget=turnView({...turn,...target},Date.now()).focusTarget;
+    const guidance=[];
+    if(detailAsk?.paneOnly)guidance.push(element('p','alert warn',`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));
+    if(focusTarget)guidance.push(closeButton('場所 '+(target.workspace.number??target.workspace.id)+' ↗','detail-focus',turn.key,()=>focus(focusTarget)));
+    body.replaceChildren(...guidance,...body.children);
+    addCopyButtons(body,document);
+  }
   const ticket=turn.ticket??detailCard?.ticket??state.data.turns.find(t=>t.key===turn.key)?.ticket;
+  const prs=turn.prs??detailCard?.prs??state.data.turns.find(t=>t.key===turn.key)?.prs??[];
   const ticketBox=document.getElementById('detail-ticket');
   if(ticketBox){
     ticketBox.replaceChildren();
-    if(ticket){const link=element('a');const url=element('span','',ticket.url);link.append(element('span','',ticket.key+' '),url);link.href=ticket.url;link.target='_blank';link.rel='noopener noreferrer';ticketBox.append(link,copyButton(url,document));}
+    for(const reference of [...(ticket?[{label:ticket.key,url:ticket.url}]:[]),...prs]){
+      const row=element('div');const link=element('a');const url=element('span','',reference.url);
+      link.append(element('span','',reference.label+' '),url);link.href=reference.url;link.target='_blank';link.rel='noopener noreferrer';
+      row.append(link,copyButton(url,document));ticketBox.append(row);
+    }
   }
   detailKey=turn.key;
   if(detailAsk){const due=deadlineView(detailAsk.deadline,Date.now()),subtitle=document.getElementById('detail-subtitle');const prefix=content.subtitle+(turn.label?' · 【'+turn.label+'】':'');subtitle.textContent=prefix+(due?' · '+due.text:'');if(due){subtitle.dataset.deadline=detailAsk.deadline;subtitle.dataset.deadlinePrefix=prefix;}}
   if(answer){
     const {card,ask}=targetAsk(turn);
-    if(ask?.canAnswer&&state.data.canWrite){
+    if(!ask?.paneOnly&&ask?.canAnswer&&state.data.canWrite){
       answerTarget={taskId:turn.taskId,file:turn.askFile,openId:ask.openId};
       const draftKey=JSON.stringify([turn.key,ask.openId]);
       answerForm=mountAnswerForm({
@@ -174,7 +188,7 @@ function turnRow(turn) {
   if(due)description.append(deadlineNode(turn.deadline,due));
   if(turn.answerBlocked)description.append(element('p','turn-meta',turn.answerBlocked));
   const actions=element('div','turn-actions');
-  if(turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
+  if(!turn.paneOnly&&turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
   if (view.detailLabel) actions.append(detailButton(turn,view.detailLabel));
   if (view.focusTarget) actions.append(closeButton(turn.kind==='permission'?'この pane に移る':'場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
   row.append(description,actions);
@@ -234,7 +248,7 @@ function card(value) {
     const row = detailButton(turn,label,'card');
     row.className = 'ask-detail'; row.title = label;
     box.append(row);
-    if (ask.canAnswer && state.data.canWrite) box.append(answerButton(turn));
+    if (!ask.paneOnly && ask.canAnswer && state.data.canWrite) box.append(answerButton(turn));
     if (ask.stale) box.append(element('span','turn-meta','古い問いの可能性'));
     const due = deadlineView(ask.deadline,Date.now());
     if (due) box.append(deadlineNode(ask.deadline,due));

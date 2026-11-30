@@ -18,6 +18,7 @@ try {
   const options = parseOptions(process.argv.slice(2));
   const ticketConfig=await readTicketConfig();
   if(ticketConfig.reason)console.error(ticketConfig.reason);
+  if(ticketConfig.prReason)console.error(ticketConfig.prReason);
   const answers={enabled:false,submit:args=>putAnswer({...args,cosRoot:options.cosRoot})};
   let initialized;
   const ready=new Promise(resolve=>{initialized=resolve;});
@@ -28,7 +29,7 @@ try {
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,ticketBaseUrl:ticketConfig.base})});
+  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos})});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(options.port,'127.0.0.1',resolve);
