@@ -40,3 +40,14 @@ test('主担当のpaneがworkingの間はanswerを抑止し、一覧不明なら
  s.herdr.agents=[{name:'DEMO-101',workspace_id:'wD1',pane_id:'wD1:p1',agent_status:'working'}];s.tasks['DEMO-101'].leadPane='wD1:p1';assert.deepEqual(run(s),[]);
  s.herdr=null;assert.equal(run(s)[0].kind,'answer');
 });
+
+for(const [name,row] of [
+ ['下書き',{ledgerStateRaw:'下書き',workspace:'wD1'}],
+ ['未作成',{ledgerStateRaw:'作業中',workspace:'（未作成）'}],
+ ['不正なworkspace',{ledgerStateRaw:'完了',workspace:'wD1:p1'}],
+])test(`${name}ではclosedとblockedを出さず、問いと報告は残す`,()=>{
+ const s=snapshot();Object.assign(s.rows[0],row);
+ s.herdr={workspaces:[],agents:[{workspace_id:row.workspace,pane_id:'wD1:p1',agent_status:'blocked',state_change_seq:1}]};
+ s.tasks['DEMO-101'].asks=[{number:1,protocol:2,state:'waiting',openId:'o',title:'確認'}];s.tasks['DEMO-101'].report.text=report();
+ assert.deepEqual(run(s).map(i=>i.kind),['ask','report']);
+});

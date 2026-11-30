@@ -10,7 +10,7 @@ class Element {
   showModal() {this.open=true;}
 }
 const all=node=>[node,...node.children.flatMap(all)];
-test('古い問いはカードに薄い印と全文ボタンを残し、診断を要確認の近くに文字で出す',async t=>{
+test('古い問いはカードの行から全文を開き、診断を札に出す',async t=>{
   const nodes=Object.fromEntries(['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-title','detail-subtitle','detail-body','detail-stale'].map(id=>[id,new Element('div')]));
   const doc={hidden:false,addEventListener(){},createElement:tag=>new Element(tag),getElementById:id=>nodes[id],querySelectorAll:()=>[]};
   const win={listeners:{},addEventListener(type,fn){this.listeners[type]=fn;},getSelection:()=>({isCollapsed:true})};
@@ -23,11 +23,10 @@ test('古い問いはカードに薄い印と全文ボタンを残し、診断�
   await import('../public/board.js');for(let i=0;i<6;i++)await tick();
   const article=all(nodes.board).find(n=>n.tagName==='article');
   const box=all(article).find(n=>n.className==='ask-box stale-ask');assert.ok(box);
-  assert.ok(all(box).some(n=>n.textContent==='古い問いの可能性（依頼 2。いまは依頼 3）'));
-  const diagnostics=all(article).find(n=>n.className==='task-diagnostics');
-  assert.deepEqual(diagnostics.children.map(n=>n.textContent),card.diagnostics);
-  assert.ok(article.children.indexOf(diagnostics)>article.children.findIndex(n=>n.textContent==='要確認: 確認事項'));
-  const button=all(box).find(n=>n.tagName==='button'&&n.textContent==='全文');assert.ok(button);
+  assert.ok(all(box).some(n=>n.textContent==='古い問いの可能性'));
+  const diagnostics=all(article).find(n=>n.textContent==='読めない行あり');
+  assert.equal(diagnostics.title,card.diagnostics.join('\n'));
+  const button=all(box).find(n=>n.className==='ask-detail');assert.ok(button);
   button.listeners.click({stopPropagation(){}});
   assert.equal(nodes.detail.open,true);assert.equal(nodes['detail-body'].textContent,ask.body);
   assert.ok(!all(article).some(n=>n.tagName==='script'));

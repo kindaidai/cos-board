@@ -35,7 +35,7 @@ test('問い枠はdialogを開き、再描画でカードのボタンのフォ�
   const article=descendants(doc.nodes.board).find(n=>n.tagName==='article');
   const box=descendants(article).find(n=>n.className==='ask-box');
   const description=descendants(doc.nodes.turns).find(n=>n.className==='turn-description');
-  for (const parent of [description,box]) {
+  for (const parent of [description]) {
     const question=descendants(parent).find(n=>n.className==='turn-question');
     assert.equal(question?.textContent,'質問');
     const list=descendants(parent).find(n=>n.className==='turn-options');
@@ -45,6 +45,7 @@ test('問い枠はdialogを開き、再描画でカードのボタンのフォ�
     assert.equal(list.children[1].className,'');
     assert.ok(!descendants(parent).some(n=>n.tagName==='script'));
   }
+  assert.ok(!descendants(box).some(n=>['turn-question','turn-options'].includes(n.className)));
   assert.ok(description.children.indexOf(description.children.find(n=>n.className==='turn-summary'))<description.children.indexOf(description.children.find(n=>n.className==='turn-question')));
   const button=descendants(box).find(n=>n.tagName==='button');
   const detailIds=doc.querySelectorAll().map(n=>n.dataset.focusId);

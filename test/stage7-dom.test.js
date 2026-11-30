@@ -22,9 +22,10 @@ test('CoS の行は札と答えるを出し、詳細から cos として送信�
  await import('../public/board.js?stage7');for(let i=0;i<8;i++)await tick();
  assert.ok(all(nodes.turns).some(n=>n.textContent==='【cos-1】質問'));assert.ok(all(nodes.turns).some(n=>n.textContent==='CoS の確認 · 場所 1'));assert.ok(button(nodes.turns,'答える'));assert.equal(nodes.board.children.length,0);
  button(nodes.turns,'答える').listeners.click({stopPropagation(){}});assert.equal(nodes['detail-body'].textContent,'CoS の確認の全文');assert.match(nodes['detail-subtitle'].textContent,/^CoS の確認 · cos-1/);
- const form=nodes['answer-form'];ask.canAnswer=false;
+ const form=nodes['answer-form'];time+=400;timers.splice(timers.findIndex(t=>t.ms===400),1)[0].fn();ask.canAnswer=false;
  const poll=()=>timers.splice(timers.findIndex(t=>t.ms===1000),1)[0].fn();await poll();for(let i=0;i<6;i++)await tick();assert.equal(button(form,'1. はい').disabled,true);
  ask.canAnswer=true;await poll();for(let i=0;i<6;i++)await tick();assert.equal(button(form,'1. はい').disabled,false);
- button(form,'1. はい').listeners.click();time+=400;timers.splice(timers.findIndex(t=>t.ms===400),1)[0].fn();button(form,'確定').listeners.click();for(let i=0;i<6;i++)await tick();
+ button(form,'1. はい').listeners.click();for(let i=0;i<6;i++)await tick();
+ assert.ok(all(form).some(n=>n.textContent==='記録しました。CoS が受け取ります'));
  assert.deepEqual(posted,{taskId:'cos',ask:1,openId:'open-1',choice:1,note:''});
 });

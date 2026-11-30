@@ -26,7 +26,7 @@ test('一覧とカードに札を描画し、取得完了の1秒後に次を予�
   t.after(()=>{delete globalThis.document;delete globalThis.window;});
   await import('../public/board.js');for(let i=0;i<6;i++) await tick();
   assert.ok(all(nodes.turns).some(n=>n.textContent==='【1C8-2】選択'));
-  assert.ok(all(nodes.board).some(n=>n.textContent==='【1C8-2】ask/2 選択'));
+  assert.ok(all(nodes.board).some(n=>n.textContent==='【1C8-2】選択'));
   assert.ok(all(nodes.turns).some(n=>n.textContent==='答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
   assert.deepEqual(delays,[5000,1000]);
 });

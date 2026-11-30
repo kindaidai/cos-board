@@ -9,7 +9,7 @@ class Element {
  setAttribute(){}
 }
 const all=node=>[node,...node.children.flatMap(all)];
-test('一覧とカードに期限・回答内容・配達状態を安全に表示し、回答ボタンは作らない',async t=>{
+test('一覧とカードに期限を表示し、カードに回答済みの内容を出さない',async t=>{
  const now=Date.parse('2026-11-30T00:00:00Z');t.mock.method(Date,'now',()=>now);
  const nodes=Object.fromEntries(['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-title','detail-subtitle','detail-body','detail-stale'].map(id=>[id,new Element('div')]));
  globalThis.document={hidden:false,addEventListener(){},createElement:tag=>new Element(tag),getElementById:id=>nodes[id],querySelectorAll:()=>[]};globalThis.window={addEventListener(){},getSelection:()=>({isCollapsed:true})};t.after(()=>{delete globalThis.document;delete globalThis.window;});
@@ -22,8 +22,8 @@ test('一覧とカードに期限・回答内容・配達状態を安全に表�
  await import('../public/board.js');for(let i=0;i<6;i++)await tick();
  assert.ok(all(nodes.turns).some(n=>n.className==='deadline due-soon'&&n.textContent==='期限 11/30 09:30（あと 30 分）'));
  assert.ok(all(nodes.board).some(n=>n.className==='deadline overdue'&&n.textContent.includes('期限切れ')));
- const delivered=all(nodes.board).find(n=>n.textContent?.startsWith('答え済み:'));
- for(const label of ['配達中','適用中','適用済み','取り下げ'])assert.ok(delivered.textContent.includes(label));
- assert.ok(delivered.textContent.includes('<script>表示するだけ</script>'));assert.ok(!all(nodes.board).some(n=>n.tagName==='script'));
+ assert.ok(!all(nodes.board).some(n=>n.textContent?.startsWith('答え済み:')));
+ assert.ok(!all(nodes.board).some(n=>n.textContent?.includes('<script>表示するだけ</script>')));
+ assert.ok(!all(nodes.board).some(n=>n.tagName==='script'));
  assert.ok(![...all(nodes.board),...all(nodes.turns)].some(n=>n.tagName==='button'&&n.textContent==='答える'));
 });

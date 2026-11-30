@@ -56,3 +56,10 @@ test('settle中も一覧の連続失敗を数え、上限なら項目を出し�
  const result=await runEvents({...options,maxFailures:2},{read:async()=>{const s=snapshot();if(++reads===1)s.tasks['DEMO-101'].asks=[];else{s.herdr=null;s.herdrError='一覧失敗';}return s;},sleep:async()=>{}});
  assert.equal(result.code,1);assert.match(result.stdout,/^ask\t/m);assert.match(result.stderr,/一覧失敗/);
 });
+
+test('未作成workspaceの古い控えがあってもclosedを再出力せず、新しい問いを出す',async t=>{
+ const options=await fixture(t),store=await createEventStore(options.stateDir,{cosRoot:options.cosRoot});
+ await store.saveBatch(['closed:DEMO-101:（未作成）'],0);
+ const result=await runEvents(options,{read:async()=>{const s=snapshot();s.rows[0].workspace='（未作成）';s.rows[0].ledgerStateRaw='下書き';return s;},sleep:async()=>{}});
+ assert.equal(result.code,0);assert.match(result.stdout,/^ask\t/m);assert.doesNotMatch(result.stdout,/^closed\t/m);
+});

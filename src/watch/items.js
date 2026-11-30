@@ -1,4 +1,4 @@
-import {COS_TASK_ID} from '../contract.js';
+import {COS_TASK_ID,STATE,VALID_WORKSPACE} from '../contract.js';
 import {parseReportLog} from '../parse/report-log.js';
 import {askState,heartbeatAlive} from '../answer/state.js';
 
@@ -22,7 +22,7 @@ export function items(snapshot,now) {
    if(parsed.errors.some(e=>e.line===lines.length))add('report',`report:${id}:${lines.length}:unreadable`,[id,lines.length,'-','unreadable','報告を解釈できません']);
    else if(last&&['need-user','need-external','done'].includes(last.state))add('report',`report:${id}:${last.seq}:${last.at}`,[id,last.seq,last.request,last.state,last.text]);
   }
-  if(snapshot.herdr) {
+  if(snapshot.herdr && row.ledgerStateRaw!==STATE.DRAFT && VALID_WORKSPACE.test(row.workspace??'')) {
    for(const agent of snapshot.herdr.agents)if(agent.agent_status==='blocked'&&row.workspace&&agent.workspace_id===row.workspace)add('blocked',`blocked:${id}:${agent.pane_id}:${agent.state_change_seq}`,[id,row.workspace,agent.pane_id,agent.state_change_seq]);
    if(row.workspace&&!snapshot.herdr.workspaces.some(w=>w.workspace_id===row.workspace))add('closed',`closed:${id}:${row.workspace}`,[id,row.workspace]);
   }

@@ -148,3 +148,11 @@ test('turns専用fixtureは4種別を揃え元ファイルを変更しない',as
   assert.deepEqual(board.alerts,[]);
   assert.deepEqual(await snapshot(root),before);
 });
+
+test('readAssetsはカードの表示モデルをJavaScriptとして配信する',async()=>{
+  const assets=await io.readAssets();
+  assert.ok(assets['/card-view.js']);
+  assert.equal(assets['/card-view.js'].type,'text/javascript; charset=utf-8');
+  const mod=await import('data:text/javascript;base64,'+Buffer.from(assets['/card-view.js'].body).toString('base64'));
+  assert.equal(mod.cardView({kind:'task',id:'DEMO-101',panes:[],asks:[]}).title,'DEMO-101');
+});

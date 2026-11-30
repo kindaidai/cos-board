@@ -1,41 +1,23 @@
 import {readToken} from './token.js';
 import {mountAnswerForm} from './answer-form.js';
-import { COS_TASK_ID, findAsk, deadlineView, answerSummary, askDetailTarget, staleAskNotice, askHeading, turnView, waited, detailContent, questionView } from './turn-view.js';
+import { COS_TASK_ID, findAsk, deadlineView, askDetailTarget, turnView, detailContent, questionView } from './turn-view.js';
 import { createPoller } from './poller.js';
 import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
 import { paneView } from './pane-view.js';
+import { cardView } from './card-view.js';
 
 let storage;
 try{storage=window.sessionStorage;}catch{/* 保存不可でもページ内で使う */}
 const token=readToken({location:window.location,storage,history:window.history});
 const state = {data:null, fetchedAt:null, connected:null};
 const time = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-const dateTime = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 const element = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const badge = text => element('span','badge',text);
-function relative(at) {
-  const seconds = Math.floor((Date.now()-Date.parse(at))/1000);
-  if (seconds < 0) return 'まもなく';
-  if (seconds < 60) return '1 分以内';
-  if (seconds < 3600) return `${Math.floor(seconds/60)} 分前`;
-  if (seconds < 86400) return `${Math.floor(seconds/3600)} 時間前`;
-  return `${Math.floor(seconds/86400)} 日前`;
-}
-function detail(parent,label,text) {
-  if (!text) return;
-  const section = element('div','detail');
-  section.append(element('span','detail-label',label),element('p','',text)); parent.append(section);
-}
-function report(parent,label,value) {
-  if (!value) return;
-  detail(parent,`${label} · ${value.state} · 依頼 ${value.request} · ${dateTime.format(new Date(value.at))}`,value.text);
-}
 async function sendFocus(target) {
   const feedback = document.getElementById('focus-status');
   feedback.textContent = 'Herdr の場所を開いています…';
@@ -79,10 +61,27 @@ function closeActions(id, label) {
   return actions;
 }
 let detailKey=null,answerForm=null,answerTarget=null;
+const answerDrafts=new Map();
+const dialog=document.getElementById('detail');
+let outsidePointer=null;
+const outside=event=>{
+  if(event.target!==dialog)return false;
+  const r=dialog.getBoundingClientRect();
+  return event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom;
+};
+dialog.addEventListener('pointerdown',event=>{outsidePointer=outside(event)?event.pointerId:null;});
+dialog.addEventListener('pointerup',event=>{
+  const dismiss=outsidePointer!==null&&outsidePointer===event.pointerId&&outside(event);
+  outsidePointer=null;
+  if(dismiss&&answerForm?.phase!=='sending')dialog.close();
+});
+dialog.addEventListener('pointercancel',()=>{outsidePointer=null;});
+dialog.addEventListener('close',()=>{answerForm?.destroy();answerForm=null;answerTarget=null;outsidePointer=null;});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
 function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton('答える','turn-answer',turn.key,()=>openDetail(turn,true));}
 function openDetail(turn,answer=false) {
+  if(answerForm?.phase==='sending')return;
   answerForm?.destroy();answerForm=null;answerTarget=null;
   document.getElementById('answer-form')?.replaceChildren();
   const content=detailContent(state.data,turn);
@@ -97,10 +96,17 @@ function openDetail(turn,answer=false) {
       answerTarget={taskId:turn.taskId,file:turn.askFile,openId:ask.openId};
       const due=deadlineView(ask.deadline,Date.now());
       document.getElementById('detail-subtitle').textContent=content.subtitle+(turn.label?' · 【'+turn.label+'】':'')+(due?' · '+due.text:'');
-      answerForm=mountAnswerForm({container:document.getElementById('answer-form'),ask,leadWorking:card.leadWorking,onPhaseChange:phase=>{if(phase==='done')document.getElementById('detail-stale').textContent='';},send:async value=>{
-        const response=await fetch('/api/answer',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify({taskId:turn.taskId,ask:ask.number,openId:ask.openId,...value})});
-        return {status:response.status,body:await response.json()};
-      }});
+      const draftKey=JSON.stringify([turn.key,ask.openId]);
+      answerForm=mountAnswerForm({
+        taskId:turn.taskId,container:document.getElementById('answer-form'),ask,leadWorking:card.leadWorking,
+        draft:answerDrafts.get(draftKey)??'',onDraftChange:note=>answerDrafts.set(draftKey,note),
+        onSuccess:()=>answerDrafts.delete(draftKey),onClose:()=>dialog.close(),
+        onPhaseChange:phase=>{if(phase==='done')document.getElementById('detail-stale').textContent='';},
+        send:async value=>{
+          const response=await fetch('/api/answer',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify({taskId:turn.taskId,ask:ask.number,openId:ask.openId,...value})});
+          return {status:response.status,body:await response.json()};
+        },
+      });
     }
   }
   document.getElementById('detail').showModal();
@@ -165,67 +171,46 @@ function renderTurns(data,connected) {
 }
 function card(value) {
   const isTask = value.kind === 'task';
+  const view = cardView(value);
   const article = element('article',`card ${value.needsCheck ? 'needs-check' : ''}`);
-  const heading = element('div','card-heading');
-  heading.append(element('span','identifier',isTask ? value.id : `WORKSPACE ${value.workspace.number}`));
-  article.append(heading,element('h3','',isTask ? value.title || value.id : value.workspace.label));
-  const badges = element('div','badges');
-  if (isTask) {
-    badges.append(badge(`${value.area} / ${value.type}`));
-    if (value.workspace) badges.append(badge(`場所 ${value.workspace.number ?? value.workspace.id}`));
-    for (const text of value.badges) badges.append(badge(text));
-    if (value.state !== value.ledgerState) badges.append(badge(`台帳は ${value.ledgerStateRaw}`));
-  } else {
-    badges.append(badge('台帳に無い')); if (value.isCos) badges.append(badge('CoS'));
+  const heading = element('h3','',view.title); heading.title = view.title;
+  article.append(heading,element('p','identifier',view.location));
+  if (view.badges.length) {
+    const badges = element('div','badges');
+    for (const item of view.badges) {
+      const badge = element('span','badge',item.text);
+      if (item.title) badge.title = item.title;
+      badges.append(badge);
+    }
+    article.append(badges);
   }
-  article.append(badges);
-  if (isTask) {
-    for (const ask of value.asks.filter(a=>!a.answered)) {
-      const box=element('div',ask.stale ? 'ask-box stale-ask' : 'ask-box');
-      const turn=askDetailTarget(value,ask);
-      box.append(element('strong','',askHeading(ask,turn?.label)));
-      const due=deadlineView(ask.deadline,Date.now());
-      if(ask.canAnswer&&state.data.canWrite)box.append(answerButton(turn));
-      if(ask.protocol===2&&ask.answerBlocked)box.append(element('p','turn-meta',ask.answerBlocked.reason));
-      if(due)box.append(element('p','deadline '+due.className,due.text));
-      if (ask.stale) box.append(element('p','turn-meta',staleAskNotice(ask,value.currentRequest)));
-      appendQuestion(box,ask);
-      if (!ask.question && ask.error) box.append(element('p','',ask.error));
-      box.append(element('p','turn-meta',ask.since ? dateTime.format(new Date(ask.since))+' · '+waited(ask.since,Date.now()) : '時刻不明'));
-      if (turn) {
-        box.append(detailButton(turn,'全文','card'));
-        box.addEventListener('click',event=>{event.stopPropagation();openDetail(turn);});
-      }
-      article.append(box);
-    }
-    const answered=value.asks.filter(a=>a.answered);
-    if (answered.length) article.append(element('p','turn-meta','答え済み: '+answered.map(a=>a.protocol===2?answerSummary(a):'ask/'+a.number).join('、')));
-    if (value.askError) article.append(element('p','check',value.askError));
-    if (value.needsCheck) article.append(element('p','check',`要確認: ${value.needsCheck}`));
-    if (value.diagnostics?.length) {
-      const diagnostics=element('ul','task-diagnostics');
-      for (const message of value.diagnostics) diagnostics.append(element('li','',message));
-      article.append(diagnostics);
-    }
-    detail(article,'この列の理由',value.reason);
-    detail(article,'リポジトリ',value.repos.join(', '));
-    detail(article,'PR',value.prs.join(' / '));
-    detail(article,'次の一手',value.nextAction);
-    report(article,'最新の報告',value.latestReport);
-    report(article,'最新のメモ',value.latestNote);
-    article.append(element('p','updated',value.updatedAt ? `${dateTime.format(new Date(value.updatedAt))} · ${relative(value.updatedAt)} · ${value.updatedSource === 'ledger' ? '台帳' : '報告'}` : '更新時刻なし'));
+  if (view.summary) {
+    const summary = element('p','card-summary',view.summary);
+    summary.title = view.summary; article.append(summary);
+  }
+  for (const ask of view.asks) {
+    const box = element('div',ask.stale ? 'ask-box stale-ask' : 'ask-box');
+    const turn = askDetailTarget(value,ask);
+    const label = (turn.label ? `【${turn.label}】` : '') + ask.title;
+    const row = detailButton(turn,label,'card');
+    row.className = 'ask-detail'; row.title = label;
+    box.append(row);
+    if (ask.canAnswer && state.data.canWrite) box.append(answerButton(turn));
+    if (ask.stale) box.append(element('span','turn-meta','古い問いの可能性'));
+    const due = deadlineView(ask.deadline,Date.now());
+    if (due) box.append(element('p','deadline '+due.className,due.text));
+    box.addEventListener('click',event=>{event.stopPropagation();openDetail(turn);});
+    article.append(box);
   }
   const canFocus = isTask ? value.canFocus : true;
   const cardId = isTask ? value.id : value.workspace.id;
   const panes = element('ul','panes');
-  for (const pane of value.panes) {
+  for (const pane of view.panes) {
     const view = paneView(pane);
     const line = element('li',`pane${view.waiting ? ' waiting' : ''}`);
     const row = element(canFocus ? 'button' : 'div','pane-open');
     row.title = view.tooltip;
-    for (const [className,text] of [[`pane-state ${view.status}`,view.status],['pane-name',view.heading],['pane-role',view.roleLabel],['pane-wait',view.waitingLabel],['pane-detail',view.meta],['pane-detail pane-title',view.title]]) {
-      if (text) row.append(element('span',className,text));
-    }
+    row.textContent = `${view.status} ${view.heading}${view.roleLabel ? `（${view.roleLabel}）` : ''}`;
     if (canFocus) {
       const target = {workspaceId:value.workspace.id, paneId:pane.paneId};
       row.type = 'button'; row.dataset.focusId = `pane:${value.kind}:${cardId}:${pane.paneId}`;
@@ -234,15 +219,13 @@ function card(value) {
     }
     line.append(row);
     if (pane.status==='blocked') {
-      const prompt=pane.prompt;
-      line.append(element('p','prompt-question',prompt?.ok ? prompt.question || '許可や入力を待っています' : '画面を読めません（'+(prompt?.reason ?? '未読')+'）'));
-      if (prompt?.ok) appendQuestion(line,{question:'',options:prompt.options});
+      line.append(element('span','pane-wait','許可待ち'));
       const turn=state.data.turns.find(t=>t.key==='pane:'+pane.paneId);
       if (turn) line.append(detailButton(turn,'画面','card'));
     }
     panes.append(line);
   }
-  article.append(panes);
+  if (view.panes.length) article.append(panes);
   if (canFocus) {
     const target = {workspaceId:value.workspace.id};
     const button = element('button','open-workspace',`場所 ${value.workspace.number ?? value.workspace.id} を開く ↗`);

@@ -11,7 +11,7 @@ import {buildBoard} from '../src/judge/build-board.js';
 import {validateBoard} from '../src/contract.js';
 import {answerability} from '../src/answer/answerability.js';
 import {taskAsks} from '../src/judge/task-asks.js';
-import {deadlineView,answerSummary} from '../public/turn-view.js';
+import {deadlineView} from '../public/turn-view.js';
 const now=new Date('2026-11-30T00:00:00Z');
 const text=text=>({kind:'text',text});
 const ledger='## 進行中\n| ID | 状態 | 題 | workspace |\n| --- | --- | --- | --- |\n| DEMO-101 | 作業中 | デモ | wD1 |\n';
@@ -64,10 +64,8 @@ test('protocol 2 の waiting はstaleにせず、期限順・答えの経過60�
  await writeFile(join(dir,'2.md'),question.replace('12-01','11-30'));await ops.openAsk({...args,ask:2});await writeFile(join(dir,'3.md'),question);await ops.openAsk({...args,ask:3});
  const board=await getBoard(root);const turns=board.turns.filter(t=>t.askFile);assert.deepEqual(turns.map(t=>t.askFile),['2.md','3.md']);assert.equal(turns[0].canAnswer,false);assert.ok(turns[0].openId);assert.ok(turns[0].deadline);assert.equal(turns[0].answerBlocked,null);
 });
-test('期限と回答の表示は安全な文字列で配達状態を示す',()=>{
+test('期限は残り時間と期限切れを示す',()=>{
  assert.deepEqual(deadlineView(null,+now),null);assert.match(deadlineView('2026-11-30T00:30:00Z',+now).text,/11\/30 09:30（あと 30 分）/);assert.equal(deadlineView('2026-11-30T00:30:00Z',+now).className,'due-soon');assert.equal(deadlineView('2026-11-29T23:59:00Z',+now).className,'overdue');assert.match(deadlineView('2026-11-29T23:59:00Z',+now).text,/期限切れ/);
- assert.match(answerSummary({number:1,state:'answered',answer:{by:'board',choiceText:'<script>文字</script>',note:''}}),/<script>文字<\/script>・配達中/);
- for(const [state,label] of [['acked','適用中'],['applied','適用済み'],['withdrawn','取り下げ']])assert.ok(answerSummary({number:1,state,answer:{by:'cos',choiceText:'',note:'自'.repeat(100)}}).endsWith('自'.repeat(60)+'・'+label));
 });
 
 test('open の --request を問いの依頼番号とstale判定に使う',async t=>{
