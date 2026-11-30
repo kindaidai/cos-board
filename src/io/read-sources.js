@@ -70,7 +70,7 @@ export async function readSafe(root, directories, filename, {maxBytes = Infinity
   }
 }
 
-export async function readSources({cosRoot, herdr, blockedWatch, now = new Date()}) {
+export async function readSources({cosRoot, herdr, blockedWatch, screenCache, now = new Date()}) {
   const commands = Promise.all([herdr.list('workspace'), herdr.list('agent')]);
   const [ledger, cosState] = await Promise.all([readSafe(cosRoot, [], 'ledger.md'), readSafe(cosRoot, [], 'cos.state')]);
   const rows = ledger.kind === 'text' ? parseLedger(ledger.text).value?.rows ?? [] : [];
@@ -91,14 +91,24 @@ export async function readSources({cosRoot, herdr, blockedWatch, now = new Date(
   }));
   const [workspaces, agents] = await commands;
   const blocked = agents.ok ? parseHerdr(agents.stdout,'agents').value.filter(a=>a.agent_status==='blocked') : [];
+  screenCache?.retain(blocked);
   const prompts=Object.create(null);
   let reads=0;
   await Promise.all(blocked.map(async a=>{
     if (Object.hasOwn(prompts,a.pane_id)) return;
     prompts[a.pane_id]={ok:false,reason:'画面未読'};
     if (!VALID_PANE.test(a.pane_id)) prompts[a.pane_id]={ok:false,reason:'pane ID が不正です'};
-    else if (reads++ >= LIMITS.promptReads) prompts[a.pane_id]={ok:false,reason:'画面の読み取り上限を超えました'};
-    else prompts[a.pane_id]=await herdr.read(a.pane_id,{lines:LIMITS.promptLines});
+    else {
+      const cached = screenCache?.get(a.pane_id, a.state_change_seq, +now);
+      if (cached) prompts[a.pane_id] = cached;
+      else if (reads >= LIMITS.promptReads) prompts[a.pane_id]={ok:false,reason:'画面の読み取り上限を超えました'};
+      else {
+        reads++;
+        const result = await herdr.read(a.pane_id,{lines:LIMITS.promptLines});
+        prompts[a.pane_id] = result;
+        screenCache?.set(a.pane_id, a.state_change_seq, result, +now);
+      }
+    }
   }));
   const blockedSince=blockedWatch?.observe(blocked,+now) ?? Object.create(null);
   return {ledger, cosState, tasks, workspaces, agents, prompts, blockedSince, home:homedir()};

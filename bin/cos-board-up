@@ -1,7 +1,8 @@
 #!/bin/bash
-# ボードを裏で起動する。もう動いていれば何もしない。
+# ボードを裏で起動する。--restart なら引数を反映して起動し直す。
 #   cos-board-up [-- <cos-board.js の引数>]   起動（--port は使わず COS_BOARD_PORT で指定）
 #   cos-board-up --stop                       この script で起動したボードを止める
+#   cos-board-up --restart [-- <引数>]         この script のボードを再起動
 # 環境変数:
 #   COS_BOARD_PORT       待ち受けポート（既定 4270）
 #   COS_BOARD_STATE_DIR  ログと pid の置き場所（既定 ~/.local/state/cos-board）
@@ -24,25 +25,45 @@ our_pid() {
   return 0
 }
 
-if [ "${1:-}" = --stop ]; then
+mode=start
+case "${1:-}" in
+  --stop|--restart) mode="${1#--}"; shift ;;
+esac
+if [ "$mode" != stop ]; then
+  case "${1:-}" in
+    "") ;;
+    --) shift ;;
+    *) echo "usage: cos-board-up [--stop | --restart [-- <引数>] | -- <cos-board.js の引数>]" >&2; exit 2 ;;
+  esac
+fi
+
+# 過去に作ったファイルも所有者だけが読み書きできるようにする。
+umask 077
+for file in "$log" "$pidfile"; do
+  [ ! -f "$file" ] || chmod 600 "$file"
+done
+if [ "$mode" = stop ] || [ "$mode" = restart ]; then
   pid="$(our_pid)"
   if [ -z "$pid" ]; then
     rm -f "$pidfile"
     if alive; then echo "$url のボードはこの script で起動したものではありません。起動した端末で止めてください" >&2; exit 1; fi
-    echo "ボードは動いていません"; exit 0
+    if [ "$mode" = stop ]; then echo "ボードは動いていません"; exit 0; fi
+  else
+    kill "$pid"
+    for _ in $(seq 50); do ps -p "$pid" > /dev/null 2>&1 || break; sleep 0.1; done
+    rm -f "$pidfile"
+    if [ "$mode" = stop ]; then echo "ボードを止めました（pid ${pid}）"; exit 0; fi
+    # 元のボードの応答を新しい起動の成功として扱わない。
+    for _ in $(seq 50); do alive || break; sleep 0.1; done
+    if alive; then echo "ボードを停止できませんでした: $url" >&2; exit 1; fi
   fi
-  kill "$pid"
-  for _ in $(seq 50); do ps -p "$pid" > /dev/null 2>&1 || break; sleep 0.1; done
-  rm -f "$pidfile"
-  echo "ボードを止めました（pid ${pid}）"; exit 0
 fi
-case "${1:-}" in
-  "") ;;
-  --) shift ;;
-  *) echo "usage: cos-board-up [--stop | -- <cos-board.js の引数>]" >&2; exit 2 ;;
-esac
 
-if alive; then echo "ボードは起動済みです: $url"; exit 0; fi
+if alive; then
+  if [ "$#" -gt 0 ]; then echo "ボードは起動済みです。引数は反映されていません（変えるには --restart）: $url"
+  else echo "ボードは起動済みです: $url"; fi
+  exit 0
+fi
 
 mkdir -p "$dir"
 printf '\n== %s 起動 port=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$port" >> "$log"
@@ -56,7 +77,8 @@ for _ in $(seq 50); do
     # volta のシム経由だと、ポートを持つのは子の node。止めるときに要るのはそちらの pid
     listener="$(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -n 1)"
     [ -n "$listener" ] && pid="$listener" && echo "$pid" > "$pidfile"
-    echo "ボードを起動しました: ${url}（pid ${pid}、ログ ${log}）"; exit 0
+    if [ "$mode" = restart ]; then action="再起動しました"; else action="起動しました"; fi
+    echo "ボードを${action}: ${url}（pid ${pid}、ログ ${log}）"; exit 0
   fi
   ps -p "$pid" > /dev/null 2>&1 || break
   sleep 0.1

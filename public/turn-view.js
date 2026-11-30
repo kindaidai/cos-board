@@ -12,7 +12,7 @@ export function waited(since, nowMs) {
 export function turnView(turn, nowMs) {
   const place=turn.workspace ? '場所 '+(turn.workspace.number ?? turn.workspace.id) : '場所不明';
   const observed=turn.sinceSource==='observed';
-  return {kindLabel:labels[turn.kind],
+  return {kindLabel:labels[turn.kind],summary:withLabel(turn.summary,turn.label),
     location:place+(turn.direct ? ' · この pane で直接答える' : ''),
     since:turn.since ? format.format(new Date(turn.since)) : '時刻不明',
     waited:observed && turn.since ? Math.max(0,Math.floor((nowMs-Date.parse(turn.since))/60000))+' 分以上（ボードが気づいてから）' : waited(turn.since,nowMs),
@@ -33,4 +33,18 @@ export function detailContent(board, turn) {
 
 export function questionView({question, options}) {
   return {question,options:options.map(text=>({text,recommended:text.includes('推奨')}))};
+}
+
+const withLabel = (text, label) => label ? `【${label}】${text}` : text;
+export function askHeading(ask, label) {
+  return withLabel(`ask/${ask.number} ${ask.title}`, label);
+}
+
+export function askDetailTarget(card, ask) {
+  const place=card.workspace?.id.replace(/^w/,'');
+  return {key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,
+    label:place ? `${place}-${ask.number}` : null};
+}
+export function staleAskNotice(ask, currentRequest) {
+  return ask.stale ? `古い問いの可能性（依頼 ${ask.request}。いまは依頼 ${currentRequest}）` : '';
 }

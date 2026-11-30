@@ -106,7 +106,7 @@ test('ボードの1秒キャッシュ中でもSKILLの変更・復旧を確認�
   for (const board of await Promise.all([get(), get(), get()])) {
     assert.equal(board.alerts.length, 1);
     assert.equal(board.alerts[0].level, 'warn');
-    assert.match(board.alerts[0].message, /CoS.*判定表.*見直してください/);
+    assert.equal(board.alerts[0].message, 'CoS の判定表が変わりました（SKILL.md の『1. 同期する』）。cos-board の判定を突き合わせてください');
   }
   await writeFile(path, original);
   assert.deepEqual((await get()).alerts, []);

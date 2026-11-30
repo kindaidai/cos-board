@@ -41,3 +41,11 @@ test('空の問いの節があれば冒頭の段落で補わない',()=>{
   assert.equal(mod.parseAsk('# 題\n代替にしない\n## 問い').question,'');
   assert.equal(mod.parseAsk('# 題\r\n代替にしない\r\n## 問い\r\n\r\n## 選択肢\r\n- **A. はい（推奨）**: 進める').question,'');
 });
+
+test('依頼番号は行頭のメタデータの最初の一致だけから読む',()=>{
+  for (const text of ['# 依頼 99 の相談\n本文の依頼: 8','依頼: 2','- 依頼#3','> - 依頼: 4']) {
+    assert.equal(mod.parseAsk(text).request,null,text);
+  }
+  assert.equal(mod.parseAsk('# 依頼 99\n本文の依頼 8\n  * 依頼番号 ： 3\n- 依頼: 4').request,3);
+  assert.equal(mod.parseAsk('- 依頼: 0\n* 依頼番号: 4').request,0);
+});

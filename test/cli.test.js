@@ -29,7 +29,16 @@ async function startFixture(t, extra = []) {
     }
   });
   const url = await new Promise((resolve, reject) => {
-    child.stdout.once('data', data => resolve(String(data).trim()));
+    // stdoutのチャンク境界は行境界とは限らないので、URLの1行目を待つ。
+    let output = '';
+    const onData = data => {
+      output += data;
+      const end = output.indexOf('\n');
+      if (end < 0) return;
+      child.stdout.off('data', onData);
+      resolve(output.slice(0, end).trim());
+    };
+    child.stdout.on('data', onData);
     child.once('exit', code => reject(new Error(`起動失敗 ${code}: ${stderr}`)));
   });
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -56,7 +65,7 @@ test('CLIのskill-pathで指定した読めないSKILLは200の警告として�
   assert.equal(response.status, 200);
   const board = await response.json();
   assert.equal(board.alerts.length, 1);
-  assert.match(board.alerts[0].message, /CoS.*判定表/);
+  assert.equal(board.alerts[0].message, 'CoS のスキルを読めません（ファイルが無い）');
 });
 
 test('CLIは使用中のポートで理由をstderrに出して終了コード1を返す', {timeout:5000}, async t => {

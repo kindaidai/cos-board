@@ -140,3 +140,25 @@ test('blocked paneの画面と観測時刻をカードに結び付ける',()=>{
   assert.equal(pane.blockedSince,'2026-11-27T06:00:00.000Z');
   assert.equal(b.turns.find(t=>t.kind==='permission').sinceSource,'observed');
 });
+
+test('現在の依頼は送信中も含み、欠落・不信頼・候補なしではnull', () => {
+  for (const [edit,want] of [
+    [()=>{},1],
+    [t=>{t.state.text+='| 2 | 追加 | 送信中 | |\n';},2],
+    [t=>{t.state={kind:'missing'};},null],
+    [t=>{t.state.text+='| x | 追加 | 不明 | |\n';},null],
+    [t=>{t.state.text=t.state.text.replaceAll('送信済み','未送信');},null]]) {
+    const s=sources(); edit(s.tasks['DEMO-101']);
+    assert.equal(cards(build(s)).find(c=>c.id==='DEMO-101').currentRequest,want);
+  }
+  assert.equal(build().refreshSeconds,1);
+});
+test('取り消しは回答済みという理由があるときだけ問いを解決する', () => {
+  for (const [delivery,want] of [['取り消し（pane で回答済み）',true],['取り消し（pane で直接回答済み。送らない）',true],['取り消し（不要になった）',false],['取り消し',false],['送信済み',true]]) {
+    const s=sources(),t=s.tasks['DEMO-101'];
+    t.asks={kind:'list',files:[{name:'3.md',source:text('# ask/3 題\n## 問い\n質問\n## 選択肢\n1. はい')}],omitted:0};
+    t.state.text+='| 2 | ask/3 への答え | '+delivery+' | |\n';
+    const c=cards(build(s)).find(c=>c.id==='DEMO-101');
+    assert.equal(c.asks[0].answered,want,delivery);
+  }
+});

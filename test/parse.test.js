@@ -83,3 +83,11 @@ test('依頼の表の中身を読み、中身の列が無ければ空にする',
   const noSummary = parseTaskState(text.replace('| 番号 | 中身（1 行） | 送達 | 送った時刻 |', '| 番号 | 説明 | 送達 | 送った時刻 |')).value;
   assert.equal(noSummary.requestsTrusted, true); assert.equal(noSummary.requests[0].summary, '');
 });
+
+test('取り消しを読み、括弧内の理由を保持する', () => {
+  const text=fixture('state.md');
+  for (const [delivery,reason] of [['取り消し',null],['取り消し（pane で回答済み）','pane で回答済み'],['取り消し（pane で直接回答済み。送らない）','pane で直接回答済み。送らない']]) {
+    const r=call('task-state','parseTaskState',text+'| 2 | ask/1 への答え | '+delivery+' | |\n');
+    assert.equal(r.value.requestsTrusted,true); assert.equal(r.value.requests[1].delivery,'取り消し'); assert.equal(r.value.requests[1].reason,reason);
+  }
+});

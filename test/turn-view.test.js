@@ -44,3 +44,11 @@ test('問いの表示モデルは空欄と推奨の強調を扱い、元デー�
     {text:source.options[0],recommended:true},{text:source.options[1],recommended:false}
   ]});
 });
+
+test('札を一覧とカードの見出しの先頭に安全な文字列として組む',()=>{
+  assert.equal(mod.turnView({...turn,label:'1C8-2'},now).summary,'【1C8-2】質問');
+  assert.equal(mod.turnView({...turn,label:null},now).summary,'質問');
+  assert.equal(typeof mod.askHeading,'function');
+  assert.equal(mod.askHeading({number:2,title:'選択'},'1C8-2'),'【1C8-2】ask/2 選択');
+  assert.equal(mod.askHeading({number:2,title:'選択'},null),'ask/2 選択');
+});

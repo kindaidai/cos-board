@@ -37,7 +37,7 @@ const cases = [
 ];
 for (const [rule, label, edit, state] of cases) test(`判定 ${rule}: ${label}`, () => {
   const data = input(); edit(data); const result = run(data);
-  assert.equal(result.rule, rule); assert.equal(result.state, state);
+  assert.equal(result.rule, rule === '10f' ? '14' : rule); assert.equal(result.state, state);
 });
 test('判定10: idle/doneだけの集合で報告判定へ進む', () => {
   const d = input(); cleanup(d); d.herdr.agents.push({...d.herdr.agents[0], name: '隣', pane_id: 'w1BB:p2', agent_status: 'done'});
@@ -151,10 +151,65 @@ test('片付けの語が先頭に無ければ片付けの依頼と見なさな�
 
 for (const [rule,label,edit] of cases) test('規則11を既存判定 '+rule+' のあとに当てる',()=>{
   const d=input(); edit(d); const before=run(d);
-  const after=run({...d,pendingAsks:[{number:2}]});
+  const after=run({...d,asks:[{number:2}]});
   if (['working','external'].includes(before.column)) {
     assert.equal(after.rule,'11'); assert.equal(after.state,'あなた待ち');
     assert.equal(after.basis,'ask'); assert.equal(after.needsCheck,before.needsCheck);
     assert.deepEqual(after.badges,before.badges); assert.match(after.reason,new RegExp('規則 '+rule));
   } else assert.deepEqual(after,before);
+});
+
+// 元の規則を変えず、最後に問いと最新の依頼を重ねる。
+test('作業中の問いは規則11、答え済みなら規則9、問いなしのneed-userは規則12', () => {
+  const d=input(); d.herdr.agents[0].agent_status='working';
+  d.reports.value[0].state='need-user'; d.reports.value[0].text='ask/2.md を確認';
+  d.asks=[{number:2,answered:false}];
+  assert.equal(run(d).rule,'11');
+  d.asks[0].answered=true; assert.equal(run(d).rule,'9');
+  d.reports.value[0].text='手作業をお願いします';
+  const r=run(d); assert.equal(r.rule,'12'); assert.equal(r.column,'your-turn'); assert.equal(r.basis,'report');
+  assert.equal(r.reason,'作業している pane があるが、依頼 1 の最新の報告が need-user。もとの判定: 規則 9（作業している pane がある）');
+});
+test('停止中の答え済み参照と次の依頼の送信中は規則13、未知の問いはneed-userのまま', () => {
+  const d=input(); d.reports.value[0].state='need-user'; d.reports.value[0].text='ask/2 と ask/3.md';
+  d.asks=[{number:2,answered:true},{number:3,answered:true}];
+  let r=run(d); assert.equal(r.rule,'13'); assert.equal(r.column,'working'); assert.equal(r.basis,'ask');
+  d.asks.pop(); assert.equal(run(d).rule,'10b');
+  d.state.requests.push({number:2,delivery:'送信中'}); assert.equal(run(d).rule,'13');
+});
+test('信頼できない依頼・報告、note、別依頼では規則12を適用しない', () => {
+  for (const edit of [d=>{d.state.requestsTrusted=false;},d=>d.reports.errors.push({message:'破損'}),d=>{d.reports.value[0].state='note';},d=>{d.reports.value[0].request=2;}]) {
+    const d=input(); d.herdr.agents[0].agent_status='working'; d.reports.value[0].state='need-user'; edit(d);
+    assert.equal(run(d).rule,'9');
+  }
+});
+test('過去の読めない送達は警告だけ、現在以降・重複・不正番号は規則10a', () => {
+  for (const [extra,trusted,rule] of [
+    ['| 2 | 古い | 不明 | |',true,'10g'],['| 4 | 新しい | 不明 | |',false,'10a'],
+    ['| x | 不明 | 不明 | |',false,'10a'],['| 3 | 重複 | 不明 | |',false,'10a'],
+    ['| 2 | 古い | 不明 | |\n| 2 | 重複 | 不明 | |',false,'10a'],
+    ['| 2 | 列不足 |',false,'10a'],['読めない行',true,'10g']]) {
+    const d=input(); d.state=parseTaskState(fixture('state.md').replace('| 1 |','| 3 |')+'\n'+extra+'\n').value;
+    d.reports.value[0].request=3;
+    assert.equal(d.state.requestsTrusted,trusted,extra); assert.equal(run(d).rule,rule,extra);
+    if (trusted) {assert.equal(d.state.requestWarnings,1);assert.ok(run(d).badges.includes('依頼の表に読めない行あり'));}
+  }
+});
+test('取り消しは現在の依頼と未送信に含めない', () => {
+  const d=input(); cleanup(d);
+  d.state=parseTaskState(fixture('state.md').replace('CoS の Kanban 風ボード（読み取り専用の Web 画面）を作る','閉じる前の片付け')+'| 2 | ask/1 への答え | 取り消し（pane で回答済み） | |\n').value;
+  assert.equal(run(d).rule,'10d');
+});
+
+test('規則13は未送信・送信中の依頼の札を既存の札と共に残す',()=>{
+  for (const delivery of ['未送信','送信中','送信済み','取り消し']) {
+    const d=input();d.reports.value[0].state='need-user';d.reports.value[0].text='ask/2';
+    d.asks=[{number:2,answered:true}];d.state.requestWarnings=1;
+    d.state.requests.push({number:2,delivery});
+    if (delivery==='送信済み') d.reports.value[0].request=2;
+    const r=run(d);
+    assert.equal(r.rule,'13');
+    assert.ok(r.badges.includes('依頼の表に読めない行あり'));
+    assert.equal(r.badges.includes('未送信の依頼あり'),['未送信','送信中'].includes(delivery));
+  }
 });

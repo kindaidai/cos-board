@@ -1,3 +1,5 @@
+import { currentRequest, latestRequestReport } from './current-request.js';
+import { taskDiagnostics } from './diagnostics.js';
 import { taskAsks } from './task-asks.js';
 import { buildTurns } from './turns.js';
 import { parsePromptScreen } from '../parse/prompt-screen.js';
@@ -22,7 +24,7 @@ export function buildBoard(sources, now) {
   const herdrErrors = [...workspaces.errors, ...agents.errors];
   const herdr = {ok: herdrErrors.length === 0, workspaces: workspaces.value, agents: agents.value};
   const cos = parseFile(sources.cosState, parseCosState, 'cos.state');
-  const board = {generatedAt: now.toISOString(), refreshSeconds: 3,
+  const board = {generatedAt: now.toISOString(), refreshSeconds: 1,
     ledger: ledger.value ? {ok: true, lastSync: ledger.value.lastSync, limit: ledger.value.limit, activeCount: ledger.value.rows.length} : {ok: false, reason: ledger.errors.map(e => e.message).join(' / ')},
     herdr: herdr.ok ? {ok: true} : {ok: false, reason: herdrErrors.map(e => e.message).join(' / ')},
     turns: [], cos: null, alerts: [], drafts: [], columns: COLUMNS.map(([key, title]) => ({key, title, available: key === COLUMN.UNLISTED ? herdr.ok : Boolean(ledger.value), cards: []}))};
@@ -49,10 +51,12 @@ export function buildBoard(sources, now) {
     associated.add(row.workspace);
     if (state.value?.workspace) associated.add(state.value.workspace);
     const lead = taskSources.lead?.kind === 'text' ? taskSources.lead.text.split(/\r?\n/)[0].replace(/\s/g, '') : null;
-    const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value});
-    const decision = judgeTask({row, state: state.value, reports, lead, herdr, pendingAsks:questions.asks.filter(a=>!a.answered)});
+    const current = currentRequest(state.value);
+    const currentReport = latestRequestReport(state.value, reports, current);
+    const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport});
+    const decision = judgeTask({row, state: state.value, reports, lead, herdr, asks:questions.asks, now});
     const workspace = byWorkspace.get(row.workspace);
-    const card = {kind: 'task', id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: row.prs,
+    const card = {kind: 'task', currentRequest: current, diagnostics:taskDiagnostics({state,reports,brief:taskSources.brief}), id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: row.prs,
       nextAction: row.nextAction, state: decision.state, ledgerState: Object.values(STATE).includes(row.ledgerStateRaw) ? row.ledgerStateRaw : null,
       ledgerStateRaw: row.ledgerStateRaw, basis: decision.basis, rule: decision.rule, reason: decision.reason, needsCheck: decision.needsCheck, badges: decision.badges,
       latestReport: reports.value.findLast(r => r.state !== REPORT.NOTE) ?? null, latestNote: reports.value.findLast(r => r.state === REPORT.NOTE) ?? null,

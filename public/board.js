@@ -1,4 +1,4 @@
-import { turnView, waited, detailContent, questionView } from './turn-view.js';
+import { askDetailTarget, staleAskNotice, askHeading, turnView, waited, detailContent, questionView } from './turn-view.js';
 import { createPoller } from './poller.js';
 import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
@@ -99,7 +99,7 @@ function turnRow(turn) {
   const view=turnView(turn,Date.now());
   const row=element('div','turn-row');
   const description=element('div','turn-description');
-  description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',turn.summary));
+  description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',view.summary));
   appendQuestion(description,turn);
   description.append(element('p','turn-meta',turn.title+(turn.taskId ? ' · '+turn.taskId : '')+' · '+view.location),
     element('p','turn-meta',view.since+' · '+view.waited));
@@ -112,9 +112,21 @@ function turnRow(turn) {
 function renderTurns(data,connected) {
   const section=document.getElementById('turns');
   const heading=element('div','turn-heading');
-  heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','','答えるのは CoS の画面です'));
+  heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','','答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
   if (data.cos) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
   section.replaceChildren(heading,...(data.turns.length ? data.turns.map(turnRow) : [element('p','empty','いま、あなたの番はありません')]));
+  const staleAsks=[...data.drafts,...data.columns.flatMap(column=>column.cards)]
+    .filter(card=>card.kind==='task')
+    .flatMap(card=>card.asks.filter(ask=>!ask.answered && ask.stale).map(ask=>askDetailTarget(card,ask)));
+  if (staleAsks.length) {
+    const summary=element('p','stale-asks');
+    summary.append(element('span','',`古い問いの可能性 ${staleAsks.length} 件（数えていません）: `));
+    staleAsks.forEach((target,index)=>{
+      if (index) summary.append(element('span','','、'));
+      summary.append(detailButton(target,target.label ?? `${target.taskId} ask/${target.askFile}`,'stale'));
+    });
+    section.append(summary);
+  }
   section.classList.toggle('stale',connected===false);
   if (document.getElementById('detail').open) {
     document.getElementById('detail-stale').textContent=data.turns.some(t=>t.key===detailKey) ? '' : 'この項目はもう待ちではありません';
@@ -138,9 +150,10 @@ function card(value) {
   article.append(badges);
   if (isTask) {
     for (const ask of value.asks.filter(a=>!a.answered)) {
-      const box=element('div','ask-box');
-      const turn=state.data.turns.find(t=>t.key===`ask:${value.id}:${ask.file}`);
-      box.append(element('strong','',`ask/${ask.number} ${ask.title}`));
+      const box=element('div',ask.stale ? 'ask-box stale-ask' : 'ask-box');
+      const turn=askDetailTarget(value,ask);
+      box.append(element('strong','',askHeading(ask,turn?.label)));
+      if (ask.stale) box.append(element('p','turn-meta',staleAskNotice(ask,value.currentRequest)));
       appendQuestion(box,ask);
       if (!ask.question && ask.error) box.append(element('p','',ask.error));
       box.append(element('p','turn-meta',ask.since ? dateTime.format(new Date(ask.since))+' · '+waited(ask.since,Date.now()) : '時刻不明'));
@@ -154,6 +167,11 @@ function card(value) {
     if (answered.length) article.append(element('p','turn-meta','答え済み: '+answered.map(a=>'ask/'+a.number).join('、')));
     if (value.askError) article.append(element('p','check',value.askError));
     if (value.needsCheck) article.append(element('p','check',`要確認: ${value.needsCheck}`));
+    if (value.diagnostics?.length) {
+      const diagnostics=element('ul','task-diagnostics');
+      for (const message of value.diagnostics) diagnostics.append(element('li','',message));
+      article.append(diagnostics);
+    }
     detail(article,'この列の理由',value.reason);
     detail(article,'リポジトリ',value.repos.join(', '));
     detail(article,'PR',value.prs.join(' / '));
@@ -232,6 +250,7 @@ function render({data,fetchedAt,connected}) {
   if (focusedId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === focusedId)?.focus({preventScroll:true});
 }
 const poller = createPoller({
+  interval:1000,
   fetchBoard:async signal=>{
     const response = await fetch('/api/board',{signal,cache:'no-store'});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);

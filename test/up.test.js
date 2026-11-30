@@ -79,3 +79,44 @@ test('止めるボードが無ければ、その旨を出して正常終了す�
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /動いていません/);
 });
+
+test('起動済みへの引数は反映せず--restartで渡した引数に切り替える', {timeout:30000}, async t => {
+  const s=await setup(t);
+  assert.equal((await run(s.args,s.env)).code,0);
+  const pid=(await readFile(join(s.stateDir,'board.pid'),'utf8')).trim();
+  const ignored=await run([...s.args,'--cos-root',join(s.stateDir,'missing')],s.env);
+  assert.equal(ignored.code,0);
+  assert.match(ignored.stdout,/起動済みです。引数は反映されていません（変えるには --restart）/);
+  assert.equal((await readFile(join(s.stateDir,'board.pid'),'utf8')).trim(),pid);
+  const restarted=await run(['--restart',...s.args,'--cos-root',join(s.stateDir,'missing')],s.env);
+  assert.equal(restarted.code,0,restarted.stderr);assert.match(restarted.stdout,/再起動しました/);
+  assert.notEqual((await readFile(join(s.stateDir,'board.pid'),'utf8')).trim(),pid);
+  const board=await (await fetch(`http://127.0.0.1:${s.port}/api/board`)).json();
+  assert.equal(board.ledger.ok,false);
+});
+test('--restartは停止中にも起動できる', {timeout:30000}, async t => {
+  const s=await setup(t), r=await run(['--restart',...s.args],s.env);
+  assert.equal(r.code,0,r.stderr);assert.match(r.stdout,/再起動しました/);
+});
+test('別の起動元のボードは--restartでも--stopでも止めない', {timeout:30000}, async t => {
+  const s=await setup(t);
+  const other=createServer((_req,res)=>res.end('{"refreshSeconds":1}')).listen(s.port,'127.0.0.1');
+  await once(other,'listening');t.after(()=>other.close());
+  for(const mode of ['--stop','--restart']) {
+    const r=await run([mode],s.env);assert.equal(r.code,1);assert.match(r.stderr,/この script で起動したものではありません/);
+    assert.equal((await fetch(`http://127.0.0.1:${s.port}/api/board`)).status,200);
+  }
+});
+test('既存のログとpidも所有者だけが読める権限にする', {timeout:30000}, async t => {
+  const s=await setup(t);
+  for(const name of ['board.log','board.pid']) {await writeFile(join(s.stateDir,name),'');await chmod(join(s.stateDir,name),0o644);}
+  assert.equal((await run(s.args,s.env)).code,0);
+  const {stat}=await import('node:fs/promises');
+  for(const name of ['board.log','board.pid']) assert.equal((await stat(join(s.stateDir,name))).mode & 0o777,0o600);
+});
+
+test('--stopは従来どおり後続引数を無視する', async t => {
+  const s=await setup(t);
+  const r=await run(['--stop','--unknown'],s.env);
+  assert.equal(r.code,0,r.stderr);assert.match(r.stdout,/動いていません/);
+});

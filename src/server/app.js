@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { VALID_WORKSPACE, VALID_PANE, SKILL_WARNING } from '../contract.js';
+import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
 
 export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill}) {
@@ -26,7 +26,8 @@ export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.n
       if (req.method === 'GET' && path === '/api/board') {
         // ボードのキャッシュを汚さず、SKILLの更新はHTTP取得ごとに確認する。
         const [value, skill] = await Promise.all([board(), checkSkill?.()]);
-        return send(res,200,skill && !skill.ok ? {...value, alerts:[...value.alerts, {level:'warn', message:SKILL_WARNING}]} : value);
+        const message = skillWarning(skill);
+        return send(res,200,message ? {...value, alerts:[...value.alerts, {level:'warn', message}]} : value);
       }
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
       if (req.method !== 'POST' || !['/api/focus','/api/close'].includes(path)) return send(res,404,{error:'見つかりません'});

@@ -89,3 +89,9 @@ dialog::backdrop { background:rgb(0 0 0 / .5); overflow:hidden; overscroll-behav
   .turn-summary { white-space:normal; }
   .turn-heading button { margin-left:0; }
 }
+
+.ask-box.stale-ask { background:var(--soft); border-color:var(--line); color:var(--muted); }
+.task-diagnostics { color:var(--muted); font-size:11px; padding-left:18px; overflow-wrap:anywhere; }
+
+.stale-asks { color: var(--muted); font-size: .85rem; white-space: nowrap; overflow-x: auto; }
+.stale-asks .turn-detail { display: inline-block; width: auto; margin: 0; }
