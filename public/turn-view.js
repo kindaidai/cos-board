@@ -17,7 +17,7 @@ export function turnView(turn, nowMs) {
     location:place+(turn.direct ? ' · この pane で直接答える' : ''),
     since:turn.since ? format.format(new Date(turn.since)) : '時刻不明',
     waited:observed && turn.since ? Math.max(0,Math.floor((nowMs-Date.parse(turn.since))/60000))+' 分以上（ボードが気づいてから）' : waited(turn.since,nowMs),
-    detailLabel:turn.kind==='permission' ? '画面' : turn.askFile ? '全文' : null,
+    detailLabel:turn.kind==='permission' ? (turn.permission?.readable?'全文を読む':'画面を読む') : turn.askFile ? '全文' : null,
     focusTarget:turn.canFocus && turn.workspace ? {workspaceId:turn.workspace.id,...(turn.paneId ? {paneId:turn.paneId} : {})} : null};
 }
 // 詳細・回答フォーム・更新時の検査で同じ問いを引く。

@@ -45,6 +45,6 @@ test('実際のDOM結線で選択・同内容poll・コピー・原文の詳細�
  const copy=all(nodes['detail-ticket']).find(n=>n.className==='copy-code');copy.click();await settle();assert.ok(nodes['detail-ticket'].contains(selectedNode));assert.equal(selectedNode.textContent,ticket.url);
  data.columns[0].cards[0].panes=[{paneId:'wD1:p1',status:'blocked',role:'lead',prompt:{ok:true,text:'  原文\n    二行目',question:'許可',options:[]}}];
  data.turns=[{...turn,key:'pane:wD1:p1',kind:'permission',askFile:null,paneId:'wD1:p1',question:'許可'}];await refresh();
- all(nodes.turns).find(n=>n.textContent==='画面').click();assert.ok(all(nodes['detail-body']).some(n=>n.tagName==='PRE'&&n.textContent==='  原文\n    二行目'));
+ all(nodes.turns).find(n=>n.textContent==='画面を読む').click();assert.ok(all(nodes['detail-body']).some(n=>n.tagName==='PRE'&&n.textContent==='  原文\n    二行目'));
  assert.ok(!calls.includes('/api/focus'));
 });

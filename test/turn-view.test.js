@@ -10,7 +10,7 @@ test('一覧の文言・場所・経過・ボタンを種別から組む',()=>{
   assert.deepEqual(mod.turnView(turn,now).focusTarget,{workspaceId:'w1'});
   assert.equal(mod.turnView(turn,now).detailLabel,'全文');
   const permission=mod.turnView({...turn,kind:'permission',paneId:'w1:p1',askFile:null,direct:true,sinceSource:'observed'},now);
-  assert.equal(permission.kindLabel,'許可の確認'); assert.equal(permission.detailLabel,'画面');
+  assert.equal(permission.kindLabel,'許可の確認'); assert.equal(permission.detailLabel,'画面を読む');
   assert.match(permission.location,/この pane で直接答える/);
   assert.match(permission.waited,/121 分以上（ボードが気づいてから）/);
   assert.deepEqual(permission.focusTarget,{workspaceId:'w1',paneId:'w1:p1'});

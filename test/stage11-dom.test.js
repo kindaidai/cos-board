@@ -52,8 +52,8 @@ test('短いカードを全列と下書きに描画し、問いとpaneと閉じ�
   assert.equal(nodes().filter(n=>n.className==='pane-open').length,2);assert.equal(button('idle 担当（主担当）').title,'/demo');
   button('idle 担当（主担当）').click();await settle();assert.deepEqual(JSON.parse(calls.find(([url])=>url==='/api/focus')[1].body),{workspaceId:'wD1',paneId:'wD1:p1'});
   card.panes=[{...pane,status:'blocked',prompt:{ok:true,question:'許可の本文',options:['許可の選択肢']}}];data.turns=[{key:'pane:wD1:p1',kind:'permission',summary:'許可',question:'許可の本文',options:[],title:'担当',paneId:'wD1:p1',workspace:card.workspace,canFocus:true,direct:true}];await refresh();
-  assert.ok(button('blocked 担当（主担当）'));assert.ok(nodes().some(n=>n.textContent==='許可待ち'));assert.ok(button('画面'));assert.ok(!nodes().some(n=>n.textContent==='許可の本文'));
-  button('画面').click();await settle();assert.equal(doc.nodes.detail.open,true);
+  assert.ok(button('blocked 担当（主担当）'));assert.ok(nodes().some(n=>n.textContent==='許可待ち'));assert.ok(button('画面を読む'));assert.ok(!nodes().some(n=>n.textContent==='許可の本文'));
+  button('画面を読む').click();await settle();assert.equal(doc.nodes.detail.open,true);
   button('場所 1 を閉じる').click();await settle();assert.ok(!calls.some(([url])=>url==='/api/close'));button('場所 1 を閉じる（確定）').click();await settle();assert.equal(calls.filter(([url])=>url==='/api/close').length,1);
   card.asks=[];card.panes=[];await refresh();assert.ok(!nodes().some(n=>n.className.startsWith('ask-box')));
   article().click();await settle();assert.deepEqual(JSON.parse(calls.filter(([url])=>url==='/api/focus').at(-1)[1].body),{workspaceId:'wD1'});

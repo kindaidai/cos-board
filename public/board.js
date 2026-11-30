@@ -1,3 +1,4 @@
+import {renderPermission,permissionVersion} from './permission-view.js';
 import {parseMarkdown,renderMarkdown,parseDisplayInline,displayText} from './markdown.js';
 import {questionBody} from './question-body.js';
 import {createRenderGate,createActivationGuard,hasReadingSelection,allowActivation,nonemptySelection,addCopyButtons,copyButton} from './reading.js';
@@ -66,7 +67,7 @@ function closeActions(id, label) {
   } else actions.append(closeButton(`場所 ${label} を閉じる`,'arm',id,()=>closeController.arm(id)));
   return actions;
 }
-let detailKey=null,answerForm=null,answerTarget=null;
+let detailKey=null,answerForm=null,answerTarget=null,permissionSnapshot=null;
 const answerDrafts=new Map();
 const dialog=document.getElementById('detail');
 let outsidePointer=null;
@@ -87,7 +88,7 @@ dialog.addEventListener('pointerup',event=>{
   if(dismiss&&answerForm?.phase!=='sending')dialog.close();
 });
 dialog.addEventListener('pointercancel',()=>{outsidePointer=null;});
-dialog.addEventListener('close',()=>{answerForm?.destroy();answerForm=null;answerTarget=null;outsidePointer=null;});
+dialog.addEventListener('close',()=>{answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
 function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton('答える','turn-answer',turn.key,()=>openDetail(turn,true));}
@@ -95,6 +96,9 @@ function openDetail(turn,answer=false) {
   if(answerForm?.phase==='sending')return;
   answerForm?.destroy();answerForm=null;answerTarget=null;
   document.getElementById('answer-form')?.replaceChildren();
+  permissionSnapshot=null;
+  const permissionActions=document.getElementById('permission-actions');
+  if(permissionActions){permissionActions.replaceChildren();permissionActions.hidden=true;}
   const content=detailContent(state.data,turn);
   document.getElementById('detail-title').textContent=content.title;
   document.getElementById('detail-subtitle').textContent=content.subtitle;
@@ -110,7 +114,13 @@ function openDetail(turn,answer=false) {
     const markdown=renderMarkdown(parseMarkdown(prepared.body),document);markdown.className='markdown-content';
     body.replaceChildren(...prepared.metadata.map(line=>element('p','question-metadata',line)),markdown);
   }
-  addCopyButtons(document.getElementById('detail-body'),document);
+  if(turn.kind==='permission'){
+    const current=state.data.turns.find(t=>t.key===turn.key)??turn;
+    permissionSnapshot={version:permissionVersion(current,content.body),changed:false};
+    const subtitle=[turn.title,turn.taskId,'場所 '+(turn.workspace?.number??turn.workspace?.id??'不明'),turn.paneId,turn.label?'【'+turn.label+'】':null].filter(Boolean).join(' · ');
+    document.getElementById('detail-subtitle').textContent=subtitle;
+    permissionSnapshot.view=renderPermission({container:document.getElementById('detail-body'),actions:permissionActions,permission:current.permission,fallback:content.body,turn:current,onFocus:focus,document});
+  } else addCopyButtons(document.getElementById('detail-body'),document);
   const ticket=turn.ticket??detailCard?.ticket??state.data.turns.find(t=>t.key===turn.key)?.ticket;
   const ticketBox=document.getElementById('detail-ticket');
   if(ticketBox){
@@ -166,7 +176,7 @@ function turnRow(turn) {
   const actions=element('div','turn-actions');
   if(turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
   if (view.detailLabel) actions.append(detailButton(turn,view.detailLabel));
-  if (view.focusTarget) actions.append(closeButton('場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
+  if (view.focusTarget) actions.append(closeButton(turn.kind==='permission'?'この pane に移る':'場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
   row.append(description,actions);
   return row;
 }
@@ -191,7 +201,7 @@ function renderTurns(data,connected) {
     section.append(summary);
   }
   section.classList.toggle('stale',connected===false);
-  if (document.getElementById('detail').open) {
+  if (document.getElementById('detail').open && !permissionSnapshot) {
     const current=answerTarget?findAsk(data,{taskId:answerTarget.taskId,askFile:answerTarget.file}).ask:null;
     const stale=answerForm?.phase==='done'?false:answerTarget?(!current?.canAnswer||!data.canWrite||current.openId!==answerTarget.openId):!data.turns.some(t=>t.key===detailKey);
     document.getElementById('detail-stale').textContent=stale?'この項目はもう待ちではありません':'';
@@ -250,7 +260,7 @@ function card(value) {
     if (pane.status==='blocked') {
       line.append(element('span','pane-wait','許可待ち'));
       const turn=state.data.turns.find(t=>t.key==='pane:'+pane.paneId);
-      if (turn) line.append(detailButton(turn,'画面','card'));
+      if (turn) line.append(detailButton(turn,turnView(turn,Date.now()).detailLabel,'card'));
     }
     panes.append(line);
   }
@@ -310,6 +320,14 @@ function updateElapsed(){
   }
   for(const node of document.querySelectorAll('[data-since]'))if(node.dataset.since)node.textContent=turnView({since:node.dataset.since,sinceSource:node.dataset.sinceSource},Date.now()).since+' · '+turnView({since:node.dataset.since,sinceSource:node.dataset.sinceSource},Date.now()).waited;
 }
+function checkPermissionDetail(data){
+  if(!dialog.open||!permissionSnapshot)return;
+  const current=data.turns.find(turn=>turn.key===detailKey);
+  permissionSnapshot.changed ||= permissionVersion(current,current?detailContent(data,current).body:'')!==permissionSnapshot.version;
+  const message=permissionSnapshot.changed?(current?'確認が変わりました。閉じて読み直してください':'もう待っていません'):'';
+  document.getElementById('detail-stale').textContent=message;
+  if(permissionSnapshot.changed)permissionSnapshot.view.invalidate(message);
+}
 const poller = createPoller({
   interval:1000,
   fetchBoard:async signal=>{
@@ -317,7 +335,7 @@ const poller = createPoller({
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   },
-  onData:data=>{Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();},
+  onData:data=>{checkPermissionDetail(data);Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();},
   onError:()=>{state.connected=false;renderGate.update({data:state.data,connected:false});},
 });
 document.addEventListener('visibilitychange',()=>document.hidden ? poller.pause() : void poller.resume());

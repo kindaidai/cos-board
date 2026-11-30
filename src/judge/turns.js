@@ -8,13 +8,13 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
   const add=turn=>{
     const place=turn.workspace?.id.replace(/^w/,'');
     turn={...turn,label:turn.label??(place && turn.askFile ? `${place}-${Number.parseInt(turn.askFile)}` :
-      place && turn.taskId && turn.kind===TURN.PERMISSION ? `${place}-p${turn.paneId.split(':p')[1]}` : null)};
+      place && (turn.taskId || turn.permission) && turn.kind===TURN.PERMISSION ? `${place}-p${turn.paneId.split(':p')[1]}` : null)};
     if (!turns.has(turn.key)) turns.set(turn.key,turn.question===turn.summary ? {...turn,question:''} : turn);};
   for (const card of cards) {
     const isTask=card.kind==='task';
     const base={ticket:card.ticket??null,taskId:isTask ? card.id : null,title:isTask ? card.title : card.workspace.label,
       workspace:card.workspace ? {id:card.workspace.id,number:card.workspace.number} : null,
-      deadline:null,canAnswer:false,openId:null,answerBlocked:null,paneId:null,askFile:null,question:'',options:[],canFocus:isTask ? card.canFocus : true,direct:!isTask,since:null,sinceSource:null};
+      permission:null,deadline:null,canAnswer:false,openId:null,answerBlocked:null,paneId:null,askFile:null,question:'',options:[],canFocus:isTask ? card.canFocus : true,direct:!isTask,since:null,sinceSource:null};
     const asks=isTask ? card.asks ?? [] : [];
     const pending=asks.filter(a=>!a.answered && !a.stale);
     for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,askFile:ask.file,question:ask.question,options:ask.options,
@@ -24,6 +24,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     for (const pane of blocked) {
       const summary=pane.prompt?.ok ? pane.prompt.question || '許可や入力を待っています' : '画面を読めません（'+(pane.prompt?.reason ?? '未読')+'）';
       add({...base,key:'pane:'+pane.paneId,kind:TURN.PERMISSION,paneId:pane.paneId,
+        permission:pane.permission??null,permissionSeq:pane.permissionSeq??null,
         question:pane.prompt?.ok ? pane.prompt.question : '',options:pane.prompt?.ok ? pane.prompt.options : [],
         summary:((card.isCos ? 'CoS が聞いています: ' : '')+summary).slice(0,LIMITS.summaryChars),
         since:pane.blockedSince,sinceSource:pane.blockedSince ? 'observed' : null});
@@ -46,7 +47,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     add({...base,key:'task:'+card.id,kind,summary:text.slice(0,LIMITS.summaryChars),since,sinceSource:since ? report ? 'report' : 'ledger' : null});
   }
   for(const ask of cosAsks?.asks??[])if(!ask.answered)add({
-    ticket:ticketForTarget(ask.body,cards),key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,askFile:ask.file,
+    permission:null,ticket:ticketForTarget(ask.body,cards),key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,askFile:ask.file,
     workspace:cos?{id:cos.workspaceId,number:cos.number}:null,canFocus:Boolean(cos),direct:false,paneId:null,
     question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
     openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,

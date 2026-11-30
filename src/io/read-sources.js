@@ -6,9 +6,10 @@ import { constants } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
+import { parseCosState } from '../parse/cos-state.js';
 import { parseLedger } from '../parse/ledger.js';
 import { parseHerdr } from '../parse/herdr.js';
-import { COS_TASK_ID, VALID_ID, VALID_ASK_FILE, VALID_PANE, LIMITS } from '../contract.js';
+import { COS_TASK_ID, STATE, VALID_ID, VALID_ASK_FILE, VALID_PANE, LIMITS } from '../contract.js';
 
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const failure = error => error.code === 'ENOENT' ? {kind:'missing'} : {kind:'error',reason:String(error.message).replace(/[\r\n]+/g,' ')};
@@ -113,32 +114,41 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
   const [workspaces, agents] = await commands;
   const blocked = agents.ok ? parseHerdr(agents.stdout,'agents').value.filter(a=>a.agent_status==='blocked') : [];
   screenCache?.retain(blocked);
-  const prompts=Object.create(null);
+  const prompts=Object.create(null), permissionScreens=Object.create(null);
+  const targetWorkspaces=new Set(rows.filter(row=>row.ledgerStateRaw!==STATE.DRAFT).map(row=>row.workspace));
+  const cosPane=cosState.kind==='text' ? parseCosState(cosState.text).value : null;
+  const fullScreen=a=>targetWorkspaces.has(a.workspace_id)||a.pane_id===cosPane;
   let reads=0;
-  await Promise.all(blocked.map(async a=>{
+  await Promise.all([...blocked].sort((a,b)=>Number(fullScreen(b))-Number(fullScreen(a))).map(async a=>{
     if (Object.hasOwn(prompts,a.pane_id)) return;
     prompts[a.pane_id]={ok:false,reason:'画面未読'};
     if (!VALID_PANE.test(a.pane_id)) prompts[a.pane_id]={ok:false,reason:'pane ID が不正です'};
     else {
-      const cached = screenCache?.get(a.pane_id, a.state_change_seq, +now);
+      const lines=fullScreen(a) ? 200 : LIMITS.promptLines;
+      const cached = screenCache?.get(a.pane_id, a.state_change_seq, +now, lines);
       if (cached) prompts[a.pane_id] = cached;
       else if (reads >= LIMITS.promptReads) prompts[a.pane_id]={ok:false,reason:'画面の読み取り上限を超えました'};
       else {
         reads++;
-        const result = await herdr.read(a.pane_id,{lines:LIMITS.promptLines});
+        const result = await herdr.read(a.pane_id,{lines});
         prompts[a.pane_id] = result;
-        screenCache?.set(a.pane_id, a.state_change_seq, result, +now);
+        screenCache?.set(a.pane_id, a.state_change_seq, result, +now, lines);
       }
+    }
+    if(fullScreen(a)) {
+      permissionScreens[a.pane_id]={...prompts[a.pane_id],seq:a.state_change_seq??null};
+      // 既存の短い表示には、従来どおり画面末尾だけを渡す。
+      if(prompts[a.pane_id].ok)prompts[a.pane_id]={...prompts[a.pane_id],stdout:prompts[a.pane_id].stdout.split('\n').slice(-LIMITS.promptLines).join('\n')};
     }
   }));
   const blockedSince=blockedWatch?.observe(blocked,+now) ?? Object.create(null);
-  return {ledger, cosState, cos, tasks, workspaces, agents, prompts, blockedSince, home:homedir()};
+  return {ledger, cosState, cos, tasks, workspaces, agents, prompts, permissionScreens, blockedSince, home:homedir()};
 }
 
 export async function readAssets() {
   const root = fileURLToPath(new URL('../../public/', import.meta.url));
   const assets = {};
-  for (const [path, name, type] of [['/overflow.js','overflow.js','text/javascript'], ['/markdown.js','markdown.js','text/javascript'], ['/reading.js','reading.js','text/javascript'], ['/question-body.js','question-body.js','text/javascript'], ['/', 'index.html','text/html'], ['/board.js','board.js','text/javascript'], ['/card-view.js','card-view.js','text/javascript'], ['/poller.js','poller.js','text/javascript'], ['/focus.js','focus.js','text/javascript'], ['/pane-view.js','pane-view.js','text/javascript'], ['/turn-view.js','turn-view.js','text/javascript'], ['/close.js','close.js','text/javascript'], ['/token.js','token.js','text/javascript'], ['/answer.js','answer.js','text/javascript'], ['/answer-form.js','answer-form.js','text/javascript'], ['/board.css','board.css','text/css']]) {
+  for (const [path, name, type] of [['/permission-view.js','permission-view.js','text/javascript'], ['/overflow.js','overflow.js','text/javascript'], ['/markdown.js','markdown.js','text/javascript'], ['/reading.js','reading.js','text/javascript'], ['/question-body.js','question-body.js','text/javascript'], ['/', 'index.html','text/html'], ['/board.js','board.js','text/javascript'], ['/card-view.js','card-view.js','text/javascript'], ['/poller.js','poller.js','text/javascript'], ['/focus.js','focus.js','text/javascript'], ['/pane-view.js','pane-view.js','text/javascript'], ['/turn-view.js','turn-view.js','text/javascript'], ['/close.js','close.js','text/javascript'], ['/token.js','token.js','text/javascript'], ['/answer.js','answer.js','text/javascript'], ['/answer-form.js','answer-form.js','text/javascript'], ['/board.css','board.css','text/css']]) {
     const source = await readSafe(root, [], name);
     if (source.kind !== 'text') throw new Error(`画面を読めません: ${name}`);
     assets[path] = {body:source.text, type:`${type}; charset=utf-8`};

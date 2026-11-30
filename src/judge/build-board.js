@@ -1,3 +1,4 @@
+import {permissionView} from './permission-view.js';
 import {ticketFromBrief} from '../parse/ticket.js';
 import { buildCosAsks } from './cos-asks.js';
 import { answerability } from '../answer/answerability.js';
@@ -46,7 +47,10 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     const role = a.pane_id === lead?.pane && a.name === lead?.name ? ROLE.LEAD :
       taskId && a.name?.startsWith(`${taskId}-`) && a.name.length > taskId.length + 1 ? ROLE.SIBLING : ROLE.OTHER;
     return {paneId:a.pane_id, name:a.name, role, repo:cwd.split('/').filter(Boolean).at(-1) ?? '',
-      agent:a.agent, status:a.agent_status, prompt:a.agent_status === STATUS.BLOCKED ? (sources.prompts?.[a.pane_id]?.ok ? {ok:true,...parsePromptScreen(sources.prompts[a.pane_id].stdout)} : {ok:false,reason:sources.prompts?.[a.pane_id]?.reason ?? '画面未読'}) : null,
+      agent:a.agent, status:a.agent_status,
+      permission:a.agent_status===STATUS.BLOCKED && ((taskId && ledger.value?.rows.some(row=>row.id===taskId && row.ledgerStateRaw!==STATE.DRAFT)) || a.pane_id===cos.value) ? permissionView(sources.permissionScreens?.[a.pane_id],a.agent) : null,
+      permissionSeq:sources.permissionScreens?.[a.pane_id]?.seq??null,
+      prompt:a.agent_status === STATUS.BLOCKED ? (sources.prompts?.[a.pane_id]?.ok ? {ok:true,...parsePromptScreen(sources.prompts[a.pane_id].stdout)} : {ok:false,reason:sources.prompts?.[a.pane_id]?.reason ?? '画面未読'}) : null,
       blockedSince:a.agent_status === STATUS.BLOCKED ? sources.blockedSince?.[a.pane_id] ?? null : null, cwd, title:a.terminal_title_stripped};
   }).sort((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || a.paneId.localeCompare(b.paneId, 'en', {numeric:true}));
   for (const row of ledger.value?.rows ?? []) {

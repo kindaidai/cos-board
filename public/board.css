@@ -151,11 +151,28 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 #answer-form:empty { display:none; }
 .copy-block { position:relative; }
 .markdown-content .copy-block { margin-block:1rem; min-width:0; }
-#detail-body .markdown-content .copy-block > pre { margin:0; padding-inline-end:6rem; }
-#detail .markdown-content .copy-block > .copy-code { position:absolute; inset-block-start:4px; inset-inline-end:4px; padding:3px 7px; margin:0; font-size:11px; line-height:1.4; background:var(--surface); }
+#detail-body .markdown-content .copy-block > pre, #detail-body .permission-command-block > pre { margin:0; padding-inline-end:6rem; }
+#detail .markdown-content .copy-block > .copy-code, #detail .permission-command-block > .copy-code { position:absolute; inset-block-start:4px; inset-inline-end:4px; padding:3px 7px; margin:0; font-size:11px; line-height:1.4; background:var(--surface); }
 .copy-inline { display:inline-flex; align-items:baseline; gap:.2em; max-width:100%; }
 .copy-inline code { min-width:0; overflow-wrap:anywhere; }
 .link-host { color:var(--muted); margin-inline-start:.25em; font-size:.85em; }
 .copy-code { font:inherit; font-size:11px; margin:4px; cursor:pointer; }
 #detail-ticket { font-size:12px; overflow-wrap:anywhere; }
 a { color:var(--accent); }
+
+/* 許可確認は原文と行数を保ち、移動操作は本文スクロールの外に置く。 */
+.permission-description { font-size:12px; color:var(--muted); }
+.permission-lines,.permission-option-text { white-space:pre-wrap; }
+.permission-count { font-size:12px; color:var(--muted); margin-bottom:4px; }
+#detail-body .permission-command,#detail-body .permission-screen { max-width:100%; white-space:pre; overflow-wrap:normal; word-break:normal; overflow-x:auto; padding:12px; background:var(--soft); }
+.permission-options { list-style:none; padding:0; margin:4px 0 8px; }
+.permission-option-text { flex:1; min-width:0; overflow-wrap:anywhere; }
+.permission-option { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; padding:8px 0; }
+.permission-option.widen { background:var(--warn-bg); color:var(--warn); padding-inline:8px; border-left:3px solid var(--warn); }
+#permission-actions { flex:0 0 auto; min-height:0; max-height:45dvh; overflow:auto; padding-top:12px; border-top:1px solid var(--line); background:var(--surface); }
+#detail #permission-actions .permission-focus { display:block; width:100%; min-height:48px; font:inherit; font-weight:700; background:var(--accent); color:var(--surface); }
+#permission-actions .permission-question { margin:0; font-size:14px; overflow-wrap:anywhere; }
+#permission-actions .permission-hint { margin:4px 0 0; font-size:12px; color:var(--muted); text-align:center; }
+.permission-wrap { font-size:12px; color:var(--muted); }
+.permission-stale { color:var(--warn); }
+#detail #permission-actions .permission-focus:disabled { cursor:default; background:var(--soft); color:var(--muted); }
