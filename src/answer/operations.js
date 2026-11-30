@@ -5,7 +5,8 @@ import {ANSWER,VALID_ID,VALID_ASK_NUMBER} from '../contract.js';
 import {readSafe,listSafe} from '../io/read-sources.js';
 import {parseCosSession} from '../parse/cos-state.js';
 import {parseTaskState} from '../parse/task-state.js';
-import {answeredAskNumbers} from '../parse/ask.js';
+import {parseReportLog} from '../parse/report-log.js';
+import {legacyAnswers} from '../judge/task-asks.js';
 import {parseAskContract} from './ask-contract.js';
 import {createOnce,checkWritable,readAskRecords,ambiguousNumber} from './store.js';
 import {askState} from './state.js';
@@ -50,10 +51,10 @@ export async function openAsk(args) {
     if(list.kind!=='list')return invalid('問いの一覧が読めません');
     if(ambiguousNumber(list.names,Number(args.ask)))return invalid('名前があいまいです');
     const old=await recordFor(args);if(old)return old.error?invalid(old.error):{code:'already',open:old.open,record:old};
-    const [brief,state]=await Promise.all(['brief.md','state.md'].map(n=>readSafe(args.cosRoot,['tasks',args.id],n)));
-    const legacy=answeredAskNumbers(brief.kind==='text'?brief.text:'');
+    const [brief,state,report]=await Promise.all(['brief.md','state.md','report.log'].map(n=>readSafe(args.cosRoot,['tasks',args.id],n)));
     const parsedState=state.kind==='text'?parseTaskState(state.text).value:null;
-    if(parsedState?.requestsTrusted)for(const r of parsedState.requests){if(r.delivery==='取り消し'&&!r.reason?.includes('回答済み'))continue;for(const n of answeredAskNumbers(r.summary))legacy.add(n);}
+    const reports=report.kind==='text'?parseReportLog(report.text).value:[];
+    const legacy=legacyAnswers(brief,parsedState,reports);
     if(legacy.has(Number(args.ask)))return invalid('旧経路で答え済みです');
     const source=await readSafe(args.cosRoot,['tasks',args.id,'ask'],`${args.ask}.md`,{maxBytes:ANSWER.limits.bytes});
     if(source.kind!=='text')return invalid(source.reason??'問いがありません');

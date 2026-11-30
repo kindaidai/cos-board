@@ -6,6 +6,7 @@ import {readFile,writeFile,rm,readdir,symlink} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {setup,waitUntil} from './answer-helpers.js';
 import {fakeHerdr} from './helpers.js';
+import {eventDirectory} from '../src/watch/store.js';
 import {openAsk,putAnswer,ackAnswer} from '../src/answer/operations.js';
 const report=(seq=1,time='2026-11-30T00:00:00Z',state='need-user')=>`${seq}\t${time}\t2\t${state}\tw1AV:p1\t本文は秘密\n`;
 async function fixture(t,{empty=false}={}) {
@@ -27,7 +28,7 @@ async function ready(f,p){await waitUntil(async()=>{if(p.code!==null)throw Error
 test('初回に全項目を出し、doneの後は新しい報告だけを出す',async t=>{
  const f=await fixture(t);const first=await start(t,f).closed;assert.equal(first.code,0,first.stderr);assert.match(first.stdout,/^ask\tDEMO-101\t1\t1\t/m);assert.ok(batch(first.stdout));
  const p=start(t,f,['--done',batch(first.stdout)]);await ready(f,p);await writeFile(join(f.dir,'../report.log'),report());const next=await p.closed;assert.equal(next.code,0,next.stderr);assert.match(next.stdout,/^report\t/);assert.doesNotMatch(next.stdout,/^ask\t/m);
- const saved=await Promise.all((await readdir(join(f.root,'state/events'))).map(n=>readFile(join(f.root,'state/events',n),'utf8')));for(const text of saved)assert.doesNotMatch(text,/本文は秘密|選ぶ/);
+ const directory=await eventDirectory(join(f.root,'state'),f.root);const saved=await Promise.all((await readdir(directory)).map(n=>readFile(join(directory,n),'utf8')));for(const text of saved)assert.doesNotMatch(text,/本文は秘密|選ぶ/);
 });
 test('doneを渡さなければ再通知し、停止中に作った問いも次回すぐ出す',async t=>{
  const f=await fixture(t);const first=await start(t,f).closed;assert.equal(first.code,0,first.stderr);const second=await start(t,f).closed;assert.equal(second.code,0,second.stderr);assert.match(second.stdout,/^ask\tDEMO-101/m);

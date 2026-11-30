@@ -1,3 +1,4 @@
+import {COS_TASK_ID} from '../contract.js';
 import {open} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {join} from 'node:path';
@@ -28,7 +29,7 @@ export async function runEvents(options,{read=readSnapshot,now=Date.now,sleep=ms
   let snapshot=await nextSnapshot();
   if(!snapshot.ledger.ok)return result(2,'','台帳を解釈できません');
   const startupFailed=!snapshot.herdr;
-  const store=await createEventStore(options.stateDir);
+  const store=await createEventStore(options.stateDir,{cosRoot});
   for(const id of options.done??[]){const done=await store.markDone(id,now());if(!done.ok){if(onWarning)onWarning(done.reason);else warnings.push(done.reason);}}
   const pending=async current=>{
    const seen=await store.readSeenDetails();return items(current,now()).filter(item=>{const previous=seen.get(item.key);return !previous||(item.kind==='answer'&&now()-previous.at>=Math.min(1800000,answerRepeatMs*2**Math.min(20,previous.count-1)));});
@@ -37,7 +38,7 @@ export async function runEvents(options,{read=readSnapshot,now=Date.now,sleep=ms
    if(options.signal?.aborted)return result(0);
    if(!await owner())return handed();
    if(!snapshot.ledger.ok){await sleep(intervalMs);snapshot=await nextSnapshot();continue;}
-   if(snapshot.herdr)await store.pruneDone(new Set(snapshot.rows.map(r=>r.id)));
+   if(snapshot.herdr)await store.pruneDone(new Set([...snapshot.rows.map(r=>r.id),...(snapshot.cos?[COS_TASK_ID]:[])]));
    let current=await pending(snapshot);
    if(current.length&&!startupFailed) {
     await sleep(settleMs);

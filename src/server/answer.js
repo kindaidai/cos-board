@@ -1,5 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
-import {VALID_ID} from '../contract.js';
+import {COS_TASK_ID,VALID_ID} from '../contract.js';
 
 export function tokenMatches(value, token) {
   if(typeof value!=='string'||typeof token!=='string'||!token)return false;
@@ -23,7 +23,7 @@ export async function answerRequest({req,res,hosts,answers,refresh,invalidate,se
   if(!input||Array.isArray(input)||typeof input.taskId!=='string'||!VALID_ID.test(input.taskId)||!Number.isInteger(input.ask)||input.ask<1||input.ask>9999||typeof input.openId!=='string'||!(input.choice===null||Number.isInteger(input.choice))||typeof input.note!=='string')return send(res,400,{error:'回答の形が不正です'});
   const board=await refresh();
   const card=[...(board.drafts??[]),...board.columns.flatMap(c=>c.cards)].find(c=>c.kind==='task'&&c.id===input.taskId);
-  const ask=card?.asks.find(a=>a.number===input.ask);
+  const ask=(input.taskId===COS_TASK_ID?board.cosAsks?.asks:card?.asks)?.find(a=>a.number===input.ask);
   if(!ask)return send(res,404,{error:'問いが見つかりません'});
   if(ask.answered&&ask.answer)return already(send,res,ask.answer);
   if(!ask.canAnswer)return blocked(send,res,ask.answerBlocked?.code??'not_answerable',ask.answerBlocked?.reason??'この問いには答えられません');

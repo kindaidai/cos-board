@@ -1,13 +1,13 @@
-import { TURN, LIMITS, STATE, STATUS, REPORT } from '../contract.js';
+import { COS_TASK_ID, TURN, LIMITS, STATE, STATUS, REPORT } from '../contract.js';
 import { ledgerTime } from './updated-at.js';
 
-export function buildTurns(cards, now) {
+export function buildTurns(cards, now, {cosAsks,cos}={}) {
   const turns=new Map();
   // 見出しと同じ問いの文は、同じ行に 2 回出さない。
   const add=turn=>{
     const place=turn.workspace?.id.replace(/^w/,'');
-    turn={...turn,label:place && turn.askFile ? `${place}-${Number.parseInt(turn.askFile)}` :
-      place && turn.taskId && turn.kind===TURN.PERMISSION ? `${place}-p${turn.paneId.split(':p')[1]}` : null};
+    turn={...turn,label:turn.label??(place && turn.askFile ? `${place}-${Number.parseInt(turn.askFile)}` :
+      place && turn.taskId && turn.kind===TURN.PERMISSION ? `${place}-p${turn.paneId.split(':p')[1]}` : null)};
     if (!turns.has(turn.key)) turns.set(turn.key,turn.question===turn.summary ? {...turn,question:''} : turn);};
   for (const card of cards) {
     const isTask=card.kind==='task';
@@ -44,5 +44,12 @@ export function buildTurns(cards, now) {
     const kind=/ask\/\d+/.test(text) ? TURN.ASK : /マージ|merge/i.test(text) ? TURN.MERGE : TURN.MANUAL;
     add({...base,key:'task:'+card.id,kind,summary:text.slice(0,LIMITS.summaryChars),since,sinceSource:since ? report ? 'report' : 'ledger' : null});
   }
+  for(const ask of cosAsks?.asks??[])if(!ask.answered)add({
+    key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,askFile:ask.file,
+    workspace:cos?{id:cos.workspaceId,number:cos.number}:null,canFocus:Boolean(cos),direct:false,paneId:null,
+    question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
+    openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
+    summary:(ask.title||ask.question).slice(0,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since?'file':null,
+  });
   return [...turns.values()].sort((a,b)=>(a.deadline===null)-(b.deadline===null) || (a.deadline&&b.deadline ? Date.parse(a.deadline)-Date.parse(b.deadline) : 0) || (a.since===null)-(b.since===null) || (Date.parse(a.since)-Date.parse(b.since) || 0) || a.key.localeCompare(b.key));
 }

@@ -62,10 +62,13 @@ if [ "$mode" = stop ] || [ "$mode" = restart ]; then
 fi
 
 show_settings() {
-  local settings
-  settings="$(curl -fsS --max-time 2 "$url/api/board" | sed -nE 's/.*"settings"[[:space:]]*:[[:space:]]*\{[^}]*"answers"[[:space:]]*:[[:space:]]*"(on|off)".*/answers=\1/p')"
+  local response settings notify permission
+  response="$(curl -fsS --max-time 2 "$url/api/board")"
+  settings="$(printf '%s' "$response" | sed -nE 's/.*"settings"[[:space:]]*:[[:space:]]*\{[^}]*"answers"[[:space:]]*:[[:space:]]*"(on|off)".*/answers=\1/p')"
+  notify="$(printf '%s' "$response" | sed -nE 's/.*"settings"[[:space:]]*:[[:space:]]*\{[^}]*"notify"[[:space:]]*:[[:space:]]*"(herdr|herdr-silent|none)".*/\1/p')"
+  permission="$(printf '%s' "$response" | sed -nE 's/.*"settings"[[:space:]]*:[[:space:]]*\{[^}]*"notifyPermission"[[:space:]]*:[[:space:]]*"(on|off)".*/\1/p')"
   [ -n "$settings" ] || { echo '設定を取得できませんでした' >&2; return 1; }
-  echo "設定: $settings"
+  echo "設定: $settings notify=${notify:-不明} notifyPermission=${permission:-不明}"
 }
 open_board() { node "$repo/bin/cos-board-open.js" "$dir" "$url"; }
 

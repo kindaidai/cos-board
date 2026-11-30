@@ -62,6 +62,8 @@ async function main(){
   if(command==='open')console.log(`open\t${id}\t${ask}\t${result.open.openId}`);
   if(['put','withdraw'].includes(command)){
     const a=result.answer;console.log(`answer\t${id}\t${ask}\t${a.answerId}\t${created}\t${a.by}\t${a.at}`);
+  }
+  if(['open','put','withdraw'].includes(command)){
     const source=await readSafe(cosRoot,['tasks',id],'lead');const lead=source.kind==='text'?source.text.split(/\r?\n/)[0].trim():null;
     console.log('waiter\t'+(heartbeatAlive(await readHeartbeat(cosRoot,id),lead,Date.now())?'alive':'none'));
   }

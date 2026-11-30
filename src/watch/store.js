@@ -1,6 +1,7 @@
-import {mkdir,lstat,chmod,unlink} from 'node:fs/promises';
-import {join} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {mkdir,lstat,chmod,unlink,realpath} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {randomBytes,createHash} from 'node:crypto';
 import {createOnce} from '../answer/store.js';
 import {readSafe,listSafe} from '../io/read-sources.js';
 
@@ -11,9 +12,19 @@ async function privateDirectory(path) {
  if(!info.isDirectory()||info.isSymbolicLink()||info.uid!==process.getuid())throw new Error('見張りの保存先は所有する通常のディレクトリが必要です');
  await chmod(path,0o700);
 }
-export async function createEventStore(stateDirectory) {
- await privateDirectory(stateDirectory);await privateDirectory(join(stateDirectory,'events'));
- const root=join(stateDirectory,'events'),cache=new Map();
+// 同じ実体の CoS は同じ記録を使い、別の CoS とは確認済みの印を分ける。
+export async function eventDirectory(stateDirectory,cosRoot,{home=homedir()}={}) {
+ const realRoot=await realpath(cosRoot),defaultRoot=resolve(home,'develop','.cos');
+ const legacy=join(stateDirectory,'events');
+ if(resolve(cosRoot)===defaultRoot||realRoot===defaultRoot) {
+  try {await lstat(legacy);return legacy;}catch(error){if(error.code!=='ENOENT')throw error;}
+ }
+ return join(stateDirectory,'events-'+createHash('sha256').update(realRoot).digest('hex').slice(0,8));
+}
+export async function createEventStore(stateDirectory,{cosRoot,home}={}) {
+ const root=cosRoot?await eventDirectory(stateDirectory,cosRoot,{home}):join(stateDirectory,'events');
+ await privateDirectory(stateDirectory);await privateDirectory(root);
+ const cache=new Map();
  const names=async pattern=>{const list=await listSafe(root,[]);if(list.kind!=='list')throw new Error('見張りの記録を読めません');return list.names.filter(n=>pattern.test(n));};
  const signature=async name=>{try{const s=await lstat(join(root,name),{bigint:true});return `${s.ino}:${s.mtimeNs}:${s.size}:${s.mode}`;}catch(e){if(e.code==='ENOENT')return null;throw e;}};
  const validReceipt=r=>r&&BATCH_ID.test(r.id)&&Array.isArray(r.keys)&&r.keys.every(k=>typeof k==='string')&&Number.isFinite(Date.parse(r.seenAt));

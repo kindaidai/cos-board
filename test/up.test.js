@@ -130,7 +130,7 @@ test('--openはトークンを引数に出さず一時HTMLを1回開いて消す
  const s=await setup(t);const cmd=join(s.stateDir,'fake-open');
  await writeFile(cmd,'#!/bin/bash\nprintf "%s\\n" "$@" > "$COS_BOARD_STATE_DIR/open-args"\ncat "$1" > "$COS_BOARD_STATE_DIR/open-copy"\n');await chmod(cmd,0o700);
  const r=await run(['--open',...s.args],{...s.env,COS_BOARD_OPEN_CMD:cmd});assert.equal(r.code,0,r.stderr);
- const token=await readFile(join(s.stateDir,'token'),'utf8'),args=await readFile(join(s.stateDir,'open-args'),'utf8');
+ const token=await readFile(join(s.stateDir,'token-'+s.port),'utf8'),args=await readFile(join(s.stateDir,'open-args'),'utf8');
  assert.equal(args.trim().split('\n').length,1);assert.ok(!args.includes(token));assert.ok(!(r.stdout+r.stderr).includes(token));assert.match(await readFile(join(s.stateDir,'open-copy'),'utf8'),new RegExp('#token='+token));
  await assert.rejects(readFile(args.trim()),{code:'ENOENT'});
 });

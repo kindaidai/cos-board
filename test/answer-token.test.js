@@ -8,8 +8,8 @@ import {parseOptions} from '../src/io/options.js';
 const module=await import('../src/io/token.js').catch(()=>null);
 test('トークンは起動ごとに更新され本人だけが読める',async t=>{
  const {root}=await setup(t);assert.ok(module,'token module');const dir=join(root,'state');
- const a=await module.createToken(dir);assert.equal(a.enabled,true);assert.match(a.token,/^[a-f0-9]{64}$/);assert.equal(await readFile(join(dir,'token'),'utf8'),a.token);assert.equal((await stat(dir)).mode&0o777,0o700);assert.equal((await stat(join(dir,'token'))).mode&0o777,0o600);
- const b=await module.createToken(dir);assert.notEqual(a.token,b.token);assert.deepEqual(await readdir(dir),['token']);
+ const a=await module.createToken(dir);assert.equal(a.enabled,true);assert.match(a.token,/^[a-f0-9]{64}$/);assert.equal(await readFile(join(dir,'token-4270'),'utf8'),a.token);assert.equal((await stat(dir)).mode&0o777,0o700);assert.equal((await stat(join(dir,'token-4270'))).mode&0o777,0o600);
+ const b=await module.createToken(dir);assert.notEqual(a.token,b.token);assert.deepEqual(await readdir(dir),['token-4270']);
 });
 test('symlink・通常ファイル・別所有者のstate-dirでは回答を無効にする',async t=>{
  const {root}=await setup(t);assert.ok(module);const real=join(root,'real');await mkdir(real);const link=join(root,'link');await symlink(real,link);const file=join(root,'file');await writeFile(file,'data');

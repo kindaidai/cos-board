@@ -1,3 +1,4 @@
+export const COS_TASK_ID = 'cos';
 const labels={ask:'質問に答える',permission:'許可の確認',merge:'PR をマージ',manual:'手作業'};
 const format=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 
@@ -19,6 +20,11 @@ export function turnView(turn, nowMs) {
     detailLabel:turn.kind==='permission' ? '画面' : turn.askFile ? '全文' : null,
     focusTarget:turn.canFocus && turn.workspace ? {workspaceId:turn.workspace.id,...(turn.paneId ? {paneId:turn.paneId} : {})} : null};
 }
+// 詳細・回答フォーム・更新時の検査で同じ問いを引く。
+export function findAsk(board, {taskId,askFile}) {
+  const card=taskId===COS_TASK_ID?board.cosAsks:[...board.drafts,...board.columns.flatMap(c=>c.cards)].find(c=>c.id===taskId);
+  return {card,ask:card?.asks?.find(a=>a.file===askFile)};
+}
 export function detailContent(board, turn) {
   const cards=[...board.drafts,...board.columns.flatMap(c=>c.cards)];
   if (turn.kind==='permission') {
@@ -26,8 +32,8 @@ export function detailContent(board, turn) {
     return {title:'許可の確認',subtitle:turn.title+' · '+turn.paneId,
       body:pane?.prompt?.ok ? pane.prompt.text : '画面を読めません（'+(pane?.prompt?.reason ?? '見つかりません')+'）'};
   }
-  const ask=cards.find(c=>c.id===turn.taskId)?.asks.find(a=>a.file===turn.askFile);
-  return {title:ask?.title ?? '問い',subtitle:turn.taskId+' · ask/'+turn.askFile,
+  const {ask}=findAsk(board,turn);
+  return {title:ask?.title ?? '問い',subtitle:turn.taskId===COS_TASK_ID?'CoS の確認 · '+COS_TASK_ID+'-'+Number.parseInt(turn.askFile):turn.taskId+' · ask/'+turn.askFile,
     body:ask?.body ?? ask?.error ?? '問いが見つかりません'};
 }
 

@@ -6,7 +6,12 @@ await new Promise(resolve => setTimeout(resolve, Number(process.env.FAKE_HERDR_D
 if (process.env.FAKE_HERDR_FAIL === args[0] || process.env.FAKE_HERDR_FAIL === 'all') {
   console.log(JSON.stringify({error: {message: 'fixture の取得失敗'}})); process.exit(1);
 }
-if (args[0] === 'agent' && args[1] === 'read') {
+if (args[0] === 'notification' && args[1] === 'show') {
+  if(args.length!==7||args[3]!=='--body'||args[5]!=='--sound'||!['none','done','request'].includes(args[6]))process.exit(2);
+  if(process.env.FAKE_HERDR_NOTIFY_FAIL)process.exit(1);
+  const limited=Boolean(process.env.FAKE_HERDR_NOTIFY_RATE);
+  console.log(JSON.stringify({result:{reason:limited?'rate_limited':'shown',shown:!limited}}));
+} else if (args[0] === 'agent' && args[1] === 'read') {
   if (args.length !== 9 || args[3] !== '--source' || args[4] !== 'visible' || args[5] !== '--lines' || !/^(?:[1-9]\d?|1\d\d|200)$/.test(args[6]) || args[7] !== '--format' || args[8] !== 'text') process.exit(2);
   if (process.env.FAKE_HERDR_READ_FAIL) {
     console.log(JSON.stringify({error:{code:'agent_not_found',message:'fixture の pane がありません'}})); process.exit(1);

@@ -7,7 +7,7 @@ test('空の正常なボードを通し、壊れた形を理由付きで拒否�
   assert.ok(contract, 'contract.js が未実装');
   const board = { generatedAt: '2026-11-27T06:00:00.000Z', refreshSeconds: 1,
     ledger: { ok: true, lastSync: null, limit: 8, activeCount: 0 }, herdr: { ok: true },
-    turns: [], cos: null, alerts: [], drafts: [], columns: contract.COLUMNS.map(([key, title]) => ({key, title, available: true, cards: []})) };
+    cosAsks:{asks:[],error:null,needsCheck:null,waiter:{alive:false}}, turns: [], cos: null, alerts: [], drafts: [], columns: contract.COLUMNS.map(([key, title]) => ({key, title, available: true, cards: []})) };
   assert.deepEqual(contract.validateBoard(board), []);
   for (const bad of [null, {}, {...board, refreshSeconds: 0}, {...board, generatedAt: 'bad'},
     {...board, generatedAt: '2026-02-30T00:00:00.000Z'},
@@ -20,7 +20,7 @@ test('空の正常なボードを通し、壊れた形を理由付きで拒否�
 test('paneのroleとrepoを検査し、sessionはotherだけ、重複leadは許容する', () => {
   const pane = {paneId:'w1AV:p1', name:'DEMO-101', role:'lead', repo:'backend', agent:'claude', status:'idle', prompt:null, blockedSince:null, cwd:'/backend', title:''};
   const task = {waiter:{alive:false},leadWorking:false,currentRequest:null,diagnostics:[],kind:'task', id:'DEMO-101', title:'', area:'', type:'', repos:[], prs:[], nextAction:'', state:'迷子', ledgerState:'作業中', ledgerStateRaw:'作業中', basis:'herdr', rule:'6', reason:'', needsCheck:null, badges:[], latestReport:null, latestNote:null, updatedAt:null, updatedSource:null, ledgerUpdatedRaw:'', workspace:{id:'w1AV',number:1,present:true}, canFocus:true, canClose:false, asks:[], askError:null, panes:[pane, {...pane}]};
-  const board = {generatedAt:'2026-11-27T06:00:00.000Z', refreshSeconds:1, ledger:{ok:true,lastSync:null,limit:8,activeCount:1}, herdr:{ok:true}, turns:[], cos:null, alerts:[], drafts:[task], columns:contract.COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]}))};
+  const board = {generatedAt:'2026-11-27T06:00:00.000Z', refreshSeconds:1, ledger:{ok:true,lastSync:null,limit:8,activeCount:1}, herdr:{ok:true}, cosAsks:{asks:[],error:null,needsCheck:null,waiter:{alive:false}}, turns:[], cos:null, alerts:[], drafts:[task], columns:contract.COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]}))};
   assert.deepEqual(contract.validateBoard(board), []);
   for (const role of ['lead','sibling','other']) {
     task.panes = [{...pane,role}]; assert.deepEqual(contract.validateBoard(board), []);
@@ -41,7 +41,7 @@ test('問い・確認画面・あなたの番の整合性を検査する', () =>
   const ask = {protocol:1,state:'waiting',openId:null,deadline:null,rewritten:false,choices:[],answer:null,canAnswer:false,answerBlocked:null,file:'01.md',number:1,answered:false,stale:false,title:'題',question:'問い',options:[],request:null,since:null,body:'全文',error:null};
   const task = {waiter:{alive:false},leadWorking:false,currentRequest:null,diagnostics:[],kind:'task',id:'T1',title:'',area:'',type:'',repos:[],prs:[],nextAction:'',state:'作業中',ledgerState:'作業中',ledgerStateRaw:'作業中',basis:'ask',rule:'11',reason:'',needsCheck:null,badges:[],latestReport:null,latestNote:null,updatedAt:null,updatedSource:null,ledgerUpdatedRaw:'',workspace:null,canFocus:false,canClose:false,asks:[ask],askError:null,panes:[pane]};
   const turn = {deadline:null,canAnswer:false,openId:null,answerBlocked:null,label:null,key:'ask:T1:01.md',kind:'ask',taskId:'T1',title:'題',summary:'問い',question:'',options:[],workspace:null,paneId:null,askFile:'01.md',canFocus:false,direct:false,since:null,sinceSource:null};
-  const board = {generatedAt:'2026-11-27T06:00:00.000Z',refreshSeconds:1,ledger:{ok:true,lastSync:null,limit:null,activeCount:1},herdr:{ok:true},alerts:[],drafts:[task],columns:contract.COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]})),turns:[turn],cos:null};
+  const board = {generatedAt:'2026-11-27T06:00:00.000Z',refreshSeconds:1,ledger:{ok:true,lastSync:null,limit:null,activeCount:1},herdr:{ok:true},alerts:[],drafts:[task],columns:contract.COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]})),cosAsks:{asks:[],error:null,needsCheck:null,waiter:{alive:false}},turns:[turn],cos:null};
   assert.deepEqual(contract.validateBoard(board),[]);
   for (const change of [
     b=>{delete b.turns[0].question;}, b=>{b.turns[0].question=null;},

@@ -1,6 +1,6 @@
 import {readToken} from './token.js';
 import {mountAnswerForm} from './answer-form.js';
-import { deadlineView, answerSummary, askDetailTarget, staleAskNotice, askHeading, turnView, waited, detailContent, questionView } from './turn-view.js';
+import { COS_TASK_ID, findAsk, deadlineView, answerSummary, askDetailTarget, staleAskNotice, askHeading, turnView, waited, detailContent, questionView } from './turn-view.js';
 import { createPoller } from './poller.js';
 import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
@@ -80,7 +80,7 @@ function closeActions(id, label) {
 }
 let detailKey=null,answerForm=null,answerTarget=null;
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
-function targetAsk(turn){const card=cards(state.data).find(c=>c.id===turn.taskId);return {card,ask:card?.asks.find(a=>a.file===turn.askFile)};}
+function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton('答える','turn-answer',turn.key,()=>openDetail(turn,true));}
 function openDetail(turn,answer=false) {
   answerForm?.destroy();answerForm=null;answerTarget=null;
@@ -123,7 +123,7 @@ function turnRow(turn) {
   const description=element('div','turn-description');
   description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',view.summary));
   appendQuestion(description,turn);
-  description.append(element('p','turn-meta',turn.title+(turn.taskId ? ' · '+turn.taskId : '')+' · '+view.location),
+  description.append(element('p','turn-meta',turn.title+(turn.taskId && turn.taskId!==COS_TASK_ID ? ' · '+turn.taskId : '')+' · '+view.location),
     element('p','turn-meta',view.since+' · '+view.waited));
   const due=deadlineView(turn.deadline,Date.now());
   if(due)description.append(element('p','deadline '+due.className,due.text));
@@ -157,7 +157,7 @@ function renderTurns(data,connected) {
   }
   section.classList.toggle('stale',connected===false);
   if (document.getElementById('detail').open) {
-    const current=answerTarget?cards(data).find(c=>c.id===answerTarget.taskId)?.asks.find(a=>a.file===answerTarget.file):null;
+    const current=answerTarget?findAsk(data,{taskId:answerTarget.taskId,askFile:answerTarget.file}).ask:null;
     const stale=answerForm?.phase==='done'?false:answerTarget?(!current?.canAnswer||!data.canWrite||current.openId!==answerTarget.openId):!data.turns.some(t=>t.key===detailKey);
     document.getElementById('detail-stale').textContent=stale?'この項目はもう待ちではありません':'';
     if(stale)answerForm?.disable();else answerForm?.enable();

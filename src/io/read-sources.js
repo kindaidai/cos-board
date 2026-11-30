@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { parseLedger } from '../parse/ledger.js';
 import { parseHerdr } from '../parse/herdr.js';
-import { VALID_ID, VALID_ASK_FILE, VALID_PANE, LIMITS } from '../contract.js';
+import { COS_TASK_ID, VALID_ID, VALID_ASK_FILE, VALID_PANE, LIMITS } from '../contract.js';
 
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const failure = error => error.code === 'ENOENT' ? {kind:'missing'} : {kind:'error',reason:String(error.message).replace(/[\r\n]+/g,' ')};
@@ -77,6 +77,25 @@ export async function readSafe(root, directories, filename, {maxBytes = Infinity
   }
 }
 
+// 台帳のタスクと CoS の確認で同じ安全な読み取りを使う。
+export async function readQuestions(cosRoot,id,{recordCache}={}) {
+  const directory=['tasks',id];
+  const [records,heartbeat,list] = await Promise.all([readAskRecords(cosRoot,id,{cache:recordCache}),readHeartbeat(cosRoot,id),listSafe(cosRoot,[...directory,'ask'])]);
+  let asks = list;
+  if (list.kind === 'list') {
+    const names=list.names.filter(name=>VALID_ASK_FILE.test(name)).sort((a,b)=>Number.parseInt(b)-Number.parseInt(a) || a.localeCompare(b));
+    const selected=new Set(names.slice(0,LIMITS.askFiles));
+    for(const record of records)if(['waiting','answered','acked','error'].includes(askState(record)))selected.add(`${record.number}.md`);
+    const opened=new Set(records.map(r=>r.number));
+    const files=await Promise.all([...selected].map(async name=>{
+      const source=await readSafe(cosRoot,[...directory,'ask'],name,{maxBytes:LIMITS.askBytes});
+      return {name,source,...(source.kind==='text'&&opened.has(Number.parseInt(name)) ? {sha256:createHash('sha256').update(source.text).digest('hex')} : {})};
+    }));
+    asks={kind:'list',files,omitted:names.filter(n=>!selected.has(n)).length};
+  }
+  return {asks,records,heartbeat};
+}
+
 export async function readSources({cosRoot, herdr, blockedWatch, screenCache, recordCache, now = new Date()}) {
   const commands = Promise.all([herdr.list('workspace'), herdr.list('agent')]);
   const [ledger, cosState] = await Promise.all([readSafe(cosRoot, [], 'ledger.md'), readSafe(cosRoot, [], 'cos.state')]);
@@ -87,21 +106,10 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
     const directory = ['tasks', row.id];
     const [state, report, lead] = await Promise.all(['state.md','report.log','lead'].map(name => readSafe(cosRoot, directory, name)));
     const brief = await readSafe(cosRoot,directory,'brief.md',{maxBytes:LIMITS.briefBytes});
-    const [records,heartbeat,list] = await Promise.all([readAskRecords(cosRoot,row.id,{cache:recordCache}),readHeartbeat(cosRoot,row.id),listSafe(cosRoot,[...directory,'ask'])]);
-    let asks = list;
-    if (list.kind === 'list') {
-      const names=list.names.filter(name=>VALID_ASK_FILE.test(name)).sort((a,b)=>Number.parseInt(b)-Number.parseInt(a) || a.localeCompare(b));
-      const selected=new Set(names.slice(0,LIMITS.askFiles));
-      for(const record of records)if(['waiting','answered','acked','error'].includes(askState(record)))selected.add(`${record.number}.md`);
-      const opened=new Set(records.map(r=>r.number));
-      const files=await Promise.all([...selected].map(async name=>{
-        const source=await readSafe(cosRoot,[...directory,'ask'],name,{maxBytes:LIMITS.askBytes});
-        return {name,source,...(source.kind==='text'&&opened.has(Number.parseInt(name)) ? {sha256:createHash('sha256').update(source.text).digest('hex')} : {})};
-      }));
-      asks={kind:'list',files,omitted:names.filter(n=>!selected.has(n)).length};
-    }
+    const {asks,records,heartbeat} = await readQuestions(cosRoot,row.id,{recordCache});
     tasks[row.id] = {state, report, lead, brief, asks, records, heartbeat};
   }));
+  const cos = {...await readQuestions(cosRoot,COS_TASK_ID,{recordCache}),lead:await readSafe(cosRoot,['tasks',COS_TASK_ID],'lead')};
   const [workspaces, agents] = await commands;
   const blocked = agents.ok ? parseHerdr(agents.stdout,'agents').value.filter(a=>a.agent_status==='blocked') : [];
   screenCache?.retain(blocked);
@@ -124,7 +132,7 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
     }
   }));
   const blockedSince=blockedWatch?.observe(blocked,+now) ?? Object.create(null);
-  return {ledger, cosState, tasks, workspaces, agents, prompts, blockedSince, home:homedir()};
+  return {ledger, cosState, cos, tasks, workspaces, agents, prompts, blockedSince, home:homedir()};
 }
 
 export async function readAssets() {

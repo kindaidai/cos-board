@@ -10,6 +10,18 @@ export function createHerdr({path = 'herdr', env = process.env, timeoutMs = 2000
     });
   });
   return {
+    async notify({title,body,sound}) {
+      const clean=(value,limit)=>[...String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ')].slice(0,limit).join('');
+      title=clean(title,80);body=clean(body,200);
+      if(!title.trim())throw new Error('通知の題が空です');
+      if(!['none','done','request'].includes(sound))throw new Error('通知の音が不正です');
+      const result=await run(['notification','show',title,'--body',body,'--sound',sound]);
+      if(!result.ok)return {ok:false,reason:result.reason.includes('タイムアウト')?'通知コマンドがタイムアウトしました':'通知コマンドの実行に失敗しました'};
+      try {
+        const response=JSON.parse(result.stdout)?.result;
+        return response?.shown===true?{ok:true}:{ok:false,reason:typeof response?.reason==='string'?response.reason:'通知の応答を解釈できません'};
+      } catch {return {ok:false,reason:'通知の応答を解釈できません'};}
+    },
     list(kind) {
       if (!['workspace','agent'].includes(kind)) throw new Error('一覧の種類が不正です');
       return run([kind, 'list']);

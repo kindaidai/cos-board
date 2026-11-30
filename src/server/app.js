@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
 
-export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, ready = Promise.resolve(), log = console.log}) {
+export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
   let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
     if (refreshing) return refreshing;
@@ -42,7 +42,7 @@ export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.n
         // ボードのキャッシュを汚さず、SKILLの更新はHTTP取得ごとに確認する。
         const [value, skill] = await Promise.all([board(), checkSkill?.()]);
         const message = skillWarning(skill);
-        return send(res,200,{...value,...(message?{alerts:[...value.alerts,{level:'warn',message}]}:{}),settings:{answers:answers?.enabled?'on':'off'},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
+        return send(res,200,{...value,...(message?{alerts:[...value.alerts,{level:'warn',message}]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
       }
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,hosts,answers,refresh,invalidate,send,log,now});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
@@ -100,5 +100,6 @@ export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.n
     }
   });
   server.requestTimeout = 5000;
+  server.board=board;
   return server;
 }

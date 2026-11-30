@@ -1,3 +1,4 @@
+import { buildCosAsks } from './cos-asks.js';
 import { answerability } from '../answer/answerability.js';
 import { askState, heartbeatAlive } from '../answer/state.js';
 import { leadAgent } from './lead-agent.js';
@@ -7,12 +8,12 @@ import { taskDiagnostics } from './diagnostics.js';
 import { taskAsks } from './task-asks.js';
 import { buildTurns } from './turns.js';
 import { parsePromptScreen } from '../parse/prompt-screen.js';
-import { COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateBoard } from '../contract.js';
+import { COS_TASK_ID, COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateBoard } from '../contract.js';
 import { parseLedger } from '../parse/ledger.js';
 import { parseTaskState } from '../parse/task-state.js';
 import { parseReportLog } from '../parse/report-log.js';
 import { parseHerdr } from '../parse/herdr.js';
-import { parseCosState } from '../parse/cos-state.js';
+import { parseCosSession, parseCosState } from '../parse/cos-state.js';
 import { judgeTask } from './judge-task.js';
 import { updatedAt } from './updated-at.js';
 
@@ -57,13 +58,13 @@ export function buildBoard(sources, now, {answerEnabled=false}={}) {
     const lead = taskSources.lead?.kind === 'text' ? taskSources.lead.text.split(/\r?\n/)[0].replace(/\s/g, '') : null;
     const current = currentRequest(state.value);
     const currentReport = latestRequestReport(state.value, reports, current);
-    const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport,records:taskSources.records});
+    const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport,reports:reports.value,records:taskSources.records});
     // 同じ主担当への最近の配達中は、待ち受けが一度終了しても残りの回答を受け付ける。
     const deliveryInProgress=Boolean(lead)&&(taskSources.records??[]).some(record=>{
       const elapsed=Number(now)-Date.parse(record.answer?.at);
       return !record.ambiguous&&record.open?.session===lead&&['answered','acked'].includes(askState(record))&&elapsed>=0&&elapsed<=600000;
     });
-    const legacy=legacyAnswers(taskSources.brief,state.value);
+    const legacy=legacyAnswers(taskSources.brief,state.value,reports.value,taskSources.records);
     for(const ask of questions.asks){
       if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
       const record=taskSources.records?.find(r=>r.number===ask.number);
@@ -105,9 +106,11 @@ export function buildBoard(sources, now, {answerEnabled=false}={}) {
   };
   board.drafts.sort(compare);
   board.columns.forEach(c => c.cards.sort(compare));
-  board.turns=buildTurns([...board.drafts,...board.columns.flatMap(c=>c.cards)],now);
   const cosAgent=herdr.ok ? agents.value.find(a=>a.pane_id===cos.value && byWorkspace.has(a.workspace_id)) : null;
-  board.cos=cosAgent ? {workspaceId:cosAgent.workspace_id,paneId:cosAgent.pane_id,number:byWorkspace.get(cosAgent.workspace_id).number} : null;
+  board.cos=cosAgent ? {status:cosAgent.agent_status,workspaceId:cosAgent.workspace_id,paneId:cosAgent.pane_id,number:byWorkspace.get(cosAgent.workspace_id).number} : null;
+  board.cosAsks=buildCosAsks({source:sources.cos,cos:{pane:cos.value,session:parseCosSession(sources.cosState?.text??'')},herdr,now,enabled:answerEnabled,reserved:ledger.value?.rows.some(r=>r.id===COS_TASK_ID)});
+  for(const message of [board.cosAsks.error,board.cosAsks.needsCheck])if(message)board.alerts.push({level:'warn',message:'CoS の確認: '+message});
+  board.turns=buildTurns([...board.drafts,...board.columns.flatMap(c=>c.cards)],now,{cosAsks:board.cosAsks,cos:board.cos});
   const errors = validateBoard(board);
   if (errors.length) throw new Error(`ボードの契約違反: ${errors.join(' / ')}`);
   return board;

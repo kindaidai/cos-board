@@ -1,11 +1,13 @@
+import {parseCosState} from '../parse/cos-state.js';
 import {createHash} from 'node:crypto';
 import {readSafe,listSafe} from '../io/read-sources.js';
 import {parseLedger} from '../parse/ledger.js';
 import {parseHerdr} from '../parse/herdr.js';
 import {parseTaskState} from '../parse/task-state.js';
+import {parseReportLog} from '../parse/report-log.js';
 import {readAskRecords,readHeartbeat} from '../answer/store.js';
 import {taskAsks} from '../judge/task-asks.js';
-import {VALID_ASK_FILE,LIMITS} from '../contract.js';
+import {COS_TASK_ID,VALID_ASK_FILE,LIMITS} from '../contract.js';
 
 export async function readSnapshot({cosRoot,herdr,recordCache}) {
  const ledger=await readSafe(cosRoot,[],'ledger.md');
@@ -31,8 +33,20 @@ export async function readSnapshot({cosRoot,herdr,recordCache}) {
    asks={kind:'list',files};
   }
   const parsedState=state.kind==='text'?parseTaskState(state.text).value:null;
-  tasks[row.id]={leadPane:parsedState?.lead?.pane??null,asks:taskAsks({asks,brief,state:parsedState,records,currentRequest:null,report:null}).asks,records,heartbeat,report,lead:lead.kind==='text'?lead.text.split(/\r?\n/)[0].trim():null};
+  const reports=report.kind==='text'?parseReportLog(report.text).value:[];
+  tasks[row.id]={leadPane:parsedState?.lead?.pane??null,asks:taskAsks({asks,brief,state:parsedState,records,currentRequest:null,report:null,reports}).asks,records,heartbeat,report,lead:lead.kind==='text'?lead.text.split(/\r?\n/)[0].trim():null};
  }));
+ let cos;
+ if(!rows.some(row=>row.id===COS_TASK_ID)) {
+  const directory=await listSafe(cosRoot,['tasks',COS_TASK_ID]);
+  if(directory.kind!=='missing') {
+   const [state,lead,records,heartbeat]=await Promise.all([
+    readSafe(cosRoot,[],'cos.state'),readSafe(cosRoot,['tasks',COS_TASK_ID],'lead'),
+    readAskRecords(cosRoot,COS_TASK_ID,{cache:recordCache}),readHeartbeat(cosRoot,COS_TASK_ID),
+   ]);
+   cos={pane:state.kind==='text'?parseCosState(state.text).value:null,lead:lead.kind==='text'?lead.text.split(/\r?\n/)[0].trim():null,records,heartbeat};
+  }
+ }
  const [workspaces,agents]=await commands,errors=[...workspaces.errors,...agents.errors];
- return {ledger:{ok:true},rows,tasks,herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value},herdrError:errors.map(e=>e.message).join(' / ')};
+ return {ledger:{ok:true},rows,tasks,...(cos?{cos}:{}),herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value},herdrError:errors.map(e=>e.message).join(' / ')};
 }

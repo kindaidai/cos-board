@@ -1,23 +1,29 @@
 import { referencedAsks } from './current-request.js';
 import { DELIVERY, REPORT } from '../contract.js';
-import { parseAsk, answeredAskNumbers } from '../parse/ask.js';
+import { parseAsk, answeredAskNumbers, directlyAnsweredAskNumbers } from '../parse/ask.js';
 import { askState } from '../answer/state.js';
 
-export function legacyAnswers(brief,state) {
+export function legacyAnswers(brief,state,reports=[],records=[]) {
   const answered=answeredAskNumbers(brief?.kind==='text'?brief.text:'');
   if(state?.requestsTrusted)for(const request of state.requests){
     if(request.delivery===DELIVERY.CANCELED&&!request.reason?.includes('回答済み'))continue;
     for(const n of answeredAskNumbers(request.summary))answered.add(n);
   }
+  // 報告の回答印は旧方式だけに使い、公開済みの問いの混在診断にも含めない。
+  const opened=new Set(records.map(record=>record.number));
+  for(const report of reports){
+    if(![REPORT.WORKING,REPORT.DONE].includes(report.state))continue;
+    for(const n of directlyAnsweredAskNumbers(report.text))if(!opened.has(n))answered.add(n);
+  }
   return answered;
 }
-export function taskAsks({asks,brief,state,currentRequest,report,records=[]}) {
+export function taskAsks({asks,brief,state,currentRequest,report,reports=[],records=[],legacy=true}) {
   const errors=[...(records.errors??[])],diagnostics=[];
   if(asks?.kind==='error')errors.push(asks.reason);
-  if(asks?.omitted)errors.push('古い問いを省きました');
-  const files=asks?.kind==='list'?asks.files:[];
-  const answered=legacyAnswers(brief,state),byNumber=new Map(records.map(r=>[r.number,r]));
-  if(files.length&&brief?.kind!=='text'&&!state?.requestsTrusted)errors.push('答え済みを見分けられません（brief.md と state.md が読めません）');
+  if(legacy&&asks?.omitted)errors.push('古い問いを省きました');
+  const files=asks?.kind==='list'?asks.files.filter(file=>legacy||records.some(r=>r.number===Number.parseInt(file.name))):[];
+  const answered=legacy?legacyAnswers(brief,state,reports,records):new Set(),byNumber=new Map(records.map(r=>[r.number,r]));
+  if(legacy&&files.length&&brief?.kind!=='text'&&!state?.requestsTrusted)errors.push('答え済みを見分けられません（brief.md と state.md が読めません）');
   const values=files.map(({name,source,sha256})=>{
     const number=Number.parseInt(name),record=byNumber.get(number),protocol=record?2:1;
     const parsed=source.kind==='text'?parseAsk(source.text):{title:'',question:'',options:[],request:null};
@@ -40,7 +46,7 @@ export function taskAsks({asks,brief,state,currentRequest,report,records=[]}) {
   const answeredRequests=new Set(values.filter(a=>a.answered&&a.request!==null).map(a=>a.request));
   const references=referencedAsks(report);
   for(const ask of values){
-    ask.stale=(ask.protocol===1||(ask.state==='waiting'&&answered.has(ask.number))) && ask.request!==null && currentRequest!=null && ask.request<currentRequest &&
+    ask.stale=legacy&&(ask.protocol===1||(ask.state==='waiting'&&answered.has(ask.number))) && ask.request!==null && currentRequest!=null && ask.request<currentRequest &&
       !answeredRequests.has(ask.request)&&[REPORT.WORKING,REPORT.EXTERNAL,REPORT.DONE].includes(report?.state)&&!references.includes(ask.number);
   }
   return {asks:values,askError:errors.length?errors.join(' / '):null,diagnostics};

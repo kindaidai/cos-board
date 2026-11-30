@@ -1,3 +1,4 @@
+export const COS_TASK_ID = 'cos';
 export const STATE = Object.freeze({ DRAFT: '下書き', WORKING: '作業中', USER: 'あなた待ち', EXTERNAL: '外部待ち', DONE: '完了', LOST: '迷子' });
 export const STATUS = Object.freeze({ IDLE: 'idle', WORKING: 'working', BLOCKED: 'blocked', DONE: 'done', UNKNOWN: 'unknown' });
 export const REPORT = Object.freeze({ WORKING: 'working', USER: 'need-user', EXTERNAL: 'need-external', DONE: 'done', NOTE: 'note' });
@@ -40,7 +41,8 @@ export function skillWarning(result) {
 /** @typedef {{kind:'task', waiter:{alive:boolean},leadWorking:boolean, currentRequest:number|null, diagnostics:string[], id:string, title:string, area:string, type:string, repos:string[], prs:string[], nextAction:string, state:LedgerState|null, ledgerState:LedgerState|null, ledgerStateRaw:string, basis:'herdr'|'report'|'ledger'|'ask', rule:string, reason:string, needsCheck:string|null, badges:string[], latestReport:Report|null, latestNote:Report|null, updatedAt:string|null, updatedSource:'ledger'|'report'|null, ledgerUpdatedRaw:string, workspace:{id:string,number:number|null,present:boolean|null}|null, canFocus:boolean, canClose:boolean, panes:Pane[],asks:Ask[],askError:string|null}} TaskCard */
 /** @typedef {{kind:'session', workspace:{id:string,number:number,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
-/** @typedef {{generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
+/** @typedef {{asks:Ask[],error:string|null,needsCheck:string|null,waiter:{alive:boolean}}} CosAsks */
+/** @typedef {{cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
 
 const nullable = (check) => (v, p, errors) => v === null || check(v, p, errors);
 const scalar = (test, label) => (v, p, errors) => test(v) || (errors.push(`${p}: ${label}`), false);
@@ -80,12 +82,13 @@ const source = extra => (v, p, errors) => {
   (v.ok ? object(extra) : object({reason: string}))(v, p, errors);
 };
 
-/** @typedef {Board & {settings:{answers:'on'|'off'},canWrite:boolean}} BoardResponse */
+/** @typedef {Board & {settings:{answers:'on'|'off',notify:'herdr'|'herdr-silent'|'none',notifyPermission:'on'|'off'},canWrite:boolean}} BoardResponse */
 /** @param {unknown} board @returns {string[]} */
 export function validateBoard(board) {
   const errors = [];
   object({generatedAt: timestamp, refreshSeconds: enumeration([1]), ledger: source({lastSync: nullable(string), limit: nullable(integer), activeCount: integer}),
-    herdr: source({}), turns: array(turn), cos: nullable(object({workspaceId:string,paneId:string,number:nullable(integer)})), alerts: array(object({level: enumeration(['error', 'warn']), message: string})), drafts: array(task),
+    cosAsks: object({asks:array(ask),error:nullable(string),needsCheck:nullable(string),waiter:object({alive:boolean})}),
+    herdr: source({}), turns: array(turn), cos: nullable(object({status:enumeration(Object.values(STATUS)),workspaceId:string,paneId:string,number:nullable(integer)})), alerts: array(object({level: enumeration(['error', 'warn']), message: string})), drafts: array(task),
     columns: array(object({key: enumeration(COLUMNS.map(([key]) => key)), title: string, available: boolean, cards: array(card)}))})(board, 'board', errors);
   if (Array.isArray(board?.columns) && (board.columns.length !== COLUMNS.length || board.columns.some((column, i) => column?.key !== COLUMNS[i]?.[0]))) errors.push('board.columns: 6 列を規定の順で指定');
   if (Array.isArray(board?.turns) && new Set(board.turns.map(t=>t?.key)).size !== board.turns.length) errors.push('board.turns: キーが重複');

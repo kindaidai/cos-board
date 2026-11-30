@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {createTurnWatch} from '../src/server/turn-watch.js';
 import {createToken,stateDirectory} from '../src/io/token.js';
 import {putAnswer} from '../src/answer/operations.js';
 import { createRecordCache } from '../src/answer/store.js';
@@ -24,18 +25,20 @@ try {
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({herdr, terminal, assets, checkSkill, answers, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled})});
+  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled})});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(options.port,'127.0.0.1',resolve);
   });
   // ポートを確保できた起動だけがトークンを更新する。初期化前のHTTPは待たせる。
-  if(options.answers==='on')Object.assign(answers,await createToken(stateDirectory()));
+  if(options.answers==='on')Object.assign(answers,await createToken(stateDirectory(),{port:server.address().port}));
   if(answers.reason)console.error(answers.reason);
   initialized();
   console.log(`http://127.0.0.1:${server.address().port}`);
   console.log(terminal.bundleId ? `移ったあとに前面に出すアプリ: ${terminal.bundleId}` : '移ったあとにアプリを前面に出しません');
-  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>server.close());
+  const watch=options.notify==='none'?null:createTurnWatch({getBoard:server.board,notify:args=>herdr.notify(args),permission:options.notifyPermission==='on',sound:options.notify==='herdr-silent'?'none':'request'});
+  watch?.start();
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{watch?.stop();server.close();});
 } catch (error) {
   console.error(error.code==='EADDRINUSE'?'ポートは使用中です。--port で変更してください。':error.message); process.exitCode = 1;
 }

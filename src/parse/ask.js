@@ -64,3 +64,8 @@ export function parseAnsweredAsks(text) {
 export function answeredAskNumbers(text) {
   return parseAnsweredAsks(text).numbers;
 }
+
+export function directlyAnsweredAskNumbers(text) {
+  const match = /^(ask\/[^\r\n]*?) の答えを pane で直接受けた/.exec(text);
+  return new Set(match ? answerExpression(match[1]) ?? [] : []);
+}

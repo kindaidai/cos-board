@@ -1,3 +1,4 @@
+import {COS_TASK_ID} from '../contract.js';
 import {parseReportLog} from '../parse/report-log.js';
 import {askState,heartbeatAlive} from '../answer/state.js';
 
@@ -27,6 +28,11 @@ export function items(snapshot,now) {
   }
   const working=snapshot.herdr?.agents.some(a=>a.agent_status==='working'&&a.workspace_id===row.workspace&&(task.leadPane?a.pane_id===task.leadPane:a.name===id));
   for(const record of task.records??[])if(!working&&askState(record)==='answered'&&Number(now)-Date.parse(record.answer.at)>=45000)add('answer',`answer:${id}:${record.number}:${record.answer.answerId}`,[id,record.number,record.answer.answerId,heartbeatAlive(task.heartbeat,task.lead,now)?'alive':'none']);
+ }
+ if(snapshot.cos) {
+  const {pane,lead,records,heartbeat}=snapshot.cos;
+  const working=snapshot.herdr?.agents.some(a=>a.pane_id===pane&&a.agent_status==='working');
+  for(const record of records??[])if(!working&&askState(record)==='answered'&&Number(now)-Date.parse(record.answer.at)>=45000)add('answer',`answer:${COS_TASK_ID}:${record.number}:${record.answer.answerId}`,[COS_TASK_ID,record.number,record.answer.answerId,heartbeatAlive(heartbeat,lead,now)?'alive':'none']);
  }
  return result.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind)||a.key.localeCompare(b.key,'en',{numeric:true}));
 }
