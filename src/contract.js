@@ -61,7 +61,7 @@ export function prStageOf(github,settled) {
   const stage=settled?(blockers.length?'blocked':'mergeable'):(github.coderabbit==='none'||github.copilot==='requested'?'review':'settle');
   return {stage,blockers};
 }
-/** @typedef {{kind:'task', ticket:Ticket|null, waiter:{alive:boolean},leadWorking:boolean, currentRequest:number|null, diagnostics:string[], id:string, title:string, area:string, type:string, repos:string[], prs:PullRequest[], nextAction:string, state:LedgerState|null, ledgerState:LedgerState|null, ledgerStateRaw:string, basis:'herdr'|'report'|'ledger'|'ask', rule:string, reason:string, needsCheck:string|null, badges:string[], latestReport:Report|null, latestNote:Report|null, updatedAt:string|null, updatedSource:'ledger'|'report'|null, ledgerUpdatedRaw:string, workspace:{id:string,number:number|null,present:boolean|null}|null, canFocus:boolean, canClose:boolean, panes:Pane[],asks:Ask[],askError:string|null}} TaskCard */
+/** @typedef {{slack:{open:number,reference:number,handled:number}|null,kind:'task', ticket:Ticket|null, waiter:{alive:boolean},leadWorking:boolean, currentRequest:number|null, diagnostics:string[], id:string, title:string, area:string, type:string, repos:string[], prs:PullRequest[], nextAction:string, state:LedgerState|null, ledgerState:LedgerState|null, ledgerStateRaw:string, basis:'herdr'|'report'|'ledger'|'ask', rule:string, reason:string, needsCheck:string|null, badges:string[], latestReport:Report|null, latestNote:Report|null, updatedAt:string|null, updatedSource:'ledger'|'report'|null, ledgerUpdatedRaw:string, workspace:{id:string,number:number|null,present:boolean|null}|null, canFocus:boolean, canClose:boolean, panes:Pane[],asks:Ask[],askError:string|null}} TaskCard */
 /** @typedef {{kind:'session', workspace:{id:string,number:number,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
 /** @typedef {{asks:Ask[],error:string|null,needsCheck:string|null,waiter:{alive:boolean}}} CosAsks */
@@ -121,11 +121,15 @@ const permission = nullable((v,p,e)=>{
   }
 });
 const turn = (v,p,e) => { if(v?.form!==undefined)nullable(enumeration(['question','work']))(v.form,p+'.form',e); if(v?.paneOnly!==undefined)boolean(v.paneOnly,p+'.paneOnly',e); if(v?.leadPaneId!==undefined)nullable(string)(v.leadPaneId,p+'.leadPaneId',e); object({ticket,prs,deadline:nullable(timestamp),canAnswer:boolean,openId:nullable(string),answerBlocked:nullable(string),key:string,label:nullable(string),kind:enumeration(Object.values(TURN)),taskId:nullable(string),title:string,summary:string,question:string,options:array(string),workspace:nullable(object({id:string,number:nullable(integer)})),paneId:nullable(string),askFile:nullable(string),canFocus:boolean,direct:boolean,since:nullable(timestamp),sinceSource:nullable(enumeration(['file','report','ledger','observed']))})(v,p,e); if (!v) return; if(v.permissionSeq!==undefined)nullable(integer)(v.permissionSeq,p+'.permissionSeq',e); if(v.kind===TURN.PERMISSION || v.permission!==undefined)permission(v.permission,p+'.permission',e); if(v.kind!==TURN.PERMISSION && v.permission!=null)e.push(p+': 許可以外のturnに確認画面があります'); const expected = v.kind === TURN.PERMISSION ? 'pane:'+v.paneId : v.askFile !== null ? 'ask:'+v.taskId+':'+v.askFile : 'task:'+v.taskId; if ((v.kind === TURN.PERMISSION) !== (typeof v.paneId === 'string') || (v.askFile !== null && (v.kind !== TURN.ASK || !VALID_ASK_FILE.test(v.askFile))) || v.key !== expected) e.push(p+': 種別とキーが不整合'); };
-const task = object({ticket,waiter:object({alive:boolean}),leadWorking:boolean,currentRequest: nullable(integer), diagnostics:array(string), kind: enumeration(['task']), id: string, title: string, area: string, type: string, repos: array(string), prs, nextAction: string,
+const taskShape = object({ticket,waiter:object({alive:boolean}),leadWorking:boolean,currentRequest: nullable(integer), diagnostics:array(string), kind: enumeration(['task']), id: string, title: string, area: string, type: string, repos: array(string), prs, nextAction: string,
   state: nullable(enumeration(Object.values(STATE))), ledgerState: nullable(enumeration(Object.values(STATE))), ledgerStateRaw: string,
   basis: enumeration(['herdr', 'report', 'ledger', 'ask']), rule: string, reason: string, needsCheck: nullable(string), badges: array(string),
   latestReport: nullable(report), latestNote: nullable(report), updatedAt: nullable(timestamp), updatedSource: nullable(enumeration(['ledger', 'report'])),
   ledgerUpdatedRaw: string, workspace: nullable(object({id: string, number: nullable(integer), present: nullable(boolean)})), canFocus: boolean, canClose: boolean, asks: array(ask), askError: nullable(string), panes: array(pane)});
+const task=(v,p,e)=>{
+  taskShape(v,p,e);
+  if(v?.slack!==undefined&&v.slack!==null){object({open:integer,reference:integer,handled:integer})(v.slack,p+'.slack',e);if(!(v.slack.open+v.slack.reference+v.slack.handled>=1))e.push(p+'.slack: 合計は1件以上');}
+};
 const sessionPane = (v, p, errors) => { pane(v, p, errors); enumeration([ROLE.OTHER])(v?.role, `${p}.role`, errors); };
 const session = object({kind: enumeration(['session']), workspace: object({id: string, number: integer, label: string}), isCos: boolean, blocked: boolean, panes: array(sessionPane)});
 const card = (v, p, errors) => v?.kind === 'session' ? session(v, p, errors) : task(v, p, errors);
@@ -187,12 +191,12 @@ export function validSlackUrl(value){
   const match=/^https:\/\/((?:[a-z0-9-]+\.)+slack\.com)\//.exec(value);if(!match)return false;
   try{const url=new URL(value);return url.hostname===match[1]&&!url.username&&!url.password&&!url.port;}catch{return false;}
 }
-/** @typedef {{id:string,to:'me'|'group'|'me-and-group'|'thread',group:string|null,from:string|null,channel:string,thread:string|null,external:boolean,postedAt:string,postedUntil:string|null,count:number,assessment:string|null,summary:string|null,related:{id:string,title:string|null}[]|null,url:string,replied:boolean,reacted:boolean,seen:boolean,handled:boolean,updatedAt:string}} SlackItem */
+/** @typedef {{id:string,to:'me'|'group'|'me-and-group'|'thread',group:string|null,from:string|null,channel:string,thread:string|null,external:boolean,postedAt:string,postedUntil:string|null,count:number,needs:'me'|'group'|'other'|'fyi'|'unknown'|null,needsReason:string|null,reference:boolean,assessment:string|null,summary:string|null,related:{id:string,title:string|null}[]|null,url:string,replied:boolean,reacted:boolean,seen:boolean,handled:boolean,updatedAt:string}} SlackItem */
 /** @typedef {{ok:true,items:SlackItem[],omitted:number,problems:string[],problemCount:number,canMark:boolean,markBlocked:'answers-off'|'state-dir'|null}|{ok:false,reason:string}} SlackFeed */
 const slackText=max=>scalar(v=>typeof v==='string'&&[...v].length<=max&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v),'文字列の長さまたは制御文字が不正');
 const slackId=scalar(v=>typeof v==='string'&&VALID_SLACK_ID.test(v),'Slack id が不正');
 const relatedId=scalar(v=>typeof v==='string'&&VALID_ID.test(v),'タスク id が不正');
-const slackShape=object({id:slackId,to:enumeration(['me','group','me-and-group','thread']),group:nullable(slackText(80)),from:nullable(slackText(120)),channel:slackText(80),thread:nullable(slackText(120)),external:boolean,postedAt:timestamp,postedUntil:nullable(timestamp),count:scalar(v=>Number.isInteger(v)&&v>=1&&v<=999,'count は1〜999'),assessment:nullable(slackText(200)),summary:nullable(slackText(1000)),url:scalar(validSlackUrl,'Slack URL が不正'),replied:boolean,reacted:boolean,updatedAt:timestamp});
+const slackShape=object({id:slackId,to:enumeration(['me','group','me-and-group','thread']),group:nullable(slackText(80)),from:nullable(slackText(120)),channel:slackText(80),thread:nullable(slackText(120)),external:boolean,postedAt:timestamp,postedUntil:nullable(timestamp),count:scalar(v=>Number.isInteger(v)&&v>=1&&v<=999,'count は1〜999'),needs:nullable(enumeration(['me','group','other','fyi','unknown'])),needsReason:nullable(slackText(200)),assessment:nullable(slackText(200)),summary:nullable(slackText(1000)),url:scalar(validSlackUrl,'Slack URL が不正'),replied:boolean,reacted:boolean,updatedAt:timestamp});
 // 記録と公開する件で共通の検査。related だけは記録では ID、公開時は題を含む。
 export function validateSlackRecord(value,{publicItem=false}={}){
   const errors=[];if(!slackShape(value,'slack.item',errors))return errors;
@@ -201,7 +205,7 @@ export function validateSlackRecord(value,{publicItem=false}={}){
   if(['group','me-and-group'].includes(v.to)?typeof v.group!=='string'||!v.group.trim():v.group!==null)errors.push('group: to と不整合');
   if(v.external&&[v.thread,v.assessment,v.summary].some(x=>x!==null))errors.push('external: thread・assessment・summary は null');
   if(isTimestamp(v.postedUntil)&&isTimestamp(v.postedAt)&&Date.parse(v.postedUntil)<Date.parse(v.postedAt))errors.push('postedUntil: postedAt より前');
-  if(publicItem){boolean(v.seen,'slack.item.seen',errors);boolean(v.handled,'slack.item.handled',errors);if(v.handled!==(v.replied||v.reacted||v.seen))errors.push('handled: 状態と不整合');}
+  if(publicItem){boolean(v.seen,'slack.item.seen',errors);boolean(v.handled,'slack.item.handled',errors);boolean(v.reference,'slack.item.reference',errors);if(v.reference!==(!v.handled&&(v.needs==='other'||v.needs==='fyi')))errors.push('reference: needs・handled と不整合');if(v.handled!==(v.replied||v.reacted||v.seen))errors.push('handled: 状態と不整合');}
   return errors;
 }
 /** @param {unknown} value @returns {string[]} */
@@ -211,7 +215,7 @@ export function validateSlackFeed(value){
   object({items:array((v,p,e)=>e.push(...validateSlackRecord(v,{publicItem:true}))),omitted:integer,problems:array(string),problemCount:integer,canMark:boolean,markBlocked:nullable(enumeration(['answers-off','state-dir']))})(value,'slack',errors);
   if(Array.isArray(value.items)){
     if(value.items.length>LIMITS.slackItems||new Set(value.items.map(i=>i?.id)).size!==value.items.length)errors.push('slack.items: 上限または重複');
-    let handled=false;for(const item of value.items){if(handled&&item?.handled===false)errors.push('slack.items: 未対応が先');handled ||= item?.handled===true;}
+    let previous=0;for(const item of value.items){const rank=item?.handled?2:item?.reference?1:0;if(rank<previous)errors.push('slack.items: 未対応・参考・済みの順');previous=rank;}
   }
   if(value.problems?.length>LIMITS.slackProblems||value.problems?.length>value.problemCount)errors.push('slack.problems: 上限または件数が不整合');
   if(value.canMark!==(value.markBlocked===null))errors.push('slack.canMark: markBlocked と不整合');return errors;

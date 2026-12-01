@@ -10,6 +10,7 @@ export function cardView(value) {
     title:isTask ? value.title || value.id : value.workspace.label,
     location:isTask ? [place,value.id].filter(Boolean).join(' · ') : value.isCos ? 'CoS' : place,
     summary,
+    slack:isTask&&value.slack?{label:value.slack.open>0?`Slack 未対応 ${value.slack.open} 件`:value.slack.reference>0?`Slack 参考 ${value.slack.reference} 件`:`Slack 済み ${value.slack.handled} 件`,tone:value.slack.open>0?'warn':'muted'}:null,
     badges:[...(value.badges??[]).map(text=>({text})),
       ...(value.diagnostics?.length ? [{text:'読めない行あり',title:value.diagnostics.join('\n')}] : [])],
     asks:(value.asks??[]).filter(ask=>!ask.answered),

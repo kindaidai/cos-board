@@ -1,6 +1,6 @@
 import {LIMITS,VALID_SLACK_ID,isTimestamp,validateSlackRecord} from '../contract.js';
-const defaults={group:null,from:null,thread:null,postedUntil:null,count:1,assessment:null,summary:null,related:null,replied:false,reacted:false};
-const fields=['to','group','from','channel','thread','external','postedAt','postedUntil','count','assessment','summary','related','url','replied','reacted'];
+const defaults={group:null,from:null,thread:null,postedUntil:null,count:1,needs:null,needsReason:null,assessment:null,summary:null,related:null,replied:false,reacted:false};
+const fields=['to','group','from','channel','thread','external','postedAt','postedUntil','count','needs','needsReason','assessment','summary','related','url','replied','reacted'];
 const required=['to','channel','external','postedAt','url'];
 export function parseSlackFeed(files){
   const records=new Map(),accepted=new Map(),errors=[];let sequence=0;

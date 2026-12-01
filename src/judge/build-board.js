@@ -125,9 +125,20 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
   board.prStages=urls.map(url=>prStage({url,entry:prStatuses?.entries.get(url),problem:prStatuses?.problem,enabled:prStatuses!==null,settled:settled.has(url),now}));
   try{
     const markBlocked=slackSeen===null?'state-dir':!answerEnabled?'answers-off':null;
-    board.slack=buildSlackFeed({source:sources.slackFeed,seen:slackSeen??new Map(),titles:new Map((ledger.value?.rows??[]).map(row=>[row.id,row.title])),markBlocked,now});
+    const titles=new Map((ledger.value?.rows??[]).map(row=>[row.id,row.title])),source=sources.slackFeed;
+    const relatedSource=source?.kind==='list'?{...source,records:source.records.filter(record=>record.related?.some(id=>titles.has(id)))}:source;
+    board.slack=buildSlackFeed({source:relatedSource,seen:slackSeen??new Map(),titles,markBlocked,now});
     if(board.slack!==null&&validateSlackFeed(board.slack).length)throw Error('Slack の契約違反');
+    if(board.slack?.ok&&board.slack.problemCount){
+      const first=source.errors[0],reason=board.slack.problems[0]??(first?`${first.file} ${first.line} 行: ${first.message}`:null);
+      board.alerts.push({level:'warn',message:`Slack の記録: 読めない行 ${board.slack.problemCount} 件`+(reason?`（${reason}）`:'')});
+    }
   }catch{board.slack={ok:false,reason:'Slack の記録を処理できません'};console.error('Slack の記録を処理できません');}
+  for(const card of [...board.drafts,...board.columns.flatMap(column=>column.cards)]){
+    if(card.kind!=='task')continue;const items=board.slack?.ok?board.slack.items.filter(item=>item.related?.some(task=>task.id===card.id)):[];
+    card.slack=items.length?{open:items.filter(item=>!item.handled&&!item.reference).length,reference:items.filter(item=>item.reference).length,handled:items.filter(item=>item.handled).length}:null;
+  }
+  if(board.slack?.ok===false)board.alerts.push({level:'warn',message:'Slack の記録を読めません: '+board.slack.reason});
   const errors = validateBoard(board);
   if (errors.length) throw new Error(`ボードの契約違反: ${errors.join(' / ')}`);
   return board;

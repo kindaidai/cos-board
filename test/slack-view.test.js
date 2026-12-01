@@ -10,3 +10,12 @@ for(const [url,valid] of [['https://example.slack.com/a',true],['https://sub.exa
 test('Slack view preserves prior-day handled items from server and offers undo for seen only',()=>{
  const result=view(feed([item({id:'seen',postedAt:'2026-11-30T14:00:00Z',seen:true,handled:true}),item({id:'replied',postedAt:'2026-11-30T14:00:00Z',replied:true,handled:true})]));assert.deepEqual(result.done.map(x=>x.id),['seen','replied']);assert.equal(result.done[0].time,'11/30 23:00');assert.deepEqual(result.done[0].action,{label:'未対応に戻す',seen:false});assert.equal(result.done[1].action,null);
 });
+
+test('Slack view excludes reference from pending count and exposes reasons unknown badge and mark action',()=>{
+ const result=view(feed([item({id:'unknown',needs:'unknown',needsReason:'宛先が不明'}),item({id:'legacy'}),item({id:'ref',needs:'other',needsReason:'別の担当者宛て',reference:true}),item({id:'done',needs:'fyi',handled:true,replied:true})]));
+ assert.equal(result.heading,'Slack から届いたもの 未対応 2 件');assert.deepEqual(result.pending.map(x=>x.id),['unknown','legacy']);assert.equal(result.referenceLabel,'参考 1 件');assert.equal(result.reference[0].reason,'判定: 別の担当者宛て');assert.deepEqual(result.reference[0].action,{label:'見た',seen:true});assert.equal(result.pending[0].unknown,'宛先を判定できません');assert.equal(result.pending[0].reason,'判定: 宛先が不明');assert.equal(result.pending[1].unknown,null);assert.equal(result.pending[1].reason,null);assert.equal(result.done.length,1);
+});
+
+test('Slack modal relations show only other task ids and omit the relation when alone',()=>{
+ const value=feed([item({related:[{id:'DEMO-101',title:'題'},{id:'DEMO-102',title:'別の題'}]})]);assert.equal(view(value,{taskId:'DEMO-101'}).pending[0].related,'ほかの関係: DEMO-102');assert.equal(view(feed([item({related:[{id:'DEMO-101',title:'題'}]})]),{taskId:'DEMO-101'}).pending[0].related,null);
+});

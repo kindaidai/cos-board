@@ -188,7 +188,7 @@ function openDetail(turn,answer=false) {
 }
 function renderReferences() {
   const box=document.getElementById('detail-ticket');
-  if(!box||!detailTarget)return;
+  if(!box||!detailTarget||detailTarget.mode==='slack')return;
   const references=detailReferences(state.data,detailTarget,openedReferences);
   const stages=new Map((state.data.prStages??[]).map(s=>[s.url,s]));
   const items=[...(references.ticket?[{label:references.ticket.key,url:references.ticket.url}]:[]),...references.prs];
@@ -221,20 +221,23 @@ function renderReferences() {
   });
   if(fold)box.append(fold);
 }
-function openPrDetail(card) {
+function openCardDetail(card,mode) {
   if(answerForm?.phase==='sending'||paneSending())return;
   paneForm?.destroy();paneForm=null;paneTarget=null;document.getElementById('pane-send-form')?.replaceChildren();
   answerForm?.destroy();answerForm=null;answerTarget=null;document.getElementById('answer-form')?.replaceChildren();
   permissionSnapshot=null;
   const actions=document.getElementById('permission-actions');if(actions){actions.replaceChildren();actions.hidden=true;}
-  detailKey=null;detailTarget={mode:'prs',taskId:card.id};
+  detailKey=null;detailTarget={mode,taskId:card.id};
   openedReferences={ticket:card.ticket??null,prs:card.prs??[]};referenceVersion=null;
-  document.getElementById('detail-title').textContent='PR の段階';
+  document.getElementById('detail-title').textContent=mode==='slack'?'Slack の件':'PR の段階';
   const subtitle=document.getElementById('detail-subtitle');subtitle.textContent=card.title+' · '+card.id;
   delete subtitle.dataset.deadline;delete subtitle.dataset.deadlinePrefix;
   document.getElementById('detail-body').replaceChildren();document.getElementById('detail-stale').textContent='';
-  renderReferences();dialog.showModal();
+  if(mode==='slack'){document.getElementById('detail-ticket')?.replaceChildren();slackVersion=null;slackFoldOpen=false;slackReferenceOpen=false;}else renderReferences();
+  dialog.showModal();if(mode==='slack')renderSlackDetail(state.data);
 }
+function openPrDetail(card){openCardDetail(card,'prs');}
+function openSlackDetail(card){openCardDetail(card,'slack');}
 function detailButton(turn,label,scope='list') {
   return closeButton(label,'turn-detail',scope+':'+turn.key,()=>openDetail(turn));
 }
@@ -291,6 +294,7 @@ function renderTurns(data,connected) {
   section.classList.toggle('stale',connected===false);
   updatePaneForm();
   if (document.getElementById('detail').open && !permissionSnapshot) {
+    if(detailTarget?.mode==='slack')return;
     if(detailTarget?.mode==='prs'){
       document.getElementById('detail-stale').textContent=cards(data).some(c=>c.id===detailTarget.taskId)?'':'このタスクはもうありません';
       return;
@@ -335,6 +339,7 @@ function card(value) {
     box.addEventListener('click',event=>{event.stopPropagation();openDetail(turn);});
     article.append(box);
   }
+  if(view.slack)article.append(closeButton(view.slack.label,'slack-detail '+view.slack.tone,value.id,()=>openSlackDetail(value)));
   if(isTask&&value.prs?.length)article.append(closeButton(prSummary(value.prs,state.data.prStages),'pr-detail',value.id,()=>openPrDetail(value)));
   const canFocus = isTask ? value.canFocus : true;
   const cardId = isTask ? value.id : value.workspace.id;
@@ -376,23 +381,29 @@ function card(value) {
 }
 
 
-let slackVersion=null,slackFoldOpen=false;
+let slackVersion=null,slackFoldOpen=false,slackReferenceOpen=false;
 const slackFailures=new Set(),slackPending=new Set();
-function renderSlack(data){
-  const section=document.getElementById('slack');if(!section)return;
+function renderSlackDetail(data){
+  if(!dialog.open||detailTarget?.mode!=='slack')return;
+  const section=document.getElementById('detail-body');if(!section)return;
   const slackElement=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
-  const feed=data?.slack;
-  for(const id of slackFailures)if(!feed?.ok||!feed.items.some(item=>item.id===id))slackFailures.delete(id);
-  const key=JSON.stringify([slackKey(feed,{now:Date.now(),canWrite:data?.canWrite}),[...slackFailures],[...slackPending]]);if(key===slackVersion)return;slackVersion=key;
-  if(!feed){section.hidden=true;section.replaceChildren();return;}section.hidden=false;
-  const view=slackView(feed,{now:Date.now(),canWrite:data.canWrite});
-  section.replaceChildren(slackElement('h2','',view.heading??'Slack から届いたもの'));
+  const current=cards(data).find(card=>card.kind==='task'&&card.id===detailTarget.taskId),source=data?.slack;
+  const feed=source?.ok?{...source,items:current?source.items.filter(item=>item.related?.some(task=>task.id===detailTarget.taskId)):[]}:source;
+  for(const id of slackFailures)if(source?.ok&&!source.items.some(item=>item.id===id))slackFailures.delete(id);
+  const key=JSON.stringify([detailTarget.taskId,current?.title,slackKey(feed,{now:Date.now(),canWrite:data?.canWrite}),[...slackFailures],[...slackPending]]);if(key===slackVersion)return;slackVersion=key;
+  if(current)document.getElementById('detail-subtitle').textContent=current.title+' · '+current.id;
+  section.replaceChildren();
+  if(!feed){section.append(slackElement('p','empty','このタスクの Slack の件はありません'));return;}
+  const view=slackView(feed,{now:Date.now(),canWrite:data.canWrite,taskId:detailTarget.taskId});
   if(view.error){section.append(slackElement('p','slack-problem',view.error));return;}
   if(view.blocked)section.append(slackElement('p','slack-meta',view.blocked));
+  if(!feed.items.length){section.append(slackElement('p','empty','このタスクの Slack の件はありません'));return;}
   function row(value){
     const article=slackElement('article','slack-row'+(value.handled?' slack-handled':''));article.dataset.slackId=value.id;
     article.append(slackElement('strong','',value.to),slackElement('p','slack-meta',value.meta));
     if(value.body)article.append(slackElement('p','slack-body',value.body));
+    if(value.unknown)article.append(slackElement('strong','slack-meta',value.unknown));
+    if(value.reason)article.append(slackElement('p','slack-meta',value.reason));
     if(value.related)article.append(slackElement('p','slack-meta',value.related));
     article.append(slackElement('p','slack-meta',value.status));
     const actions=slackElement('div','slack-actions');
@@ -404,12 +415,13 @@ function renderSlack(data){
         try{
           const response=await fetch('/api/slack-seen',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify({id:value.id,seen:value.action.seen})});
           if(response.status!==204)throw Error('保存失敗');slackFailures.delete(value.id);await poller.refresh();
-        }catch{slackFailures.add(value.id);}finally{slackPending.delete(value.id);if(!hasReadingSelection(window.getSelection?.(),document))renderSlack(state.data);}
+        }catch{slackFailures.add(value.id);}finally{slackPending.delete(value.id);if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(state.data);}
       });actions.append(button);
     }
     article.append(actions);if(slackFailures.has(value.id)){const message=slackElement('p','slack-problem','保存できませんでした');message.setAttribute('role','status');article.append(message);}return article;
   }
   section.append(...view.pending.map(row));if(view.empty)section.append(slackElement('p','empty',view.empty));
+  if(view.reference.length){const fold=slackElement('details','slack-reference');fold.open=slackReferenceOpen;fold.addEventListener('toggle',()=>{slackReferenceOpen=fold.open;});fold.append(slackElement('summary','',view.referenceLabel),...view.reference.map(row));section.append(fold);}
   if(view.done.length){const fold=slackElement('details','slack-done');fold.open=slackFoldOpen;fold.addEventListener('toggle',()=>{slackFoldOpen=fold.open;});fold.append(slackElement('summary','',view.doneLabel),...view.done.map(row));section.append(fold);}
   if(view.omitted)section.append(slackElement('p','slack-meta',view.omitted));
   if(view.problem){section.append(slackElement('p','slack-meta',view.problem));for(const problem of view.problems)section.append(slackElement('p','slack-problem',problem));}
@@ -438,14 +450,14 @@ function render({data,fetchedAt,connected}) {
     section.append(...column.cards.map(card)); return section;
   }));
   renderTurns(data,connected);
-  renderSlack(data);
+  renderSlackDetail(data);
   if(dialog.open)renderReferences();
   document.title = `(${data.turns.length}) CoS ボード`;
   addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
   if (focusedId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === focusedId)?.focus({preventScroll:true});
 }
 const renderGate=createRenderGate({selected:()=>hasReadingSelection(window.getSelection?.(),document),render:()=>render(state)});
-document.addEventListener('selectionchange',()=>{renderGate.flush();if(!hasReadingSelection(window.getSelection?.(),document))renderSlack(state.data);});
+document.addEventListener('selectionchange',()=>{renderGate.flush();if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(state.data);});
 // 待ち時間だけは本文のノードを交換せずに更新する。
 function updateElapsed(){
   document.getElementById('connection').textContent=`最終取得 ${time.format(state.fetchedAt)}`;
@@ -472,7 +484,7 @@ const poller = createPoller({
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   },
-  onData:data=>{checkPermissionDetail(data);Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();if(!hasReadingSelection(window.getSelection?.(),document))renderSlack(data);},
+  onData:data=>{checkPermissionDetail(data);Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(data);},
   onError:()=>{state.connected=false;renderGate.update({data:state.data,connected:false});},
 });
 document.addEventListener('visibilitychange',()=>document.hidden ? poller.pause() : void poller.resume());

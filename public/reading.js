@@ -1,6 +1,6 @@
 export const nonemptySelection=selection=>Boolean(selection&&!selection.isCollapsed&&String(selection).length);
 export function hasReadingSelection(selection,document) {
-  return nonemptySelection(selection)&&['board','turns','slack','detail'].some(id=>document.getElementById(id)?.contains?.(selection.anchorNode));
+  return nonemptySelection(selection)&&['board','turns','detail'].some(id=>document.getElementById(id)?.contains?.(selection.anchorNode));
 }
 export function allowActivation(start,event,selection) {
   return !nonemptySelection(selection)&&(!start||Math.hypot(event.clientX-start.x,event.clientY-start.y)<5);

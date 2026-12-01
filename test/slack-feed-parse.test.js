@@ -22,3 +22,18 @@ for(const [name,extra] of Object.entries({version:{v:2},id:{id:'../bad'},timesta
 test('Slack counts Unicode code points but limits UTF-8 bytes, ignores unfinished final line',()=>{
  assert.equal(parse(line({summary:'😀'.repeat(1000)})+'\n').value.length,1);assert.equal(parse(line({unknown:'😀'.repeat(2200)})+'\n').errors.length,1);assert.deepEqual(parse('\n{unfinished'),{value:[],errors:[]});assert.equal(parse('null\n[]\n{bad}\n').errors.length,3);
 });
+
+test('Slack needs defaults are null for legacy rows',()=>{
+ const first=JSON.parse(line());delete first.needs;delete first.needsReason;const result=parse(JSON.stringify(first)+'\n');assert.deepEqual(result.errors,[]);assert.equal(result.value[0].needs,null);assert.equal(result.value[0].needsReason,null);
+});
+for(const needs of ['me','group','other','fyi','unknown',null])test(`Slack parses needs ${needs} and reason including external records`,()=>{
+ const result=parse(line({needs,needsReason:'宛先から判定',external:true})+'\n');assert.deepEqual(result.errors,[]);assert.equal(result.value[0].needs,needs);assert.equal(result.value[0].needsReason,'宛先から判定');
+});
+test('Slack needs patches preserve omitted fields and allow explicit null',()=>{
+ const initial=line({needs:'other',needsReason:'別の担当者宛て'})+'\n',changed=parse(initial+update({needs:'group'})+'\n'+update({summary:'更新'})+'\n');assert.equal(changed.value[0].needs,'group');assert.equal(changed.value[0].needsReason,'別の担当者宛て');
+ const cleared=parse(initial+update({needs:null,needsReason:null})+'\n');assert.equal(cleared.value[0].needs,null);assert.equal(cleared.value[0].needsReason,null);
+});
+for(const [name,extra] of Object.entries({needsUnknown:{needs:'somebody'},needsType:{needs:1},reasonType:{needsReason:1},reasonLong:{needsReason:'😀'.repeat(201)},reasonControl:{needsReason:'理由\n本文'}}))test(`Slack rejects invalid needs fields ${name} atomically`,()=>{
+ assert.equal(parse(line(extra)+'\n').value.length,0);const result=parse(line({needs:'me',needsReason:'あなた宛て'})+'\n'+update({at:'2026-12-01T02:00:00Z',summary:'変えない',...extra})+'\n');assert.equal(result.errors.length,1);assert.equal(result.value[0].needs,'me');assert.equal(result.value[0].needsReason,'あなた宛て');assert.equal(result.value[0].summary,null);assert.equal(result.value[0].updatedAt,at);
+});
+test('Slack needsReason accepts 200 Unicode code points',()=>{const result=parse(line({needsReason:'😀'.repeat(200)})+'\n');assert.deepEqual(result.errors,[]);assert.equal(result.value[0].needsReason,'😀'.repeat(200));});
