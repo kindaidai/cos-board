@@ -1,9 +1,11 @@
+import {paneSendRequest} from './pane-send.js';
 import {answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
 import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
 
 export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
+  const sending=new Set();
   let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
     if (refreshing) return refreshing;
@@ -45,6 +47,7 @@ export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.n
         return send(res,200,{...value,...(message?{alerts:[...value.alerts,{level:'warn',message}]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
       }
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,hosts,answers,refresh,invalidate,send,log,now});
+      if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({req,res,hosts,answers,herdr,refresh,invalidate,send,log,now,sending});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
       if (req.method !== 'POST' || !['/api/focus','/api/close'].includes(path)) return send(res,404,{error:'見つかりません'});
       if (req.headers.origin && !hosts.map(host=>`http://${host}`).includes(req.headers.origin)) return send(res,403,{error:'Origin が不正です'});

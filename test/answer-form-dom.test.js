@@ -138,3 +138,9 @@ test('補足の入力と削除で注意文だけが切り替わり、入力欄�
  f.nodes.detail.close();button(f.nodes.turns,'答える').listeners.click({stopPropagation(){}});
  assert.equal(Boolean(all(form).find(n=>n.tagName==='details').open),false);
 });
+
+test('待ち受けなしの注意を回答前に表示する',async t=>{
+ const f=await scenario(t,true,true);f.data.columns[0].cards[0].waiter={alive:false};
+ button(f.nodes.turns,'答える').listeners.click({stopPropagation(){}});
+ assert.ok(all(f.nodes['answer-form']).some(n=>n.textContent==='主担当は待ち受けていません。記録すると、CoS が知らせて受け取らせます'));
+});

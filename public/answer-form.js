@@ -2,7 +2,7 @@ import {observeOverflow} from './overflow.js';
 import {createAnswerController} from './answer.js';
 
 // フォームだけを描画し、ボードの定期描画とは寿命を分ける。
-export function mountAnswerForm({container,ask,leadWorking,send,taskId,draft='',onDraftChange=()=>{},onSuccess=()=>{},onPhaseChange=()=>{},onClose=()=>{},clock={now:()=>Date.now(),setTimeout:(...args)=>globalThis.setTimeout(...args),clearTimeout:id=>globalThis.clearTimeout(id)}}) {
+export function mountAnswerForm({container,ask,leadWorking,waiterAlive=true,send,taskId,draft='',onDraftChange=()=>{},onSuccess=()=>{},onPhaseChange=()=>{},onClose=()=>{},clock={now:()=>Date.now(),setTimeout:(...args)=>globalThis.setTimeout(...args),clearTimeout:id=>globalThis.clearTimeout(id)}}) {
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const button=(text,action)=>{const n=node('button',text);n.type='button';n.addEventListener('click',action);return n;};
   let disabled=false,destroyed=false,closeTimer;
@@ -22,7 +22,7 @@ export function mountAnswerForm({container,ask,leadWorking,send,taskId,draft='',
   const sendButton=button('この答えを送る',()=>submit(null));
   if(work)details.append(label,note);else details.append(summary,label,note,sendButton);
   const message=node('p');message.setAttribute('role','status');
-  container.replaceChildren(warning,...(leadWorking?[node('p','主担当が動いています。pane で直接答えたなら、ここでは答えないでください')]:[]),choices,details,message);
+  container.replaceChildren(warning,...(!waiterAlive?[node('p',taskId==='cos'?'CoS は待ち受けていません。記録すると、CoS が見張りで気づいてから受け取ります':'主担当は待ち受けていません。記録すると、CoS が知らせて受け取らせます')]:[]),...(leadWorking?[node('p','主担当が動いています。pane で直接答えたなら、ここでは答えないでください')]:[]),choices,details,message);
   const stopOverflow=observeOverflow(container);
   function render() {
     if(destroyed)return;

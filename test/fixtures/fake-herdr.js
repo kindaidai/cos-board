@@ -6,6 +6,14 @@ await new Promise(resolve => setTimeout(resolve, Number(process.env.FAKE_HERDR_D
 if (process.env.FAKE_HERDR_FAIL === args[0] || process.env.FAKE_HERDR_FAIL === 'all') {
   console.log(JSON.stringify({error: {message: 'fixture の取得失敗'}})); process.exit(1);
 }
+if(args[0]==='agent'&&args[1]==='prompt'){
+ const mode=process.env.FAKE_PANE_PROMPT??'working';
+ if(JSON.stringify(args.slice(4))!==JSON.stringify(['--wait','--until','working','--until','blocked']))process.exit(2);
+ if(mode==='kill')process.kill(process.pid,'SIGKILL');
+ if(['{}','null','invalid'].includes(mode)){console.log(mode);process.exit(0);}
+ if(['working','idle','wrong-id','wrong-pane'].includes(mode)){console.log(JSON.stringify({id:mode==='wrong-id'?'bad':'cli:agent:prompt',result:{agent:{pane_id:mode==='wrong-pane'?'wD1:p9':args[2],agent_status:mode==='idle'?'idle':'working'}}}));process.exit(0);}
+ console.log(JSON.stringify({id:'cli:agent:prompt',error:{code:mode,message:args[3]}}));process.exit(1);
+}
 if (args[0] === 'notification' && args[1] === 'show') {
   if(args.length!==7||args[3]!=='--body'||args[5]!=='--sound'||!['none','done','request'].includes(args[6]))process.exit(2);
   if(process.env.FAKE_HERDR_NOTIFY_FAIL)process.exit(1);

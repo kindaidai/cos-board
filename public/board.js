@@ -1,3 +1,5 @@
+import {createPaneSendStore,paneSendState,submitPaneSend} from './pane-send.js';
+import {mountPaneSendForm} from './pane-send-form.js';
 import {renderPermission,permissionVersion} from './permission-view.js';
 import {parseMarkdown,renderMarkdown,parseDisplayInline,displayText} from './markdown.js';
 import {questionBody} from './question-body.js';
@@ -68,6 +70,19 @@ function closeActions(id, label) {
   return actions;
 }
 let detailKey=null,answerForm=null,answerTarget=null,permissionSnapshot=null;
+const tokenValue=()=>token;
+const paneSendStore=createPaneSendStore(),paneDrafts=new Map();
+let paneForm=null,paneTarget=null;
+function paneViewFor(turn,openedToken){
+  const initial=paneSendState({board:state.data,turn});
+  const changed=paneTarget?.token===openedToken&&paneTarget?.changed;
+  const view=paneSendState({board:state.data,turn,openedToken:changed?'changed':openedToken,local:paneSendStore.get(openedToken??initial.token)});
+  if(openedToken&&paneTarget?.token===openedToken&&view.kind==='changed')paneTarget.changed=true;
+  return view;
+}
+function paneSending(){return paneTarget&&paneSendStore.get(paneTarget.token)?.phase==='sending';}
+function paneActions(turn){const view=paneViewFor(turn);if(['ready','lead-busy'].includes(view.kind))return closeButton('この pane へ送る','pane-send',turn.key,()=>openDetail(turn,'pane'));if(['sent','unknown','blocked'].includes(view.kind))return element('p','turn-meta',view.message);return null;}
+function updatePaneForm(){if(paneForm&&paneTarget)paneForm.update(paneViewFor(paneTarget.turn,paneTarget.token));}
 const answerDrafts=new Map();
 const dialog=document.getElementById('detail');
 let outsidePointer=null;
@@ -85,15 +100,18 @@ dialog.addEventListener('pointerdown',event=>{outsidePointer=outside(event)?{id:
 dialog.addEventListener('pointerup',event=>{
   const dismiss=outsidePointer!==null&&outsidePointer.id===event.pointerId&&outside(event)&&activation.allows(window.getSelection?.())&&allowActivation(outsidePointer,event,window.getSelection?.());
   outsidePointer=null;
-  if(dismiss&&answerForm?.phase!=='sending')dialog.close();
+  if(dismiss&&answerForm?.phase!=='sending'&&!paneSending())dialog.close();
 });
 dialog.addEventListener('pointercancel',()=>{outsidePointer=null;});
-dialog.addEventListener('close',()=>{answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;});
+dialog.addEventListener('cancel',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
+dialog.addEventListener('submit',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
+dialog.addEventListener('close',()=>{paneForm?.destroy();paneForm=null;paneTarget=null;answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
 function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton(turn.form==='work'?'進める':'答える','turn-answer',turn.key,()=>openDetail(turn,true));}
 function openDetail(turn,answer=false) {
-  if(answerForm?.phase==='sending')return;
+  if(answerForm?.phase==='sending'||paneSending())return;
+  paneForm?.destroy();paneForm=null;paneTarget=null;document.getElementById('pane-send-form')?.replaceChildren();
   answerForm?.destroy();answerForm=null;answerTarget=null;
   document.getElementById('answer-form')?.replaceChildren();
   permissionSnapshot=null;
@@ -125,7 +143,7 @@ function openDetail(turn,answer=false) {
     const target=detailAsk&&detailCard?.kind==='task'?askDetailTarget(detailCard,detailAsk):turn;
     const focusTarget=turnView({...turn,...target},Date.now()).focusTarget;
     const guidance=[];
-    if(detailAsk?.paneOnly)guidance.push(element('p','alert warn',`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));
+    if(detailAsk?.paneOnly){const available=['ready','lead-busy'].includes(paneViewFor(turn).kind);guidance.push(element('p','alert warn',available?`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書くか、下の『この pane へ送る』で打ち込みます。答えの記録は主担当が行います`:`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));}
     if(focusTarget)guidance.push(closeButton('場所 '+(target.workspace.number??target.workspace.id)+' ↗','detail-focus',turn.key,()=>focus(focusTarget)));
     body.replaceChildren(...guidance,...body.children);
     addCopyButtons(body,document);
@@ -149,7 +167,7 @@ function openDetail(turn,answer=false) {
       answerTarget={taskId:turn.taskId,file:turn.askFile,openId:ask.openId};
       const draftKey=JSON.stringify([turn.key,ask.openId]);
       answerForm=mountAnswerForm({
-        taskId:turn.taskId,container:document.getElementById('answer-form'),ask,leadWorking:card.leadWorking,
+        taskId:turn.taskId,container:document.getElementById('answer-form'),ask,leadWorking:card.leadWorking,waiterAlive:card.waiter?.alive!==false,
         draft:answerDrafts.get(draftKey)??'',onDraftChange:note=>answerDrafts.set(draftKey,note),
         onSuccess:()=>answerDrafts.delete(draftKey),onClose:()=>dialog.close(),
         onPhaseChange:phase=>{if(phase==='done')document.getElementById('detail-stale').textContent='';},
@@ -159,6 +177,15 @@ function openDetail(turn,answer=false) {
         },
       });
     }
+  }
+  const paneView=paneViewFor(turn),paneContainer=document.getElementById('pane-send-form');
+  if((answer==='pane'||['ready','lead-busy','sent','unknown'].includes(paneView.kind))&&paneContainer&&paneView.ask){
+    const token=paneView.token;paneTarget={turn,token};
+    paneForm=mountPaneSendForm({container:paneContainer,view:paneView,draft:paneDrafts.get(token),onDraftChange:value=>paneDrafts.set(token,value),onSubmit:async value=>{
+      if(!paneViewFor(turn,token).canSubmit)return;
+      const pending=submitPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token,...value},send:async body=>{const response=await fetch('/api/pane-send',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':tokenValue()},body:JSON.stringify(body)});return {status:response.status,body:await response.json()};}});
+      updatePaneForm();await pending;updatePaneForm();render(state);
+    }});
   }
   document.getElementById('detail').showModal();
 }
@@ -189,6 +216,7 @@ function turnRow(turn) {
   if(turn.answerBlocked)description.append(element('p','turn-meta',turn.answerBlocked));
   const actions=element('div','turn-actions');
   if(!turn.paneOnly&&turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
+  const paneAction=paneActions(turn);if(paneAction)actions.append(paneAction);
   if (view.detailLabel) actions.append(detailButton(turn,view.detailLabel));
   if (view.focusTarget) actions.append(closeButton(turn.kind==='permission'?'この pane に移る':'場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
   row.append(description,actions);
@@ -215,6 +243,7 @@ function renderTurns(data,connected) {
     section.append(summary);
   }
   section.classList.toggle('stale',connected===false);
+  updatePaneForm();
   if (document.getElementById('detail').open && !permissionSnapshot) {
     const current=answerTarget?findAsk(data,{taskId:answerTarget.taskId,askFile:answerTarget.file}).ask:null;
     const stale=answerForm?.phase==='done'?false:answerTarget?(!current?.canAnswer||!data.canWrite||current.openId!==answerTarget.openId):!data.turns.some(t=>t.key===detailKey);
@@ -249,6 +278,7 @@ function card(value) {
     row.className = 'ask-detail'; row.title = label;
     box.append(row);
     if (!ask.paneOnly && ask.canAnswer && state.data.canWrite) box.append(answerButton(turn));
+    const paneAction=paneActions(turn);if(paneAction)box.append(paneAction);
     if (ask.stale) box.append(element('span','turn-meta','古い問いの可能性'));
     const due = deadlineView(ask.deadline,Date.now());
     if (due) box.append(deadlineNode(ask.deadline,due));

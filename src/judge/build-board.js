@@ -1,3 +1,4 @@
+import {paneSendView} from '../answer/pane-send.js';
 import {permissionView} from './permission-view.js';
 import {ticketFromBrief} from '../parse/ticket.js';
 import {prsFromSources} from '../parse/pr.js';
@@ -25,7 +26,7 @@ const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(sourc
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={}}={}) {
+export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -65,17 +66,13 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     const current = currentRequest(state.value);
     const currentReport = latestRequestReport(state.value, reports, current);
     const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport,reports:reports.value,records:taskSources.records});
-    // 同じ主担当への最近の配達中は、待ち受けが一度終了しても残りの回答を受け付ける。
-    const deliveryInProgress=Boolean(lead)&&(taskSources.records??[]).some(record=>{
-      const elapsed=Number(now)-Date.parse(record.answer?.at);
-      return !record.ambiguous&&record.open?.session===lead&&['answered','acked'].includes(askState(record))&&elapsed>=0&&elapsed<=600000;
-    });
     const legacy=legacyAnswers(taskSources.brief,state.value,reports.value,taskSources.records);
     for(const ask of questions.asks){
-      if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
       const record=taskSources.records?.find(r=>r.number===ask.number);
+      if(ask.paneOnly&&['waiting','error'].includes(ask.state))ask.paneSend=paneSendView({enabled:answerEnabled,ledgerReady:paneSends!==null,row,state:state.value,lead,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,attempt:paneSends?.get(`${row.id}:${ask.number}:${ask.openId}`)});
+      if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
       const eligibility=answerability({enabled:answerEnabled,row,state:state.value,lead,herdr,
-        ask:{...ask,open:record?.open,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number))},heartbeat:taskSources.heartbeat,deliveryInProgress,now});
+        ask:{...ask,open:record?.open,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number))}});
       ask.canAnswer=eligibility.ok;
       ask.answerBlocked=eligibility.ok?null:{code:eligibility.code,reason:eligibility.reason};
     }

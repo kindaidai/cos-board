@@ -1,0 +1,25 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+const api=await import('../src/answer/pane-send.js').catch(()=>null);
+export const agent={name:'DEMO-101',pane_id:'wD1:p1',workspace_id:'wD1',terminal_id:'term_demo',agent:'claude',agent_status:'idle',agent_session:'session-demo'};
+export const eligible=()=>({enabled:true,ledgerReady:true,row:{id:'DEMO-101',workspace:'wD1',ledgerStateRaw:'作業中'},state:{structureTrusted:true,workspace:'wD1',phase:'稼働',lead:{pane:agent.pane_id}},lead:agent.agent_session,herdr:{ok:true,agents:[agent]},ask:{number:1,protocol:2,state:'waiting',openId:'11111111-1111-4111-8111-111111111111',paneOnly:true,stale:false,rewritten:false},record:{open:{session:agent.agent_session}},mixedProtocol:false,taskId:'DEMO-101'});
+test('公開・記録・会話の条件を全て検査する',()=>{
+ assert.ok(api);assert.equal(api.paneSendEligibility(eligible()).ok,true);
+ for(const [code,patch] of [['disabled',{enabled:false}],['disabled',{ledgerReady:false}],['task_inactive',{state:{structureTrusted:false}}],['lead_missing',{herdr:{ok:true,agents:[]}}],['not_open',{ask:{...eligible().ask,protocol:1}}],['record_error',{ask:{...eligible().ask,error:'壊れた'}}],['open_stale',{record:{open:{session:'old'}}}],['mixed_protocol',{mixedProtocol:true}],['ask_changed',{ask:{...eligible().ask,rewritten:true}}],['not_waiting',{ask:{...eligible().ask,stale:true}}]])assert.equal(api.paneSendEligibility({...eligible(),...patch}).code,code);
+ for(const session of [undefined,'','other'])assert.equal(api.paneSendEligibility({...eligible(),herdr:{ok:true,agents:[{...agent,agent_session:session}]}}).code,'session_unknown');
+});
+test('tokenの全材料を結び、履歴を表示する',()=>{
+ assert.ok(api);const x={taskId:'DEMO-101',number:1,openId:'open',workspaceId:'wD1',paneId:agent.pane_id,terminalId:'term_demo',session:'session-demo'};const token=api.paneSendToken(x);assert.match(token,/^[a-f0-9]{64}$/);for(const key of Object.keys(x))assert.notEqual(api.paneSendToken({...x,[key]:String(x[key])+'2'}),token);
+ const view=api.paneSendView({...eligible(),attempt:{state:'unknown',at:new Date().toISOString(),moved:null}});assert.equal(view.sendable,false);assert.equal(view.code,'send_unknown');
+});
+
+test('buildBoard が pane-only の問いだけに検証済み paneSend を付ける',async t=>{
+ const {setup,question}=await import('./answer-helpers.js'),{writeFile}=await import('node:fs/promises'),{join}=await import('node:path');const {readSources}=await import('../src/io/read-sources.js'),{buildBoard}=await import('../src/judge/build-board.js'),{openAsk}=await import('../src/answer/operations.js');
+ const f=await setup(t);await writeFile(join(f.dir,'1.md'),question.replace('- 依頼:', '- 本人: pane\n- 依頼:'));await openAsk(f.args);
+ await writeFile(join(f.root,'ledger.md'),'## 進行中\n| ID | 状態 | 題 | workspace |\n| --- | --- | --- | --- |\n| DEMO-101 | 作業中 | デモ | wD1 |\n');await writeFile(join(f.dir,'../state.md'),'- 段階: 稼働\n- workspace: wD1\n- 主担当: 名前 DEMO-101 / pane wD1:p1 / セッションは lead\n');
+ const herdr={list:async kind=>({ok:true,stdout:JSON.stringify({result:kind==='agent'?{agents:[{...agent,agent_session:'lead-session'}]}:{workspaces:[{workspace_id:'wD1',number:1,label:'デモ'}]}})})};
+ const b=buildBoard(await readSources({cosRoot:f.root,herdr}),new Date(),{answerEnabled:true,paneSends:new Map()});const ask=b.columns.flatMap(c=>c.cards).find(c=>c.id==='DEMO-101').asks[0];assert.equal(ask.paneSend?.sendable,true);
+});
+
+test('配布する全ての pane-send モジュールが読み込める',async()=>{
+ const {readAssets}=await import('../src/io/read-sources.js');const assets=await readAssets();for(const name of ['pane-send-text.js','pane-send.js','pane-send-form.js','answer-form.js'])assert.match(assets['/'+name]?.body??'',/export /);
+});

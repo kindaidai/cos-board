@@ -176,3 +176,5 @@ a { color:var(--accent); }
 .permission-wrap { font-size:12px; color:var(--muted); }
 .permission-stale { color:var(--warn); }
 #detail #permission-actions .permission-focus:disabled { cursor:default; background:var(--soft); color:var(--muted); }
+
+.pane-send-preview{white-space:pre-wrap;overflow-wrap:anywhere;padding:.75rem;border:1px solid currentColor;border-radius:.25rem}#pane-send-form:empty{display:none}#pane-send-form textarea{width:100%;box-sizing:border-box}#pane-send-form button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px}

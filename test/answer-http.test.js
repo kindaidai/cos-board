@@ -41,7 +41,7 @@ test('offなら回答入口を閉じる',async t=>{const f=await fixture(t,{enab
 test('再読込後のopenIdと本文変更を拒否する',async t=>{
  const f=await fixture(t);let r=await f.post({...f.input,openId:'old'});assert.equal(r.status,409);assert.equal((await r.json()).reason,'open_mismatch');await writeFile(join(f.dir,'1.md'),'変更');r=await f.post();assert.equal(r.status,409);assert.equal((await r.json()).reason,'ask_changed');
 });
-for(const reason of ['no_waiter','lead_missing','ask_changed'])test(`再読込で ${reason} なら保存しない`,async t=>{
+for(const reason of ['lead_missing','ask_changed'])test(`再読込で ${reason} なら保存しない`,async t=>{
  const f=await fixture(t); // 判定はreadBoardの境界から返し、HTTPがそれを守ることを検証する
  const server=createApp({readBoard:async()=>({columns:[{cards:[{kind:'task',id:f.input.taskId,asks:[{number:1,openId:f.input.openId,canAnswer:false,answerBlocked:{code:reason,reason:'CoS の画面で答えてください'}}]}]}]}),answers:{enabled:true,token,submit:()=>{throw new Error('保存してはいけない');}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));const url=`http://127.0.0.1:${server.address().port}`;
  const r=await fetch(url+'/api/answer',{method:'POST',headers:{Origin:url,'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify(f.input)});assert.equal(r.status,409);assert.equal((await r.json()).reason,reason);
@@ -66,7 +66,19 @@ async function realFixture(t,{heartbeat=true}={}) {
 test('実際のboardを経由しても再送にanswerIdを返す',async t=>{
  const f=await realFixture(t);const first=await f.post();assert.equal(first.status,201);const id=(await first.json()).answer.answerId;const duplicate=await f.post();assert.equal(duplicate.status,409);assert.equal((await duplicate.json()).answer.answerId,id);
 });
-test('実ファイルのheartbeat欠落・期限切れと主担当消失を再検査する',async t=>{
- const f=await realFixture(t,{heartbeat:false});let r=await f.post();assert.equal(r.status,409);assert.equal((await r.json()).reason,'no_waiter');
- const {randomUUID}=await import('node:crypto');await writeFile(join(f.dir,'wait.json'),JSON.stringify({version:1,task:'DEMO-101',session:'lead-session',owner:randomUUID(),pid:123,startedAt:'2020-01-01T00:00:00Z',at:'2020-01-01T00:00:00Z'}));r=await f.post();assert.equal((await r.json()).reason,'no_waiter');f.noLead();r=await f.post();assert.equal((await r.json()).reason,'lead_missing');await assert.rejects(readFile(join(f.dir,'1.answer.json')),{code:'ENOENT'});
+test('待ち受けなしも記録でき、主担当消失は拒否する',async t=>{
+ const f=await realFixture(t,{heartbeat:false});const r=await f.post();assert.equal(r.status,201);assert.equal((await r.json()).waiter,'none');
+ assert.equal(JSON.parse(await readFile(join(f.dir,'1.answer.json'),'utf8')).by,'board');
+ const missing=await realFixture(t,{heartbeat:false});missing.noLead();const rejected=await missing.post();assert.equal(rejected.status,409);assert.equal((await rejected.json()).reason,'lead_missing');
+});
+
+for(const taskId of ['DEMO-101','cos'])for(const after of ['waiter消失','read失敗'])test(`waiterは保存前の観測を保つ: ${taskId} ${after}`,async t=>{
+ const f=await fixture(t);let saved=false,reads=0;
+ const server=createApp({answers:{enabled:true,token,submit:async()=>{saved=true;return {code:'ok',answer:{answerId:'12345678-demo',by:'board',at:new Date().toISOString(),choice:1,choiceText:'はい',note:''}};}},readBoard:async()=>{
+  reads++;if(saved&&after==='read失敗')throw Error('保存後にボードを読めない');
+  const target={kind:'task',id:taskId,waiter:{alive:!saved},asks:[{number:1,openId:f.input.openId,canAnswer:true}]};
+  return {drafts:[],columns:[{cards:taskId==='cos'?[]:[target]}],...(taskId==='cos'?{cosAsks:target}:{})};
+ },herdr:{},log:()=>{}});
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));const url=`http://127.0.0.1:${server.address().port}`;
+ const r=await fetch(url+'/api/answer',{method:'POST',headers:{Origin:url,'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify({...f.input,taskId})});assert.equal(r.status,201);assert.equal((await r.json()).waiter,'alive');assert.equal(saved,true);assert.equal(reads,1);
 });

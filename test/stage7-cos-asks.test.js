@@ -44,13 +44,13 @@ for(const [name,change] of [
 test('CoS 回答可否は共通ガードの順を保ち混在を見ない',()=>{
  assert.deepEqual(cosAnswerability(eligibility),{ok:true});assert.deepEqual(cosAnswerability({...eligibility,ask:{...eligibility.ask,mixedProtocol:true}}),{ok:true});
  assert.deepEqual(cosAnswerability({...eligibility,herdr:{...herdr,agents:[{...agent,agent_session:''}]}}),{ok:true});
- for(const [code,change] of [['disabled',{enabled:false}],['not_open',{ask:{protocol:1}}],['record_error',{ask:{...eligibility.ask,state:'error',error:'破損'}}],['open_stale',{ask:{...eligibility.ask,open:{session:'old'}}}],['ask_changed',{ask:{...eligibility.ask,rewritten:true}}],['already_answered',{ask:{...eligibility.ask,state:'answered'}}],['no_waiter',{heartbeat:null}]])assert.equal(cosAnswerability({...eligibility,...change}).code,code);
+ for(const [code,change] of [['disabled',{enabled:false}],['not_open',{ask:{protocol:1}}],['record_error',{ask:{...eligibility.ask,state:'error',error:'破損'}}],['open_stale',{ask:{...eligibility.ask,open:{session:'old'}}}],['ask_changed',{ask:{...eligibility.ask,rewritten:true}}],['already_answered',{ask:{...eligibility.ask,state:'answered'}}]])assert.equal(cosAnswerability({...eligibility,...change}).code,code);
  assert.equal(cosAnswerability({...eligibility,heartbeat:null,deliveryInProgress:true}).ok,true);
 });
 for(const [age,state,allowed] of [[0,'answered',true],[600000,'acked',true],[600001,'answered',false],[-1,'answered',false],[0,'applied',false]])test(`CoS 配達中 ${state} ${age}ms`,async t=>{
  const f=await cosFixture(t);await writeFile(join(f.dir,'2.md'),question);await ops.openAsk({...f.args,ask:2});await ops.putAnswer({...f.args,choice:1,now:new Date(+now-age)});
  if(['acked','applied'].includes(state))await ops.ackAnswer(f.args);if(state==='applied')await ops.markApplied(f.args);await rm(join(f.dir,'wait.json'));
- const ask=(await board(f.root)).cosAsks.asks.find(a=>a.number===2);assert.equal(ask.canAnswer,allowed);
+ const ask=(await board(f.root)).cosAsks.asks.find(a=>a.number===2);assert.equal(ask.canAnswer,true);
 });
 
 test('壊れた公開記録も確認を残し record_error と警告を出す',async t=>{

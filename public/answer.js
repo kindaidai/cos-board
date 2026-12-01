@@ -1,6 +1,7 @@
 const emptyNote=text=>/^[\s\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\p{Default_Ignorable_Code_Point}]*$/u.test(text);
 
 export function answerMessage(status,body,taskId) {
+  if(status===201&&body.waiter==='none')return taskId==='cos'?'記録しました。CoS が待ち受けていないので、CoS が見張りで気づいてから受け取ります':'記録しました。主担当が待ち受けていないので、CoS が知らせて受け取らせます';
   if(status===201)return `記録しました。${taskId==='cos'?'CoS が':'主担当が'}受け取ります`;
   if(status===409&&body.code==='already_answered') {
     const a=body.answer,who={board:'ボード',cos:'CoS',pane:'主担当',lead:'主担当'};

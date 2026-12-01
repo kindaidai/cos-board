@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import {createPaneSendLedger} from '../src/io/pane-send-ledger.js';
+import {join} from 'node:path';
 import {readTicketConfig} from '../src/io/ticket-config.js';
 import {createTurnWatch} from '../src/server/turn-watch.js';
 import {createToken,stateDirectory} from '../src/io/token.js';
@@ -29,13 +31,14 @@ try {
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos})});
+  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos})});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(options.port,'127.0.0.1',resolve);
   });
   // ポートを確保できた起動だけがトークンを更新する。初期化前のHTTPは待たせる。
   if(options.answers==='on')Object.assign(answers,await createToken(stateDirectory(),{port:server.address().port}));
+  if(answers.enabled)answers.paneSends=await createPaneSendLedger({directory:join(stateDirectory(),'pane-sends'),log:console.error});
   if(answers.reason)console.error(answers.reason);
   initialized();
   console.log(`http://127.0.0.1:${server.address().port}`);

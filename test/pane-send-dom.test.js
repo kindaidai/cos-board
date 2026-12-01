@@ -1,0 +1,43 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {setImmediate as tick} from 'node:timers/promises';
+class Element{constructor(tag){this.tagName=tag;this.children=[];this.listeners={};this.dataset={};this.classList={add(){},toggle(){}};this.textContent='';this.value='';}append(...n){this.children.push(...n);}replaceChildren(...n){this.children=n;}addEventListener(k,f){this.listeners[k]=f;}removeEventListener(k){delete this.listeners[k];}setAttribute(k,v){this[k]=v;}showModal(){this.open=true;}close(){this.open=false;this.listeners.close?.();}getBoundingClientRect(){return {left:10,right:100,top:10,bottom:100};}}
+const all=n=>[n,...n.children.flatMap(all)],button=(n,text)=>all(n).find(e=>e.tagName==='button'&&e.textContent===text);let serial=0;
+async function fixture(t,response={status:200,body:{sent:true,moved:true}}){
+ const nodes=Object.fromEntries(['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-title','detail-subtitle','detail-body','detail-stale','answer-form','pane-send-form'].map(k=>[k,new Element('div')]));
+ globalThis.document={hidden:false,createElement:t=>new Element(t),getElementById:k=>nodes[k],querySelectorAll:()=>[],addEventListener(){}};globalThis.window={addEventListener(){},location:{hash:'#token='+'b'.repeat(64),pathname:'/'},sessionStorage:{setItem(){}},history:{replaceState(){}},getSelection:()=>({isCollapsed:true})};t.after(()=>{delete globalThis.document;delete globalThis.window;});
+ const ask={number:1,file:'1.md',title:'確認',question:'選んでください',options:[],choices:[{id:1,text:'はい',recommended:false},{id:2,text:'いいえ',recommended:false}],body:'問いの全文',answered:false,paneOnly:true,canAnswer:false,openId:'open-demo',state:'waiting',paneSend:{sendable:true,token:'a'.repeat(64),paneId:'wD1:p1',workspaceId:'wD1',attempt:null}};
+ const turn={key:'ask:DEMO-101:1.md',kind:'ask',taskId:'DEMO-101',askFile:'1.md',label:'D1-1',title:'確認',summary:'確認',options:[],question:'選んでください',workspace:{id:'wD1',number:1},canFocus:false,paneOnly:true,leadPaneId:'wD1:p1'};
+ const card={kind:'task',id:'DEMO-101',title:'デモ',area:'',type:'',workspace:turn.workspace,badges:[],asks:[ask],state:'あなた待ち',ledgerState:'作業中',repos:[],prs:[],panes:[{paneId:'wD1:p1',name:'DEMO-101',role:'lead',status:'idle',agent:'claude'}],canFocus:false};
+ const data={canWrite:true,settings:{answers:'on'},generatedAt:new Date().toISOString(),ledger:{ok:true},alerts:[],drafts:[],columns:[{key:'your-turn',title:'あなたの番',available:true,cards:[card]}],turns:[turn]};const timers=[];let time=Date.now(),posted=[];
+ t.mock.method(Date,'now',()=>time);t.mock.method(globalThis,'setTimeout',(fn,ms)=>{const id={fn,ms};timers.push(id);return id;});t.mock.method(globalThis,'clearTimeout',id=>{const i=timers.indexOf(id);if(i>=0)timers.splice(i,1);});
+ t.mock.method(globalThis,'fetch',async(url,options)=>{if(url==='/api/pane-send'){posted.push(JSON.parse(options.body));if(response instanceof Error)throw response;if(typeof response==='function')return response();return {status:response.status,json:async()=>response.body};}return {ok:true,json:async()=>data};});
+ await import(`../public/board.js?pane-test=${serial++}`);for(let i=0;i<8;i++)await tick();
+ return {nodes,ask,data,posted,ready(){time+=400;for(const x of timers.filter(x=>x.ms===400))x.fn();},async poll(){const i=timers.findIndex(x=>x.ms===1000);timers.splice(i,1)[0]?.fn();for(let j=0;j<8;j++)await tick();}};
+}
+for(const start of ['turns','board'])test('共有送信を '+start+' から開き直す',async t=>{
+ const f=await fixture(t);button(f.nodes[start],'この pane へ送る').listeners.click({stopPropagation(){}});const form=f.nodes['pane-send-form'];f.ready();button(form,'1. はい').listeners.click();const pre=all(form).find(n=>n.tagName==='pre');button(form,'この文を打ち込む').listeners.click();for(let i=0;i<8;i++)await tick();assert.equal(f.posted.length,1);assert.equal(f.posted[0].text,pre.textContent);assert.equal(f.posted[0].token,'a'.repeat(64));f.nodes.detail.close();await f.poll();assert.ok(!button(f.nodes.board,'この pane へ送る'));assert.ok(all(f.nodes.turns).some(n=>n.textContent.includes('打ち込みました')));button(f.nodes[start==='turns'?'board':'turns'],start==='turns'?'【D1-1】確認':'全文').listeners.click({stopPropagation(){}});assert.ok(all(f.nodes['pane-send-form']).some(n=>n.textContent.includes('打ち込みました')));assert.equal(f.posted.length,1);
+});
+test('通信失敗後は定期更新と再表示でも再送させない',async t=>{const f=await fixture(t,Error('network'));button(f.nodes.turns,'この pane へ送る').listeners.click({stopPropagation(){}});f.ready();const form=f.nodes['pane-send-form'];button(form,'1. はい').listeners.click();button(form,'この文を打ち込む').listeners.click();for(let i=0;i<8;i++)await tick();await f.poll();assert.equal(button(form,'この文を打ち込む').disabled,true);assert.ok(all(form).some(n=>n.textContent.includes('分かりません')));});
+test('開いたあと token が変わったら旧入力を送らない',async t=>{const f=await fixture(t);button(f.nodes.turns,'この pane へ送る').listeners.click({stopPropagation(){}});f.ready();f.ask.paneSend.token='c'.repeat(64);await f.poll();assert.equal(button(f.nodes['pane-send-form'],'この文を打ち込む').disabled,true);assert.ok(all(f.nodes['pane-send-form']).some(n=>n.textContent.includes('変わりました')));});
+
+test('tokenが一度変わったモーダルは元に戻っても再確認が必要',async t=>{
+ const f=await fixture(t);button(f.nodes.turns,'この pane へ送る').listeners.click({stopPropagation(){}});f.ready();const form=f.nodes['pane-send-form'];button(form,'1. はい').listeners.click();
+ f.ask.paneSend.token='c'.repeat(64);await f.poll();f.ask.paneSend.token='a'.repeat(64);await f.poll();assert.equal(button(form,'この文を打ち込む').disabled,true);
+});
+
+for(const variant of ['permission','normal','cos','unpublished','no-token'])test('対象外にはpane送信を出さない '+variant,async t=>{
+ const f=await fixture(t);if(variant==='permission')f.data.turns[0].kind='permission';if(variant==='normal'||variant==='unpublished')delete f.ask.paneSend;if(variant==='cos')f.data.turns[0].taskId='cos';if(variant==='no-token')f.data.canWrite=false;
+ if(variant==='cos')f.data.columns[0].cards[0].id='cos';if(variant==='permission')delete f.ask.paneSend;
+ await f.poll();assert.equal(button(f.nodes.turns,'この pane へ送る'),undefined);assert.equal(button(f.nodes.board,'この pane へ送る'),undefined);
+});
+test('送信中はEscape・閉じるフォーム・外側で閉じない',async t=>{
+ let release;const f=await fixture(t,()=>new Promise(r=>release=r));button(f.nodes.turns,'この pane へ送る').listeners.click({stopPropagation(){}});f.ready();button(f.nodes['pane-send-form'],'1. はい').listeners.click();button(f.nodes['pane-send-form'],'この文を打ち込む').listeners.click();await tick();
+ for(const type of ['cancel','submit']){let prevented=false;f.nodes.detail.listeners[type]({preventDefault(){prevented=true;}});assert.equal(prevented,true);}
+ f.nodes.detail.listeners.pointerdown({target:f.nodes.detail,pointerId:1,clientX:0,clientY:0});f.nodes.detail.listeners.pointerup({target:f.nodes.detail,pointerId:1,clientX:0,clientY:0});assert.equal(f.nodes.detail.open,true);
+ release({status:200,json:async()=>({sent:true,moved:true})});for(let i=0;i<6;i++)await tick();
+});
+
+for(const start of ['turns','board'])test('詳細からも同じ送信欄を開く: '+start,async t=>{
+ const f=await fixture(t);button(f.nodes[start],start==='turns'?'全文':'【D1-1】確認').listeners.click({stopPropagation(){}});
+ const form=f.nodes['pane-send-form'];assert.ok(button(form,'この文を打ち込む'));assert.ok(all(f.nodes['detail-body']).some(n=>n.textContent.includes('下の『この pane へ送る』')));
+ f.ready();button(form,'1. はい').listeners.click();const text=all(form).find(n=>n.tagName==='pre').textContent;button(form,'この文を打ち込む').listeners.click();for(let i=0;i<8;i++)await tick();assert.equal(f.posted.length,1);assert.equal(f.posted[0].text,text);
+});

@@ -1,6 +1,6 @@
 import {COS_TASK_ID} from '../contract.js';
 import {taskAsks} from './task-asks.js';
-import {askState,heartbeatAlive} from '../answer/state.js';
+import {heartbeatAlive} from '../answer/state.js';
 import {cosAnswerability} from '../answer/answerability.js';
 
 // CoS は台帳や旧方式の回答印を持たず、公開した記録だけを扱う。
@@ -9,13 +9,9 @@ export function buildCosAsks({source,cos,herdr,now,enabled,reserved=false}) {
   const {records=[],heartbeat,lead:leadSource,asks}=source??{};
   const lead=leadSource?.kind==='text'?leadSource.text.split(/\r?\n/)[0].replace(/\s/g,''):null;
   const questions=taskAsks({asks,records,legacy:false});
-  const deliveryInProgress=Boolean(lead)&&records.some(record=>{
-    const elapsed=Number(now)-Date.parse(record.answer?.at);
-    return !record.ambiguous&&record.open?.session===lead&&['answered','acked'].includes(askState(record))&&elapsed>=0&&elapsed<=600000;
-  });
   for(const ask of questions.asks)if(['waiting','error'].includes(ask.state)) {
     const record=records.find(r=>r.number===ask.number);
-    const result=cosAnswerability({enabled,cos,lead,herdr,ask:{...ask,open:record?.open},heartbeat,deliveryInProgress,now});
+    const result=cosAnswerability({enabled,cos,lead,herdr,ask:{...ask,open:record?.open}});
     ask.canAnswer=result.ok;
     ask.answerBlocked=result.ok?null:{code:result.code,reason:result.reason};
   }

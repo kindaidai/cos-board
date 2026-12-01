@@ -52,10 +52,10 @@ test('未解決は200件を超えても全部読み、解決済みのキャッ�
 test('回答可否は列・依頼表の信頼性に依存せず、各ガードを順番に判定する',()=>{
  const args={enabled:true,row:{id:'DEMO-101',workspace:'wD1',ledgerStateRaw:'作業中'},state:{structureTrusted:true,workspace:'wD1',lead:{pane:'wD1:p1'},phase:'稼働',requestsTrusted:false},lead:'lead-session',herdr,ask:{protocol:2,state:'waiting',open:{session:'lead-session'},rewritten:false},heartbeat:{session:'lead-session',at:now.toISOString()},now};
  assert.deepEqual(answerability(args),{ok:true});
- const cases=[['disabled',{enabled:false}],['task_inactive',{row:{...args.row,ledgerStateRaw:'完了'}}],['lead_missing',{herdr:{...herdr,agents:[]}}],['not_open',{ask:{...args.ask,protocol:1}}],['open_stale',{ask:{...args.ask,open:{session:'old'}}}],['record_error',{ask:{...args.ask,state:'error',error:'壊れた'}}],['mixed_protocol',{ask:{...args.ask,mixedProtocol:true}}],['ask_changed',{ask:{...args.ask,rewritten:true}}],['already_answered',{ask:{...args.ask,state:'answered'}}],['no_waiter',{heartbeat:null}]];
+ const cases=[['disabled',{enabled:false}],['task_inactive',{row:{...args.row,ledgerStateRaw:'完了'}}],['lead_missing',{herdr:{...herdr,agents:[]}}],['not_open',{ask:{...args.ask,protocol:1}}],['open_stale',{ask:{...args.ask,open:{session:'old'}}}],['record_error',{ask:{...args.ask,state:'error',error:'壊れた'}}],['mixed_protocol',{ask:{...args.ask,mixedProtocol:true}}],['ask_changed',{ask:{...args.ask,rewritten:true}}],['already_answered',{ask:{...args.ask,state:'answered'}}]];
  for(const [code,change] of cases)assert.equal(answerability({...args,...change}).code,code);
  assert.equal(answerability({...args,enabled:false,heartbeat:null,herdr:{ok:false}}).code,'disabled');
- assert.equal(answerability({...args,heartbeat:null}).reason,'主担当が待ち受けていません。CoS の画面で答えてください');
+ assert.deepEqual(answerability({...args,heartbeat:null}),{ok:true});
 });
 test('protocol 2 の waiting はstaleにせず、期限順・答えの経過60秒を反映する',async t=>{
  const {root,dir,args}=await boardFixture(t);await ops.openAsk(args);await writeFile(join(dir,'../state.md'),stateText.replace('| 2 | 作業','| 3 | 作業'));await writeFile(join(dir,'../report.log'),'1\t2026-11-30T00:00:00Z\t3\tworking\twD1:p1\t作業');
@@ -103,5 +103,5 @@ for(const [name,age,status,session,allowed] of [
  if(status==='error')await writeFile(join(dir,'1.ack.json'),'{');
  if(session!=='lead-session'){const path=join(dir,'1.open.json');const open=JSON.parse(await readFile(path,'utf8'));await writeFile(path,JSON.stringify({...open,session}));}
  const b=buildBoard(await readSources({cosRoot:root,herdr:fakeHerdr}),now,{answerEnabled:true});const ask=cardOf(b).asks.find(a=>a.number===2);
- assert.equal(ask.canAnswer,allowed);assert.equal(ask.answerBlocked?.code??null,allowed?null:'no_waiter');
+ assert.equal(ask.canAnswer,true);assert.equal(ask.answerBlocked,null);
 });

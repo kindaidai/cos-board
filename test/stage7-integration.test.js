@@ -46,9 +46,9 @@ test('CoS POST は実ファイルに board で保存し、再送・openId違い�
  const input={taskId:'cos',ask:1,openId:b.cosAsks.asks[0].openId,choice:1,note:''};
  const post=body=>fetch(url+'/api/answer',{method:'POST',headers:{Origin:url,'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify(body??input)});
  let r=await post({...input,openId:'old'});assert.equal(r.status,409);assert.equal((await r.json()).reason,'open_mismatch');
- await rm(join(f.dir,'wait.json'));r=await post();assert.equal(r.status,409);assert.equal((await r.json()).reason,'no_waiter');
+ await rm(join(f.dir,'wait.json'));r=await post();assert.equal(r.status,201);assert.equal((await r.json()).waiter,'none');
  await writeFile(join(f.dir,'wait.json'),JSON.stringify({version:1,task:'cos',session:'cos-session',owner:'11111111-1111-4111-8111-111111111111',pid:123,startedAt:now.toISOString(),at:now.toISOString()}));
- r=await post();assert.equal(r.status,201);assert.equal(JSON.parse(await readFile(join(f.dir,'1.answer.json'),'utf8')).by,'board');
+ r=await post();assert.equal(r.status,409);assert.equal(JSON.parse(await readFile(join(f.dir,'1.answer.json'),'utf8')).by,'board');
  r=await post();assert.equal(r.status,409);assert.equal((await r.json()).code,'already_answered');
 });
 test('見張りは CoS の答えだけを45秒後に出し、working中と予約ID衝突では出さない',async t=>{

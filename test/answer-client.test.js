@@ -37,3 +37,11 @@ test('409は先に記録された回答の文言を保つ',()=>{
  assert.match(answerModule.answerMessage(409,{code:'already_answered',answer:{by:'cos',at:'2026-11-30',choiceText:'先の選択'}}),/CoS.*2026-11-30.*先の選択/);
  assert.equal(answerModule.answerMessage(409,{code:'not_answerable',error:'CoS の画面で答えてください'}),'CoS の画面で答えてください');
 });
+
+test('待ち受けの有無と宛先で記録後の案内を分ける',()=>{
+ for(const id of ['DEMO-101','cos'])for(const waiter of ['alive','none']){
+ const text=answerModule.answerMessage(201,{waiter},id);
+ assert.match(text,waiter==='none'?/待ち受けていない/:/受け取ります/);
+ if(id==='cos')assert.match(text,/CoS/);else assert.match(text,/主担当/);
+ }
+});
