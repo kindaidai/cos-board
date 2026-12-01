@@ -27,6 +27,8 @@ export function prSummary(prs=[],stages=[]) {
   const values=stages.filter(s=>urls.has(s.url)),mergeable=values.filter(s=>s.read==='ok'&&s.stage==='mergeable').length,errors=values.filter(s=>s.read==='error').length;
   return `PR ${prs.length} 件`+(mergeable?` · マージできる ${mergeable}`:'')+(errors?` · 読めない ${errors}`:'');
 }
+// 問い・許可のモーダルでは PR を畳む。PR 専用のモーダルでは開いたまま見せる。
+export function prFold(mode,count){return mode!=='prs'&&count>0;}
 export function detailReferences(board,target,opened) {
   const cards=[...(board.drafts??[]),...(board.columns??[]).flatMap(c=>c.cards??[])];
   const value=(target.mode==='prs'||target.mode==='ask'&&target.taskId!=='cos')?cards.find(c=>c.id===target.taskId):(board.turns??[]).find(t=>t.key===target.key);

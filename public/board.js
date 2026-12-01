@@ -1,4 +1,4 @@
-import {prStageView,prSummary,detailReferences} from './pr-view.js';
+import {prStageView,prSummary,prFold,detailReferences} from './pr-view.js';
 import {createPaneSendStore,paneSendState,submitPaneSend} from './pane-send.js';
 import {mountPaneSendForm} from './pane-send-form.js';
 import {renderPermission,permissionVersion} from './permission-view.js';
@@ -71,7 +71,7 @@ function closeActions(id, label) {
   } else actions.append(closeButton(`場所 ${label} を閉じる`,'arm',id,()=>closeController.arm(id)));
   return actions;
 }
-let detailTarget=null,openedReferences=null,referenceVersion=null;
+let detailTarget=null,openedReferences=null,referenceVersion=null,prFoldOpen=false;
 let detailKey=null,answerForm=null,answerTarget=null,permissionSnapshot=null;
 const tokenValue=()=>token;
 const paneSendStore=createPaneSendStore(),paneDrafts=new Map();
@@ -152,7 +152,7 @@ function openDetail(turn,answer=false) {
     addCopyButtons(body,document);
   }
   detailTarget={mode:turn.kind==='permission'?'permission':'ask',key:turn.key,taskId:turn.taskId};
-  openedReferences={ticket:turn.ticket??detailCard?.ticket??null,prs:turn.prs??detailCard?.prs??[]};
+  prFoldOpen=false;openedReferences={ticket:turn.ticket??detailCard?.ticket??null,prs:turn.prs??detailCard?.prs??[]};
   referenceVersion=null;
   renderReferences();
   detailKey=turn.key;
@@ -196,6 +196,13 @@ function renderReferences() {
   if(referenceVersion===version)return;
   referenceVersion=version;
   box.replaceChildren();
+  // 問いのモーダルでは PR の欄を件数だけに畳み、問いの中身を先に読ませる。
+  const fold=prFold(detailTarget.mode,references.prs.length)?element('details','pr-fold'):null;
+  if(fold){
+    fold.open=prFoldOpen;
+    fold.append(element('summary','',prSummary(references.prs,state.data.prStages)));
+    fold.addEventListener('toggle',()=>{prFoldOpen=fold.open;});
+  }
   items.forEach((reference,i)=>{
     if(!reference||typeof reference.url!=='string')return;
     const row=element('div','pr-reference'),link=element('a'),url=element('span','',reference.url);
@@ -209,8 +216,9 @@ function renderReferences() {
       row.append(steps);
       if(view.notes.length){const notes=element('ul','pr-notes');for(const note of view.notes)notes.append(element('li','',note));row.append(notes);}
     }
-    box.append(row);
+    (fold&&(i>0||!references.ticket)?fold:box).append(row);
   });
+  if(fold)box.append(fold);
 }
 function openPrDetail(card) {
   if(answerForm?.phase==='sending'||paneSending())return;

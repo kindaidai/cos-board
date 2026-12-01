@@ -189,3 +189,7 @@ a { color:var(--accent); }
 .pr-steps { display: flex; flex-wrap: wrap; gap: .35rem .8rem; padding: 0; list-style: none; color: var(--muted); font-size: .85rem; }
 .pr-steps .complete { font-weight: 600; }
 .pr-notes { padding-inline-start: 1.2rem; font-size: .9rem; text-wrap: pretty; }
+#detail-ticket { min-height:0; overflow:auto; }
+#detail:not(:has(#detail-body:empty)) #detail-ticket { max-height:35dvh; }
+#detail:has(#detail-body:empty) #detail-ticket { flex:1 1 auto; }
+.pr-fold > summary { cursor:pointer; padding-block:.4rem; color:var(--muted); }

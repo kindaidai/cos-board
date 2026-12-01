@@ -28,3 +28,11 @@ test('detail references follow card, draft, CoS and permission targets with open
  assert.deepEqual(detailReferences(board,{mode:'prs',taskId:'missing'},opened),opened);
  assert.deepEqual(detailReferences({drafts:[],columns:[{cards:[{id:'DEMO-2'}]}],turns:[]},{mode:'prs',taskId:'DEMO-2'},opened),{ticket:null,prs:[]});
 });
+
+test('問いと許可のモーダルでは PR の欄を畳み、PR 専用のモーダルでは開く',async()=>{
+ const {prFold}=await import('../public/pr-view.js');
+ assert.equal(prFold('ask',3),true);
+ assert.equal(prFold('permission',1),true);
+ assert.equal(prFold('ask',0),false);
+ assert.equal(prFold('prs',3),false);
+});
