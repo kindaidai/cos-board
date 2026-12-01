@@ -121,6 +121,43 @@ async function markDone(f, id) {
   await writeFile(path, text.replace(new RegExp(`(\\| ${id} \\|[^|]*\\|[^|]*\\|) [^|]+ \\|`), '$1 完了 |'));
 }
 const postClose = (f, body, headers = {}) => fetch(`${f.url}/api/close`,{method:'POST',headers:{'Content-Type':'application/json',...headers},body});
+async function completedRequest(t, summary) {
+  const agents = JSON.parse(await readFile(new URL('./fixtures/agents.json', import.meta.url), 'utf8'));
+  for (const agent of agents.result.agents) if (agent.workspace_id === 'w1AV') agent.agent_status = 'idle';
+  const f = await setup(t, {FAKE_HERDR_AGENTS:JSON.stringify(agents)});
+  const statePath = join(f.root, 'tasks/DEMO-101/state.md');
+  await writeFile(statePath, await readFile(statePath, 'utf8') + `| 2 | ${summary} | 送信済み | 15:50 |\n`);
+  const reportPath = join(f.root, 'tasks/DEMO-101/report.log');
+  await writeFile(reportPath, await readFile(reportPath, 'utf8') + '2\t2026-11-27T15:55:00+0900\t2\tdone\tw1AV:p1\t依頼を完了\n');
+  return f;
+}
+test('台帳が外部待ちでも片付けの完了報告で10dになったカードは閉じられる', async t => {
+  const f = await completedRequest(t, '閉じる前の片付け：workspace の整理');
+  const board = await (await fetch(`${f.url}/api/board`)).json();
+  assert.deepEqual(validateBoard(board), []);
+  const card = board.columns.flatMap(c => c.cards).find(c => c.id === 'DEMO-101');
+  assert.equal(card.ledgerStateRaw, '外部待ち');
+  assert.equal(card.rule, '10d');
+  assert.equal(card.state, '完了');
+  assert.equal(card.canClose, true);
+});
+test('closeは台帳が外部待ちでも10dで完了したタスクのworkspaceを閉じる', async t => {
+  const f = await completedRequest(t, '閉じる前の片付け：workspace の整理');
+  const response = await postClose(f, '{"workspaceId":"w1AV"}');
+  assert.equal(response.status, 204);
+  assert.deepEqual((await readCalls(f.calls)).filter(args => args[1] === 'close'), [['workspace','close','w1AV']]);
+});
+test('片付け以外の依頼の完了報告は10gでcanCloseが付かずcloseも拒否する', async t => {
+  const f = await completedRequest(t, '追加の修正');
+  const board = await (await fetch(`${f.url}/api/board`)).json();
+  const card = board.columns.flatMap(c => c.cards).find(c => c.id === 'DEMO-101');
+  assert.equal(card.ledgerStateRaw, '外部待ち');
+  assert.equal(card.rule, '10g');
+  assert.equal(card.canClose, false);
+  const response = await postClose(f, '{"workspaceId":"w1AV"}');
+  assert.equal(response.status, 409);
+  assert.ok(!(await readCalls(f.calls)).some(args => args[1] === 'close'));
+});
 test('台帳で完了したタスクのカードにだけ canClose が付く', async t => {
   const f = await setup(t);
   await markDone(f, 'DEMO-101');

@@ -82,10 +82,10 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
           result = await herdr.focus(id);
         }
       } else {
-        // キャッシュを使わず今の台帳と一覧で判定し、台帳で完了したタスクの workspace だけを閉じる。
+        // キャッシュを使わず今のボードの canClose で判定し、完了したタスクの workspace だけを閉じる。
         const current = await readBoard();
         const closable = current.columns.flatMap(c => c.cards).some(c => c.kind === 'task' && c.canClose && c.workspace?.id === id);
-        if (!closable) return send(res,409,{error:'閉じられるのは、台帳で完了したタスクの workspace だけです'});
+        if (!closable) return send(res,409,{error:'閉じられるのは、完了したタスクの workspace だけです'});
         result = await herdr.close(id);
         cached = null;
       }

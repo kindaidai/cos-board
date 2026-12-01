@@ -93,8 +93,8 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
       asks:questions.asks,askError:questions.askError, canFocus: decision.canFocus,
       waiter:{alive:heartbeatAlive(taskSources.heartbeat,lead,+now)},
       leadWorking:leadAgent({row,state:state.value,lead,herdr})?.agent_status===STATUS.WORKING,
-      // 閉じてよいのは、台帳で完了し、記録どおりの workspace が残っているタスクだけ
-      canClose: row.ledgerStateRaw === STATE.DONE && decision.canFocus, panes: herdr.ok ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
+      // 台帳または片付け完了（規則 10d）で完了し、記録どおりの workspace が残っているタスクだけ閉じられる
+      canClose: (row.ledgerStateRaw === STATE.DONE || decision.rule === '10d') && decision.canFocus, panes: herdr.ok ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
     if (decision.column === COLUMN.DRAFTS) board.drafts.push(card);
     else board.columns.find(c => c.key === decision.column).cards.push(card);
   }
