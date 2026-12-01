@@ -15,7 +15,7 @@ herdr agent list
 
 **一覧のどちらかが失敗したら（終了コードが 0 でない・JSON でない）、そこで止める。** 台帳は 1 行も変えず、取れなかったことを伝える。取得に成功して空だった場合と区別する。
 
-`ledger.md` を Read し、行ごとに次の表を上から当てる。最初に当たったものを採る。「主担当が居る」とは、`agent list` に名前が ID と同じ agent がちょうど 1 つあり、その `pane_id` と `workspace_id` が `state.md` の記録と同じで、`agent` が `claude` であること（`agent_session` が出ていれば、その値が `lead` と同じであることも見る）。
+`ledger.md` を Read し、行ごとに次の表を上から当てる。最初に当たったものを採る。「主担当が居る」とは、`agent list` に名前が ID と同じ agent がちょうど 1 つあり、その `pane_id` と `workspace_id` が `state.md` の記録と同じで、`agent` が `claude` であること（`agent_session` が出ていれば、その値が `lead` と同じであることも見る。Herdr の Claude Code 連携を入れてからは `{kind:'id', value:'<会話の ID>'}` の形で出るので、`.value` を比べる）。
 
 | 見えたもの | 状態 |
 | --- | --- |
