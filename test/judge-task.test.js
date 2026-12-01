@@ -213,3 +213,23 @@ test('規則13は未送信・送信中の依頼の札を既存の札と共に残
     assert.equal(r.badges.includes('未送信の依頼あり'),['未送信','送信中'].includes(delivery));
   }
 });
+test('判定 5a: 完了でも中止予定でもなくworkspaceが消えたら台帳の状態を変えずCoSの確認待ちにする', () => {
+  const d = input(); d.herdr.workspaces = []; d.herdr.agents = [];
+  const r = run(d);
+  assert.equal(r.rule, '5a'); assert.equal(r.state, '作業中'); assert.equal(r.basis, 'ledger');
+  assert.match(r.needsCheck, /workspace が閉じられた/);
+  d.row.ledgerStateRaw = 'あなた待ち'; assert.equal(run(d).state, 'あなた待ち');
+});
+test('判定 10h: 中止予定のdoneは片付けを送らず台帳の状態のままworkspaceが閉じられるのを待つ', () => {
+  const d = input(); d.state.phase = '中止予定';
+  const r = run(d);
+  assert.equal(r.rule, '10h'); assert.equal(r.state, '作業中'); assert.equal(r.basis, 'ledger');
+  assert.ok(r.badges.includes('中止'));
+  assert.match(r.needsCheck, /workspace が閉じられるのを待つ/);
+});
+test('中止予定でも未送信の依頼があれば10e、片付けの依頼のdoneなら10dを先に当てる', () => {
+  const d = input(); d.state.phase = '中止予定'; d.state.requests.push({number: 2, delivery: '未送信'});
+  assert.equal(run(d).rule, '10e');
+  const c = input(); c.state.phase = '中止予定'; cleanup(c);
+  assert.equal(run(c).rule, '10d');
+});

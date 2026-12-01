@@ -27,6 +27,7 @@ export function judgePanes({row, state, reports, panes, agentsPartial=false}) {
     if (state.requests.some(r => [DELIVERY.UNSENT, DELIVERY.SENDING].includes(r.delivery))) return stay('10e', '完了報告はあるが未送信の依頼がある', {badges: ['未送信の依頼あり']});
     const cleanup = state.requests.find(r => r.number === current)?.summary?.startsWith(CLEANUP_REQUEST_PREFIX);
     if (cleanup) return stay('10d', '閉じる前の片付けの依頼が完了し、未送信の依頼もない', {state: STATE.DONE, basis: 'report'});
+    if (state.phase === PHASE.CANCEL) return stay('10h', '中止の依頼が完了。片付けは送らず workspace が閉じられるのを待つ', {needsCheck: '中止予定: workspace が閉じられるのを待つ', badges: ['中止']});
     return stay('10g', '作業の依頼が完了。CoS が閉じる前の片付けを送るまで作業中', {state: STATE.WORKING, basis: 'report'});
   }
   const reason = `全部の pane が止まっているが、${current ? `依頼 ${current} の報告が working のまま（または無い）` : '現在の依頼が無い'}`;
@@ -45,6 +46,7 @@ export function judgeTask({row, state, reports, lead, herdr, asks = [], now}) {
   else if (!aligned) result = stay('3', 'workspace の記録が食い違う', {needsCheck: 'workspace の記録が食い違う'});
   else if ((row.ledgerStateRaw === STATE.DONE || state.phase === PHASE.CANCEL) && !present) result = stay('4', 'workspace が無く片付け待ち', {column: COLUMN.DONE, badges: state.phase === PHASE.CANCEL ? ['片付け待ち', '中止'] : ['片付け待ち']});
   else if (row.ledgerStateRaw === STATE.DONE) result = stay('5', '台帳で完了しており workspace が残っている');
+  else if (!present) result = stay('5a', '作業の途中で workspace が閉じられた', {needsCheck: 'workspace が閉じられた（片付け済みにするか迷子として立て直すかを CoS が聞く）'});
   else if(herdr.agentsPartial)result=judgePanes({row,state,reports,panes:herdr.agents.filter(a=>a.workspace_id===row.workspace),agentsPartial:true});
   else if (typeof lead !== 'string' || !lead.trim()) result = stay('6', 'lead が読めない', {needsCheck: 'lead が読めない'});
   else {

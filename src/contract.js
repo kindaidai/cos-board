@@ -37,7 +37,7 @@ export const LIMITS = Object.freeze({slackFeedFiles:14, slackFeedBytes:1048576, 
 /** @typedef {{readable:true,mayWrap:boolean,tool:string,origin:string|null,description:string[],command:string[],notice:string[],question:string,options:{number:number,text:string,kind:'once'|'widen'|'deny'}[]}|{readable:false,reason:string,lines:string[]}} Permission */
 /** @typedef {{form:'question'|'work'|null,paneOnly:boolean,leadPaneId:string|null,permission:Permission|null,permissionSeq?:number|null,key:string,ticket:Ticket|null,prs:PullRequest[],label:string|null,deadline:string|null,canAnswer:boolean,openId:string|null,answerBlocked:string|null,kind:TurnKind,taskId:string|null,title:string,summary:string,question:string,options:string[],workspace:{id:string,number:number|null}|null,paneId:string|null,askFile:string|null,canFocus:boolean,direct:boolean,since:string|null,sinceSource:'file'|'report'|'ledger'|'observed'|null}} Turn */
 export const ROLE = Object.freeze({LEAD:'lead', SIBLING:'sibling', OTHER:'other'});
-export const SYNC_SECTION_SHA256 = '10d2eb95b35de633ca1ef8fdf1f99bdd715fc7b226d0699d61063ce0a8ab3048';
+export const SYNC_SECTION_SHA256 = '4efd2b9e0dcd9b47b480ed7716627c3b6591e37496e3abbdf6b3544f45d984a4';
 /** @typedef {{ok:true}|{ok:false,kind:'changed',section:'1. 同期する'}|{ok:false,kind:'unreadable',reason:'ファイルが無い'|'通常のファイルでない'|'節が無い'|'読み取りエラー'}} SkillMonitorResult */
 /** @param {SkillMonitorResult} result @returns {string|null} */
 export function skillWarning(result) {
