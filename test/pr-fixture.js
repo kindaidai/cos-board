@@ -1,0 +1,4 @@
+export const url='https://github.com/example/demo-backend/pull/12';
+export const status=(extra={})=>({state:'open',draft:false,coderabbit:'reviewed',copilot:'reviewed',ci:'success',conflict:'clean',botThreads:0,humanThreads:0,threadsTruncated:false,...extra});
+export const node=(extra={})=>({state:'OPEN',isDraft:false,mergeable:'MERGEABLE',reviews:{pageInfo:{hasPreviousPage:false},nodes:[{state:'COMMENTED',author:{login:'coderabbitai',__typename:'Bot'}}]},reviewRequests:{pageInfo:{hasNextPage:false},nodes:[]},reviewThreads:{totalCount:0,nodes:[]},commits:{nodes:[{commit:{statusCheckRollup:{state:'SUCCESS'}}}]},...extra});
+export const response=(nodes=[node()],extra={})=>({stdout:JSON.stringify({data:{rateLimit:{cost:1,remaining:5000,resetAt:'2026-12-01T01:00:00Z'},...Object.fromEntries(nodes.map((n,i)=>['p'+i,n===null?null:{pullRequest:n}]))},...extra}),stderr:'',exitCode:0});

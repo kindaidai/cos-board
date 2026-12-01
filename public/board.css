@@ -180,3 +180,12 @@ a { color:var(--accent); }
 #detail #permission-actions .permission-focus:disabled { cursor:default; background:var(--soft); color:var(--muted); }
 
 .pane-send-preview{white-space:pre-wrap;overflow-wrap:anywhere;padding:.75rem;border:1px solid currentColor;border-radius:.25rem}#pane-send-form:empty{display:none}#pane-send-form textarea{width:100%;box-sizing:border-box}#pane-send-form button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px}
+
+#detail-ticket .pr-reference { padding-block: .65rem; border-bottom: 1px solid var(--soft); }
+.pr-headline { margin: .6rem 0 .35rem; font-weight: 600; text-wrap: balance; }
+.pr-headline.accent { color: var(--accent); }
+.pr-headline.warn { color: var(--warn); background: var(--warn-bg); }
+.pr-headline.muted { color: var(--muted); }
+.pr-steps { display: flex; flex-wrap: wrap; gap: .35rem .8rem; padding: 0; list-style: none; color: var(--muted); font-size: .85rem; }
+.pr-steps .complete { font-weight: 600; }
+.pr-notes { padding-inline-start: 1.2rem; font-size: .9rem; text-wrap: pretty; }

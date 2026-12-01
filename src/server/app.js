@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
 
-export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
+export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
   const sending=new Set();
   let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
@@ -43,6 +43,7 @@ export function createApp({readBoard, herdr, terminal, assets = {}, now = Date.n
       if (req.method === 'GET' && path === '/api/board') {
         // ボードのキャッシュを汚さず、SKILLの更新はHTTP取得ごとに確認する。
         const [value, skill] = await Promise.all([board(), checkSkill?.()]);
+        try { onBoard?.(value); } catch {}
         const message = skillWarning(skill);
         return send(res,200,{...value,...(message?{alerts:[...value.alerts,{level:'warn',message}]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
       }

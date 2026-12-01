@@ -43,11 +43,29 @@ export function skillWarning(result) {
 /** @typedef {{workspaceId:string, paneId?:string}} FocusTarget */
 /** @typedef {{key:string,url:string}} Ticket */
 /** @typedef {{label:string,url:string}} PullRequest */
+/** @typedef {{state:'open'|'merged'|'closed',draft:boolean,coderabbit:'reviewed'|'none'|'unknown',copilot:'reviewed'|'requested'|'none'|'unknown',ci:'success'|'pending'|'failure'|'none',conflict:'clean'|'conflicting'|'unknown',botThreads:number,humanThreads:number,threadsTruncated:boolean}} PrStatus */
+/** @typedef {'draft'|'conflict'|'conflict-unknown'|'ci-failure'|'ci-pending'|'bot-threads'|'threads-unknown'} PrBlocker */
+/** @typedef {{url:string,read:'ok'|'stale'|'loading'|'error'|'off',readReason:string|null,checkedAt:string|null,github:PrStatus|null,settled:boolean,stage:'unknown'|'review'|'settle'|'blocked'|'mergeable'|'merged'|'closed',blockers:PrBlocker[]}} PrStage */
+/** @param {PrStatus|null} github @param {boolean} settled @returns {{stage:PrStage['stage'],blockers:PrBlocker[]}} */
+export function prStageOf(github,settled) {
+  if(!github)return {stage:'unknown',blockers:[]};
+  if(github.state!=='open')return {stage:github.state,blockers:[]};
+  const blockers=[];
+  if(github.draft)blockers.push('draft');
+  if(github.conflict==='conflicting')blockers.push('conflict');
+  if(github.conflict==='unknown')blockers.push('conflict-unknown');
+  if(github.ci==='failure')blockers.push('ci-failure');
+  if(github.ci==='pending')blockers.push('ci-pending');
+  if(github.botThreads>0)blockers.push('bot-threads');
+  if(github.threadsTruncated)blockers.push('threads-unknown');
+  const stage=settled?(blockers.length?'blocked':'mergeable'):(github.coderabbit==='none'||github.copilot==='requested'?'review':'settle');
+  return {stage,blockers};
+}
 /** @typedef {{kind:'task', ticket:Ticket|null, waiter:{alive:boolean},leadWorking:boolean, currentRequest:number|null, diagnostics:string[], id:string, title:string, area:string, type:string, repos:string[], prs:PullRequest[], nextAction:string, state:LedgerState|null, ledgerState:LedgerState|null, ledgerStateRaw:string, basis:'herdr'|'report'|'ledger'|'ask', rule:string, reason:string, needsCheck:string|null, badges:string[], latestReport:Report|null, latestNote:Report|null, updatedAt:string|null, updatedSource:'ledger'|'report'|null, ledgerUpdatedRaw:string, workspace:{id:string,number:number|null,present:boolean|null}|null, canFocus:boolean, canClose:boolean, panes:Pane[],asks:Ask[],askError:string|null}} TaskCard */
 /** @typedef {{kind:'session', workspace:{id:string,number:number,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
 /** @typedef {{asks:Ask[],error:string|null,needsCheck:string|null,waiter:{alive:boolean}}} CosAsks */
-/** @typedef {{cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
+/** @typedef {{prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
 
 const nullable = (check) => (v, p, errors) => v === null || check(v, p, errors);
 const scalar = (test, label) => (v, p, errors) => test(v) || (errors.push(`${p}: ${label}`), false);
@@ -80,6 +98,16 @@ const prs = (v,p,e) => {
   array(scalar(item=>Boolean(item && typeof item.label==='string' && prFromUrl(item.url)?.label===item.label),'PRが不正'))(v,p,e);
   if(Array.isArray(v) && (v.length>5 || new Set(v.map(item=>item?.url)).size!==v.length))e.push(p+': PRは重複なしで5件まで');
 };
+const prStatus = object({state:enumeration(['open','merged','closed']),draft:boolean,coderabbit:enumeration(['reviewed','none','unknown']),copilot:enumeration(['reviewed','requested','none','unknown']),ci:enumeration(['success','pending','failure','none']),conflict:enumeration(['clean','conflicting','unknown']),botThreads:integer,humanThreads:integer,threadsTruncated:boolean});
+const prStageShape=object({url:scalar(v=>Boolean(prFromUrl(v)),'PR URL が不正'),read:enumeration(['ok','stale','loading','error','off']),readReason:nullable(string),checkedAt:nullable(timestamp),github:nullable(prStatus),settled:boolean,stage:enumeration(['unknown','review','settle','blocked','mergeable','merged','closed']),blockers:array(enumeration(['draft','conflict','conflict-unknown','ci-failure','ci-pending','bot-threads','threads-unknown']))});
+function validatePrStage(v,p,e) {
+  prStageShape(v,p,e);
+  if(!v)return;
+  const expected=prStageOf(v.github,v.settled);
+  if(v.stage!==expected.stage||JSON.stringify(v.blockers)!==JSON.stringify(expected.blockers))e.push(p+': stage と blockers が不整合');
+  if((v.github===null)!==(v.checkedAt===null))e.push(p+': checkedAt と github が不整合');
+  if(['ok','stale'].includes(v.read)&&(!v.github||v.readReason!==null)||['loading','off'].includes(v.read)&&(v.github!==null||v.readReason!==null)||v.read==='error'&&!(typeof v.readReason==='string'&&v.readReason.trim()))e.push(p+': read と取得結果が不整合');
+}
 const permission = nullable((v,p,e)=>{
   if(!object({readable:boolean})(v,p,e))return;
   if(v.readable===false) {
@@ -116,6 +144,12 @@ export function validateBoard(board) {
     columns: array(object({key: enumeration(COLUMNS.map(([key]) => key)), title: string, available: boolean, cards: array(card)}))})(board, 'board', errors);
   if (Array.isArray(board?.columns) && (board.columns.length !== COLUMNS.length || board.columns.some((column, i) => column?.key !== COLUMNS[i]?.[0]))) errors.push('board.columns: 6 列を規定の順で指定');
   if (Array.isArray(board?.turns) && new Set(board.turns.map(t=>t?.key)).size !== board.turns.length) errors.push('board.turns: キーが重複');
+  if(board?.prStages!==undefined){
+    array(validatePrStage)(board.prStages,'board.prStages',errors);
+    const cards=[...(board.drafts??[]),...(board.columns??[]).flatMap(c=>c.cards??[])];
+    const urls=[...new Set(cards.flatMap(c=>(c.prs??[]).map(p=>p.url)))].sort();
+    if(JSON.stringify(board.prStages?.map?.(s=>s?.url))!==JSON.stringify(urls))errors.push('board.prStages: URL の集合または順番が不整合');
+  }
   return errors;
 }
 

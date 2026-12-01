@@ -1,3 +1,5 @@
+import {mergeVerdicts, settledUrls} from './pr-marks.js';
+import {prStage} from './pr-stage.js';
 import {paneSendView} from '../answer/pane-send.js';
 import {permissionView} from './permission-view.js';
 import {ticketFromBrief} from '../parse/ticket.js';
@@ -26,7 +28,7 @@ const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(sourc
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null}={}) {
+export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,prStatuses=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -55,6 +57,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
       prompt:a.agent_status === STATUS.BLOCKED ? (sources.prompts?.[a.pane_id]?.ok ? {ok:true,...parsePromptScreen(sources.prompts[a.pane_id].stdout)} : {ok:false,reason:sources.prompts?.[a.pane_id]?.reason ?? '画面未読'}) : null,
       blockedSince:a.agent_status === STATUS.BLOCKED ? sources.blockedSince?.[a.pane_id] ?? null : null, cwd, title:a.terminal_title_stripped};
   }).sort((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || a.paneId.localeCompare(b.paneId, 'en', {numeric:true}));
+  const verdicts=[];
   for (const row of ledger.value?.rows ?? []) {
     const taskSources = sources.tasks?.[row.id] ?? {};
     const state = parseFile(taskSources.state, parseTaskState, 'state.md');
@@ -66,6 +69,8 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     const current = currentRequest(state.value);
     const currentReport = latestRequestReport(state.value, reports, current);
     const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport,reports:reports.value,records:taskSources.records});
+    const marks=mergeVerdicts({asks:questions.asks,files:taskSources.asks?.files});
+    verdicts.push(...marks);
     const legacy=legacyAnswers(taskSources.brief,state.value,reports.value,taskSources.records);
     for(const ask of questions.asks){
       const record=taskSources.records?.find(r=>r.number===ask.number);
@@ -78,7 +83,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     }
     const decision = judgeTask({row, state: state.value, reports, lead, herdr, asks:questions.asks, now});
     const workspace = byWorkspace.get(row.workspace);
-    const card = {kind: 'task', ticket:ticketFromBrief(taskSources.brief?.text,row.area,ticketBaseUrl), currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: prsFromSources(row.prs,reports.value.at(-1)?.text,prRepos),
+    const card = {kind: 'task', ticket:ticketFromBrief(taskSources.brief?.text,row.area,ticketBaseUrl), currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: prsFromSources(row.prs,reports.value.at(-1)?.text,prRepos,{first:marks.filter(m=>m.waiting).sort((a,b)=>a.number-b.number).map(m=>m.url),last:marks.filter(m=>!m.waiting).sort((a,b)=>b.number-a.number).map(m=>m.url)}),
       nextAction: row.nextAction, state: decision.state, ledgerState: Object.values(STATE).includes(row.ledgerStateRaw) ? row.ledgerStateRaw : null,
       ledgerStateRaw: row.ledgerStateRaw, basis: decision.basis, rule: decision.rule, reason: decision.reason, needsCheck: decision.needsCheck, badges: decision.badges,
       latestReport: reports.value.findLast(r => r.state !== REPORT.NOTE) ?? null, latestNote: reports.value.findLast(r => r.state === REPORT.NOTE) ?? null,
@@ -114,6 +119,9 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
   board.cosAsks=buildCosAsks({source:sources.cos,cos:{pane:cos.value,session:parseCosSession(sources.cosState?.text??'')},herdr,now,enabled:answerEnabled,reserved:ledger.value?.rows.some(r=>r.id===COS_TASK_ID)});
   for(const message of [board.cosAsks.error,board.cosAsks.needsCheck])if(message)board.alerts.push({level:'warn',message:'CoS の確認: '+message});
   board.turns=buildTurns([...board.drafts,...board.columns.flatMap(c=>c.cards)],now,{cosAsks:board.cosAsks,cos:board.cos});
+  const settled=settledUrls(verdicts);
+  const urls=[...new Set([...board.drafts,...board.columns.flatMap(c=>c.cards)].flatMap(c=>(c.prs??[]).map(p=>p.url)))].sort();
+  board.prStages=urls.map(url=>prStage({url,entry:prStatuses?.entries.get(url),problem:prStatuses?.problem,enabled:prStatuses!==null,settled:settled.has(url),now}));
   const errors = validateBoard(board);
   if (errors.length) throw new Error(`ボードの契約違反: ${errors.join(' / ')}`);
   return board;

@@ -9,6 +9,8 @@ import { createRecordCache } from '../src/answer/store.js';
 import { createScreenCache } from '../src/io/screen-cache.js';
 import { createBlockedWatch } from '../src/io/blocked-watch.js';
 import { parseOptions } from '../src/io/options.js';
+import {createGh,resolveGh} from '../src/io/gh-cli.js';
+import {createPrWatch} from '../src/io/pr-watch.js';
 import { createHerdr } from '../src/io/herdr-cli.js';
 import { readSources, readAssets } from '../src/io/read-sources.js';
 import { buildBoard } from '../src/judge/build-board.js';
@@ -28,10 +30,12 @@ try {
   const screenCache = createScreenCache();
   const recordCache = createRecordCache();
   const herdr = createHerdr({path:options.herdrPath});
+  const ghPath=resolveGh({option:options.ghPath});
+  const prWatch=ghPath?createPrWatch({gh:createGh({path:ghPath}),log:console.error}):null;
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos})});
+  const server = createApp({onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null})});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(options.port,'127.0.0.1',resolve);

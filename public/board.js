@@ -1,3 +1,4 @@
+import {prStageView,prSummary,detailReferences} from './pr-view.js';
 import {createPaneSendStore,paneSendState,submitPaneSend} from './pane-send.js';
 import {mountPaneSendForm} from './pane-send-form.js';
 import {renderPermission,permissionVersion} from './permission-view.js';
@@ -70,6 +71,7 @@ function closeActions(id, label) {
   } else actions.append(closeButton(`場所 ${label} を閉じる`,'arm',id,()=>closeController.arm(id)));
   return actions;
 }
+let detailTarget=null,openedReferences=null,referenceVersion=null;
 let detailKey=null,answerForm=null,answerTarget=null,permissionSnapshot=null;
 const tokenValue=()=>token;
 const paneSendStore=createPaneSendStore(),paneDrafts=new Map();
@@ -106,7 +108,7 @@ dialog.addEventListener('pointerup',event=>{
 dialog.addEventListener('pointercancel',()=>{outsidePointer=null;});
 dialog.addEventListener('cancel',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
 dialog.addEventListener('submit',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
-dialog.addEventListener('close',()=>{paneForm?.destroy();paneForm=null;paneTarget=null;answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;});
+dialog.addEventListener('close',()=>{paneForm?.destroy();paneForm=null;paneTarget=null;answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;detailTarget=null;openedReferences=null;referenceVersion=null;});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
 function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton(turn.form==='work'?'進める':'答える','turn-answer',turn.key,()=>openDetail(turn,true));}
@@ -149,17 +151,10 @@ function openDetail(turn,answer=false) {
     body.replaceChildren(...guidance,...body.children);
     addCopyButtons(body,document);
   }
-  const ticket=turn.ticket??detailCard?.ticket??state.data.turns.find(t=>t.key===turn.key)?.ticket;
-  const prs=turn.prs??detailCard?.prs??state.data.turns.find(t=>t.key===turn.key)?.prs??[];
-  const ticketBox=document.getElementById('detail-ticket');
-  if(ticketBox){
-    ticketBox.replaceChildren();
-    for(const reference of [...(ticket?[{label:ticket.key,url:ticket.url}]:[]),...prs]){
-      const row=element('div');const link=element('a');const url=element('span','',reference.url);
-      link.append(element('span','',reference.label+' '),url);link.href=reference.url;link.target='_blank';link.rel='noopener noreferrer';
-      row.append(link,copyButton(url,document));ticketBox.append(row);
-    }
-  }
+  detailTarget={mode:turn.kind==='permission'?'permission':'ask',key:turn.key,taskId:turn.taskId};
+  openedReferences={ticket:turn.ticket??detailCard?.ticket??null,prs:turn.prs??detailCard?.prs??[]};
+  referenceVersion=null;
+  renderReferences();
   detailKey=turn.key;
   if(detailAsk){const due=deadlineView(detailAsk.deadline,Date.now()),subtitle=document.getElementById('detail-subtitle');const prefix=content.subtitle+(turn.label?' · 【'+turn.label+'】':'');subtitle.textContent=prefix+(due?' · '+due.text:'');if(due){subtitle.dataset.deadline=detailAsk.deadline;subtitle.dataset.deadlinePrefix=prefix;}}
   if(answer){
@@ -189,6 +184,47 @@ function openDetail(turn,answer=false) {
     }});
   }
   document.getElementById('detail').showModal();
+}
+function renderReferences() {
+  const box=document.getElementById('detail-ticket');
+  if(!box||!detailTarget)return;
+  const references=detailReferences(state.data,detailTarget,openedReferences);
+  const stages=new Map((state.data.prStages??[]).map(s=>[s.url,s]));
+  const items=[...(references.ticket?[{label:references.ticket.key,url:references.ticket.url}]:[]),...references.prs];
+  const views=items.map(reference=>prStageView(stages.get(reference?.url)));
+  const version=JSON.stringify([items,views]);
+  if(referenceVersion===version)return;
+  referenceVersion=version;
+  box.replaceChildren();
+  items.forEach((reference,i)=>{
+    if(!reference||typeof reference.url!=='string')return;
+    const row=element('div','pr-reference'),link=element('a'),url=element('span','',reference.url);
+    link.append(element('span','',reference.label+' '),url);link.href=reference.url;link.target='_blank';link.rel='noopener noreferrer';
+    row.append(link,copyButton(url,document));
+    const view=views[i];
+    if(view){
+      row.append(element('p','pr-headline '+view.tone,view.headline));
+      const steps=element('ol','pr-steps');
+      for(const step of view.steps)steps.append(element('li',step.done?'complete':'',step.text));
+      row.append(steps);
+      if(view.notes.length){const notes=element('ul','pr-notes');for(const note of view.notes)notes.append(element('li','',note));row.append(notes);}
+    }
+    box.append(row);
+  });
+}
+function openPrDetail(card) {
+  if(answerForm?.phase==='sending'||paneSending())return;
+  paneForm?.destroy();paneForm=null;paneTarget=null;document.getElementById('pane-send-form')?.replaceChildren();
+  answerForm?.destroy();answerForm=null;answerTarget=null;document.getElementById('answer-form')?.replaceChildren();
+  permissionSnapshot=null;
+  const actions=document.getElementById('permission-actions');if(actions){actions.replaceChildren();actions.hidden=true;}
+  detailKey=null;detailTarget={mode:'prs',taskId:card.id};
+  openedReferences={ticket:card.ticket??null,prs:card.prs??[]};referenceVersion=null;
+  document.getElementById('detail-title').textContent='PR の段階';
+  const subtitle=document.getElementById('detail-subtitle');subtitle.textContent=card.title+' · '+card.id;
+  delete subtitle.dataset.deadline;delete subtitle.dataset.deadlinePrefix;
+  document.getElementById('detail-body').replaceChildren();document.getElementById('detail-stale').textContent='';
+  renderReferences();dialog.showModal();
 }
 function detailButton(turn,label,scope='list') {
   return closeButton(label,'turn-detail',scope+':'+turn.key,()=>openDetail(turn));
@@ -246,6 +282,10 @@ function renderTurns(data,connected) {
   section.classList.toggle('stale',connected===false);
   updatePaneForm();
   if (document.getElementById('detail').open && !permissionSnapshot) {
+    if(detailTarget?.mode==='prs'){
+      document.getElementById('detail-stale').textContent=cards(data).some(c=>c.id===detailTarget.taskId)?'':'このタスクはもうありません';
+      return;
+    }
     const current=answerTarget?findAsk(data,{taskId:answerTarget.taskId,askFile:answerTarget.file}).ask:null;
     const stale=answerForm?.phase==='done'?false:answerTarget?(!current?.canAnswer||!data.canWrite||current.openId!==answerTarget.openId):!data.turns.some(t=>t.key===detailKey);
     document.getElementById('detail-stale').textContent=stale?'この項目はもう待ちではありません':'';
@@ -286,6 +326,7 @@ function card(value) {
     box.addEventListener('click',event=>{event.stopPropagation();openDetail(turn);});
     article.append(box);
   }
+  if(isTask&&value.prs?.length)article.append(closeButton(prSummary(value.prs,state.data.prStages),'pr-detail',value.id,()=>openPrDetail(value)));
   const canFocus = isTask ? value.canFocus : true;
   const cardId = isTask ? value.id : value.workspace.id;
   const panes = element('ul','panes');
@@ -348,6 +389,7 @@ function render({data,fetchedAt,connected}) {
     section.append(...column.cards.map(card)); return section;
   }));
   renderTurns(data,connected);
+  if(dialog.open)renderReferences();
   document.title = `(${data.turns.length}) CoS ボード`;
   addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
   if (focusedId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === focusedId)?.focus({preventScroll:true});

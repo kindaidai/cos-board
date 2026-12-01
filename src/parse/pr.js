@@ -9,13 +9,22 @@ export function prFromUrl(url) {
   return match ? {label:`${match[2]}#${match[3]}`,url} : null;
 }
 /** @returns {{label:string,url:string}[]} */
-export function prsFromSources(refs=[],text='',repos={}) {
-  const urls=new Set();
+export function prsFromSources(refs=[],text='',repos={}, {first=[],last=[]}={}) {
+  const urls=new Set(first.filter(url=>prFromUrl(url)));
   for(const ref of refs) {
     const match=/^([^#\s]+)#([1-9]\d{0,6})$/.exec(ref);
     const base=match && Object.hasOwn(repos,match[1]) && repos[match[1]];
     if(validPrBase(base))urls.add(base+match[2]);
   }
   for(const match of (text??'').matchAll(reportPattern))urls.add(match[1]);
+  for(const url of last)if(prFromUrl(url))urls.add(url);
   return [...urls].slice(0,5).map(prFromUrl);
+}
+
+export function prParts(url) {
+  const match=typeof url==='string' && urlPattern.exec(url);
+  return match ? {owner:match[1],repo:match[2],number:Number(match[3])} : null;
+}
+export function prUrlsIn(text) {
+  return [...new Set([...(text??'').matchAll(reportPattern)].map(match=>match[1]).filter(url=>prFromUrl(url)))];
 }

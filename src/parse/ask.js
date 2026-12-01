@@ -1,3 +1,4 @@
+import {prUrlsIn, prFromUrl, prParts} from './pr.js';
 import {firstCharacters} from './first-characters.js';
 import { ANSWER, LIMITS } from '../contract.js';
 
@@ -78,4 +79,16 @@ export function answeredAskNumbers(text) {
 export function directlyAnsweredAskNumbers(text) {
   const match = /^(ask\/[^\r\n]*?) の答えを pane で直接受けた/.exec(text);
   return new Set(match ? answerExpression(match[1]) ?? [] : []);
+}
+
+export function mergeAskPr(text) {
+  if(parseAskHeader(text).form!=='work')return null;
+  const title=text.split(/\r?\n/)[0].replace(/^#+\s+ask\/\d+\s+/, '');
+  if(!title.startsWith('[マージ]'))return null;
+  const urls=prUrlsIn(text), ref=/([^\s#]+)#([1-9]\d{0,6})(?!\d)/.exec(title);
+  if(!ref)return urls[0]??null;
+  const labels=urls.filter(url=>prFromUrl(url).label===ref[1]+'#'+ref[2]);
+  if(labels.length)return labels.length===1?labels[0]:null;
+  const numbers=urls.filter(url=>prParts(url).number===Number(ref[2]));
+  return numbers.length===1?numbers[0]:null;
 }
