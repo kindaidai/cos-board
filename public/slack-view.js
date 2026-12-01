@@ -11,7 +11,7 @@ export function slackView(feed,{now,canWrite}){
   if(!feed)return null;if(!feed.ok)return {error:`Slack の記録を読めません: ${feed.reason}`};
   const writable=canWrite&&feed.canMark;
   const blocked=feed.markBlocked==='state-dir'?'状態ディレクトリを使えないため、「見た」は押せません。押してあった件も未対応として出ています':feed.markBlocked==='answers-off'?'回答を無効にして起動しているため、「見た」は押せません':!canWrite?'「見た」を押すには bin/cos-board-up --open で開き直してください':null;
-  const rows=feed.items.filter(item=>!item.handled||day(item.postedUntil??item.postedAt)===day(now)).map(item=>{
+  const rows=feed.items.map(item=>{
     const to={me:'あなた宛て',group:`${item.group} 宛て`,'me-and-group':`あなたと ${item.group} 宛て`,thread:'スレッドの返信（メンション無し）'}[item.to];
     const posted=item.postedUntil?`${time(item.postedAt,now)}〜${time(item.postedUntil,now)} · ${item.count} 件`:time(item.postedAt,now);
     const status=[item.replied?'返信済み':null,item.reacted?'リアクション済み':null,item.seen?'見た':null].filter(Boolean).join(' · ')||'返信・リアクションなし';

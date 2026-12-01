@@ -14,3 +14,18 @@ test('Slack integration always supplies null and isolates broken feed from task 
  const f=await fixtureDirectory(t),herdr={list:async()=>({ok:true,stdout:'[]'})};const sources=await readSources({cosRoot:f.root,herdr});const board=buildBoard(sources,now);assert.equal(board.slack,null);const bad=buildBoard({...sources,slackFeed:source([record({url:'javascript:bad'})])},now);assert.deepEqual(bad.slack,{ok:false,reason:'Slack の記録を処理できません'});assert.deepEqual(bad.columns,board.columns);
  const throws=buildBoard({...sources,slackFeed:{kind:'list',get records(){throw Error('秘密');}}},now);assert.equal(throws.slack.ok,false);assert.deepEqual(throws.columns,board.columns);for(const [slackSeen,answerEnabled,expected] of [[null,true,'state-dir'],[new Map(),false,'answers-off'],[new Map(),true,null]])assert.equal(buildBoard({...sources,slackFeed:source([record()])},now,{slackSeen,answerEnabled}).slack.markBlocked,expected);
 });
+
+for(const [name,extra,seenAt,visible] of [
+ ['今日見た前日の件',{},'2026-11-30T15:00:00Z',true],
+ ['前日に見た前日の件',{},'2026-11-30T14:59:59Z',false],
+ ['前日の返信済みの件',{replied:true},null,false],
+ ['前日のリアクション済みの件',{reacted:true},null,false],
+])test(`Slack seen day: ${name}`,()=>{
+ const value=record({postedAt:'2026-11-30T14:00:00Z',...extra}),seen=seenAt?new Map([[value.id,seenAt]]):new Map();const result=build({source:source([value]),seen});assert.equal(result.items.length,visible?1:0);if(visible){assert.equal(result.items[0].seen,true);assert.equal(result.items[0].handled,true);}
+});
+test('Slack keeps today posts regardless of seen date and uses last post of a group',()=>{
+ const records=[record({id:'today'}),record({id:'group',postedAt:'2026-11-30T14:00:00Z',postedUntil:'2026-11-30T15:00:00Z',count:2,replied:true})];const result=build({source:source(records),seen:new Map([['today','2026-11-30T14:59:59Z']])});assert.deepEqual(result.items.map(x=>x.id),['today','group']);
+});
+test('Slack previous-day seen item remains until JST midnight and undo restores unhandled',()=>{
+ const value=record({postedAt:'2026-11-30T14:00:00Z'}),input={source:source([value]),seen:new Map([[value.id,'2026-12-01T14:59:59Z']])};assert.equal(build({...input,now:new Date('2026-12-01T14:59:59Z')}).items.length,1);assert.equal(build({...input,now:new Date('2026-12-01T15:00:00Z')}).items.length,0);const undone=build({...input,seen:new Map(),now:new Date('2026-12-01T15:00:00Z')});assert.equal(undone.items.length,1);assert.equal(undone.items[0].handled,false);
+});
