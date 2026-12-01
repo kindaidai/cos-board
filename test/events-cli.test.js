@@ -63,7 +63,7 @@ test('watch.pidの交代は出力なしの3、待つものが無ければ継続�
 });
 test('台帳なしは2、起動時の一覧失敗は1、未知の引数は2',async t=>{
  const f=await fixture(t);for(const args of [['--unknown'],['--state-dir','/tmp/no']])assert.equal((await start(t,f,args).closed).code,2);
- assert.equal((await start(t,f,[],{FAKE_HERDR_FAIL:'all'}).closed).code,1);await rm(join(f.root,'ledger.md'));const r=await start(t,f).closed;assert.equal(r.code,2);assert.match(r.stderr,/台帳がありません/);
+ assert.equal((await start(t,f,['--startup-retries','1'],{FAKE_HERDR_FAIL:'all'}).closed).code,1);await rm(join(f.root,'ledger.md'));const r=await start(t,f).closed;assert.equal(r.code,2);assert.match(r.stderr,/台帳がありません/);
 });
 test('起動後の一覧取得失敗中も未確認項目を出す',async t=>{
  const f=await fixture(t,{empty:true}),herdr=join(f.root,'herdr');await writeFile(herdr,'#!/bin/bash\nif [ -f "$FAIL_FILE" ]; then exit 1; fi\nexec "'+process.execPath+'" "'+fakeHerdr+'" "$@"\n');const {chmod}=await import('node:fs/promises');await chmod(herdr,0o700);const failure=join(f.root,'fail');
@@ -75,4 +75,7 @@ test('入口はsymlink経由でもリポジトリへ移る',async t=>{
 
 test('無いdoneの警告は、何も出すものがなく待機中でもstderrに出す',async t=>{
  const f=await fixture(t,{empty:true}),p=start(t,f,['--done','ffffffff']);await ready(f,p);await waitUntil(()=>p.stderr.includes('控え ffffffff がありません'));assert.equal(p.code,null);
+});
+test('起動時の一覧が一回失敗しても実CLIは読み直して0で項目を出す',async t=>{
+ const f=await fixture(t),path=join(f.root,'retry-herdr.mjs'),{chmod}=await import('node:fs/promises');await writeFile(path,`#!${process.execPath}\nimport {existsSync,writeFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';\nconst mark=new URL('./retried',import.meta.url);if(process.argv[2]==='workspace'&&!existsSync(mark)){writeFileSync(mark,'');process.exit(1);}process.stdout.write(execFileSync(${JSON.stringify(process.execPath)},[${JSON.stringify(fakeHerdr)},...process.argv.slice(2)]));\n`);await chmod(path,0o700);const r=await start(t,f,['--herdr',path,'--startup-retries','1']).closed;assert.equal(r.code,0,r.stderr);assert.match(r.stdout,/^ask\tDEMO-101\t/m);
 });

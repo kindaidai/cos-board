@@ -1,6 +1,7 @@
+import {liveUserReport} from './current-request.js';
 import {firstCharacters} from '../parse/first-characters.js';
 import {cardForTarget} from '../parse/ticket.js';
-import { COS_TASK_ID, TURN, LIMITS, STATE, STATUS, REPORT, ROLE } from '../contract.js';
+import { COS_TASK_ID, TURN, LIMITS, STATE, STATUS, ROLE } from '../contract.js';
 import { ledgerTime } from './updated-at.js';
 
 export function buildTurns(cards, now, {cosAsks,cos}={}) {
@@ -31,21 +32,23 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
         since:pane.blockedSince,sinceSource:pane.blockedSince ? 'observed' : null});
     }
     if (!isTask) continue;
-    const action=/^(?:ユーザー|あなた)[:：]\s*(.*)/.exec(card.nextAction);
-    const report=card.latestReport?.state===REPORT.USER &&
-      !(card.currentRequest != null && card.latestReport.request < card.currentRequest) ? card.latestReport : null;
+    const action=/(?:^|[\s。、/／→;；])(?:ユーザー|あなた)[:：]\s*(.*)/.exec(card.nextAction);
+    const noAction=action&&/^(?:なし|不要|-)$/.test(action[1].replace(/^[\s。．.]+|[\s。．.]+$/g,''));
+    const report=liveUserReport({...card,draft:card.ledgerState===STATE.DRAFT,done:card.ledgerState===STATE.DONE});
     const allFound=text=>{
       const refs=[...text.matchAll(/ask\/(\d+)(?:\.md)?/g)].map(m=>+m[1]);
       return refs.length && refs.every(n=>asks.some(a=>a.number===n&&(a.answered||!a.stale)));
     };
     // 参照先が回答済み、または一覧に出ている問いなら、待ちの行を重ねない。
-    const candidates=[action?.[1],report?.text].filter(text=>text!==undefined && text!==null);
-    let text=candidates.find(text=>!allFound(text));
-    if (text===undefined && !candidates.length && card.ledgerState===STATE.USER && !pending.length && !blocked.length) text=card.nextAction || 'あなたの作業を待っています';
-    if (text===undefined) continue;
-    const since=report?.at ?? ledgerTime(card.ledgerUpdatedRaw,now);
-    const kind=/ask\/\d+/.test(text) ? TURN.ASK : /マージ|merge/i.test(text) ? TURN.MERGE : TURN.MANUAL;
-    add({...base,key:'task:'+card.id,kind,summary:firstCharacters(text,LIMITS.summaryChars),since,sinceSource:since ? report ? 'report' : 'ledger' : null});
+    const candidates=[];
+    if(action&&!noAction)candidates.push({text:action[1],key:'task:'+card.id,since:ledgerTime(card.ledgerUpdatedRaw,now),source:'ledger'});
+    if(report&&report.text!==action?.[1])candidates.push({text:report.text,key:'report:'+card.id,since:report.at,source:'report'});
+    if(!candidates.length&&!noAction&&card.ledgerState===STATE.USER&&!pending.length&&!blocked.length)candidates.push({text:card.nextAction||'あなたの作業を待っています',key:'task:'+card.id,since:ledgerTime(card.ledgerUpdatedRaw,now),source:'ledger'});
+    for(const {text,key,since,source} of candidates){
+      if(allFound(text))continue;
+      const kind=/ask\/\d+/.test(text)?TURN.ASK:/マージ|merge/i.test(text)?TURN.MERGE:TURN.MANUAL;
+      add({...base,key,kind,summary:firstCharacters(text,LIMITS.summaryChars),since,sinceSource:since?source:null});
+    }
   }
   for(const ask of cosAsks?.asks??[])if(!ask.answered)add({
     permission:null,ticket:cardForTarget(ask.body,cards)?.ticket??null,prs:cardForTarget(ask.body,cards)?.prs??[],key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,form:ask.form??'question',paneOnly:ask.paneOnly??false,leadPaneId:cos?.paneId??null,askFile:ask.file,

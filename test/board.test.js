@@ -125,7 +125,7 @@ test('briefとstateの回答印を使い、未読の問いも残し、両方読�
   t.state.text=t.state.text.replace('CoS の Kanban 風ボード（読み取り専用の Web 画面）を作る','ask/3 への答え');
   let b=build(s), card=demoCard(b);
   assert.deepEqual(card.asks.map(a=>a.answered),[true,false,true]);
-  assert.equal(card.asks[0].body,null); assert.match(card.askError,/古い問い/);
+  assert.equal(card.asks[0].body,null); assert.match(card.askError,/大きすぎて読めません/);assert.doesNotMatch(card.askError,/古い問い/);
   assert.equal(b.turns.filter(t=>t.kind==='ask').length,1);
   assert.equal(b.cos.paneId,'w1BA:p1');
   t.brief={kind:'error',reason:'読めない'}; t.state={kind:'error',reason:'読めない'};
@@ -161,4 +161,8 @@ test('取り消しは回答済みという理由があるときだけ問いを�
     const c=cards(build(s)).find(c=>c.id==='DEMO-101');
     assert.equal(c.asks[0].answered,want,delivery);
   }
+});
+test('表示を省いた古い問いだけならaskErrorにせず、本当の問いのエラーは残す',()=>{
+ const s=sources();s.tasks['DEMO-101'].asks={kind:'list',files:[],omitted:20};let b=build(s);assert.equal(cards(b).find(c=>c.id==='DEMO-101').askError,null);
+ s.tasks['DEMO-101'].asks.files=[{name:'1.md',source:{kind:'error',reason:'読めません'}}];b=build(s);assert.match(cards(b).find(c=>c.id==='DEMO-101').askError,/読めません/);
 });

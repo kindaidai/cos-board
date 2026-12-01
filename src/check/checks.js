@@ -1,0 +1,68 @@
+import {CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
+import {referencedAsks,liveUserReport} from '../judge/current-request.js';
+import {askState} from '../answer/state.js';
+import {reportKey} from '../watch/items.js';
+export const cleanCheck=value=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g,' ');
+export const checkError=reason=>({kind:'check-error',id:'-',message:cleanCheck(reason)});
+
+/** 同じ材料から毎回数え直す。問い・記録・本文・Slack・「見た」は tasks / cosRecords / slack に保持する。
+ * @param {import('../contract.js').CheckInput} input
+ * @returns {import('../contract.js').CheckRow[]}
+ */
+export function runChecks({now,limits={},ledger,herdr,tasks=[],cosRecords=[],slack=null,extras}) {
+ const threshold={...CHECK,...limits},result=[],age=at=>Number(now)-Date.parse(at);
+ const add=(kind,id,message)=>result.push({kind,id,message});
+ for(const [name,value] of Object.entries(extras??{}))if(value?.ok===false)result.push(checkError(`${name}: ${value.reason}`));
+ const missing=['watch','events','slackWatch','lastCheck','archive'].filter(name=>extras?.[name]==null);
+ if(missing.length)return [...result,checkError('追加の記録が欠けています: '+missing.join('、'))];
+ const {watch,events,slackWatch,lastCheck,archive}=extras;
+ if(watch.ok&&events.ok) {
+  const last=Math.max(Date.parse(watch.startedAt)||0,Date.parse(events.latestEmittedAt)||0,...events.batches.map(b=>Date.parse(b.emittedAt)));
+  if(watch.pid===null?events.used:!watch.alive&&Number(now)-last>threshold.watchDeadMs)add('watch-dead','-','見張りが停止しています。cos-events を走らせ直してください');
+ }
+ if(slackWatch.ok&&slackWatch.enabled&&(slackWatch.at===null||age(slackWatch.at)>threshold.slackWatchStaleMs))add('slack-watch-stale','-','Slack の監視の記録が古いかありません。監視を動かし直してください');
+ if(lastCheck.ok&&lastCheck.at!==null&&age(lastCheck.at)>threshold.checkGapMs)add('check-gap','-','前回の検査から '+Math.floor(age(lastCheck.at)/60000)+' 分空いています');
+ if(!ledger.value||ledger.errors.length)add('unreadable','ledger','台帳を信頼して読めません');
+ if(!herdr.ok||herdr.warnings?.length||herdr.workspacesPartial||herdr.agentsPartial)add('unreadable','herdr','Herdr の一覧を信頼して読めません');
+ for(const task of tasks)if(!task.draft&&(!task.stateTrusted||!task.reportsReadable))add('unreadable',task.id,'state.md または report.log を信頼して読めません');
+ const ids=new Set((ledger.value?.rows??[]).map(row=>row.id)),pendingIds=new Set([...ids,COS_TASK_ID,'-']);
+ if(events.ok)for(const batch of events.batches)if(age(batch.emittedAt)>threshold.batchPendingMs&&batch.keys.some(key=>!events.seen.has(key)&&pendingIds.has(key.split(':')[1])))add('batch-pending',batch.id,'出力から '+Math.floor(age(batch.emittedAt)/60000)+' 分、未確認の控えがあります');
+ if(archive.ok)for(const id of [...ids])if(archive.ids.includes(id))add('id-reused',id,'archive/tasks にも同じ ID があります');
+ for(const task of tasks){
+  const latest=liveUserReport(task);
+  if(latest){
+   const refs=referencedAsks(latest),missing=refs.filter(number=>task.askFiles!==undefined?!task.askFiles.some(file=>file.number===number&&file.readable):!(task.asks??[]).some(ask=>ask.number===number&&!ask.error));
+   if(!refs.length||missing.length)add('need-user-no-ask',task.id,refs.length?`報告が指す ${[...new Set(missing)].map(n=>'ask/'+n).join('、')} が無いか読めません`:'need-user の報告が問いを指していません');
+  }
+  const report=task.currentReport;
+  for(const [kind,rule,state,ms,message] of [
+   ['cleanup-unsent','10g',REPORT.DONE,threshold.cleanupUnsentMs,'片付けの依頼が未送信です'],
+   ['ledger-not-done','10d',REPORT.DONE,threshold.ledgerNotDoneMs,'片付け完了後も台帳が完了になっていません'],
+   ['stalled','14',REPORT.WORKING,threshold.stalledMs,'pane が止まったまま working の報告が古くなっています'],
+  ])if(task.rule===rule&&report?.state===state&&age(report.at)>ms)add(kind,task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、${message}`);
+  if(!task.draft&&VALID_WORKSPACE.test(task.workspace??'')&&herdr.ok&&!herdr.workspacesPartial&&task.workspacePresent===false)add('workspace-missing',task.id,'記録された workspace が Herdr にありません');
+ }
+ const ackRecords=new Map(tasks.map(task=>[task.id,task.records??[]]));
+ if(!ackRecords.has(COS_TASK_ID))ackRecords.set(COS_TASK_ID,cosRecords);
+ for(const [id,records] of ackRecords)for(const record of records)if(askState(record)==='acked'&&age(record.ack.at)>threshold.ackNotAppliedMs)add('ack-not-applied',id,`ask/${record.number} の受領から ${Math.floor(age(record.ack.at)/60000)} 分、答えが適用されていません`);
+ if(slack?.source?.kind==='error'||slack?.source?.errors?.length||slack?.source?.fileProblems?.length)result.push(checkError('Slack の記録を信頼して読めません'));
+ for(const record of slack?.source?.kind==='list'?slack.source.records:[]){
+  const elapsed=age(record.postedUntil??record.postedAt);
+  if(!['me','group'].includes(record.needs)||record.replied||record.reacted||slack.seen.has(record.id)||elapsed<0||elapsed>threshold.slackWindowMs)continue;
+  const ts=/\d+\.\d+$/.exec(record.id)?.[0],tokens=[ts,ts?.replace('.',''),record.url].filter(Boolean);
+  const mentions=text=>tokens.some(token=>text?.includes(token));
+  const reports=tasks.flatMap(task=>(task.reports??[]).filter(report=>[REPORT.USER,REPORT.EXTERNAL,REPORT.DONE].includes(report.state)&&mentions(report.text)).map(report=>({id:task.id,report})));
+  if(!reports.length){
+   if(age(record.postedAt)>threshold.slackUnreportedMs)add('slack-unreported',record.id,`投稿から ${Math.floor(age(record.postedAt)/60000)} 分、状態報告にありません ${record.url}`);
+  }else if(events.ok&&!reports.some(({id,report})=>events.seen.has(reportKey(id,report)))){
+   const elapsed=Number(now)-Math.max(...reports.map(({report})=>Date.parse(report.at)));
+   if(elapsed>threshold.batchPendingMs)add('slack-unreported',record.id,`報告から ${Math.floor(elapsed/60000)} 分、CoS が未確認です ${record.url}`);
+  }
+  if(age(record.postedAt)>threshold.slackUnroutedMs)for(const id of new Set(record.related??[])){
+   if(!ids.has(id))continue;
+   const task=tasks.find(task=>task.id===id);
+   if(![task?.reportText,task?.stateText,task?.briefText,...(task?.reports??[]).map(report=>report.text)].some(mentions))add('slack-unrouted',id,`関係する Slack の投稿から ${Math.floor(age(record.postedAt)/60000)} 分、依頼・報告にありません ${record.url}`);
+  }
+ }
+ return result.sort((a,b)=>CHECK_KINDS.indexOf(a.kind)-CHECK_KINDS.indexOf(b.kind)||a.id.localeCompare(b.id,'en'));
+}

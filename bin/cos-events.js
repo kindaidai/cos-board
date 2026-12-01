@@ -10,5 +10,5 @@ try {
  if(result.stderr)process.stderr.write(result.stderr+'\n');
  process.exitCode=result.code;
 } catch(error) {
- console.error(error.message+'\nusage: cos-events [--cos-root PATH] [--herdr PATH] [--interval-ms N] [--settle-ms N] [--max-failures N] [--done ID]');process.exitCode=2;
+ console.error(error.message+'\nusage: cos-events [--cos-root PATH] [--herdr PATH] [--interval-ms N] [--settle-ms N] [--max-failures N] [--max-ledger-failures N] [--startup-retries N] [--done ID]');process.exitCode=2;
 }

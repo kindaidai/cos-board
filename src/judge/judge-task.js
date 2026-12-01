@@ -11,10 +11,11 @@ function decision(row, rule, reason, {state, basis = 'ledger', needsCheck = null
       (ledgerState === null ? '台帳の状態を解釈できない' : null), badges};
 }
 
-export function judgePanes({row, state, reports, panes}) {
+export function judgePanes({row, state, reports, panes, agentsPartial=false}) {
   const stay = (rule, reason, options = {}) => decision(row, rule, reason, options);
+  if(agentsPartial&&!panes.some(p=>[STATUS.BLOCKED,STATUS.WORKING].includes(p.agent_status)))return stay('7','状態が読めない pane がある',{needsCheck:'Herdr の agent の一覧に読めない行があります'});
   if (!panes.length) return stay('10', 'pane が見つからない', {needsCheck: 'pane が見つからない'});
-  if (panes.some(p => p.agent_status === STATUS.UNKNOWN || !Object.values(STATUS).includes(p.agent_status))) return stay('7', '状態が読めない pane がある', {needsCheck: '状態が読めない pane がある'});
+  if (!agentsPartial && panes.some(p => p.agent_status === STATUS.UNKNOWN || !Object.values(STATUS).includes(p.agent_status))) return stay('7', '状態が読めない pane がある', {needsCheck: '状態が読めない pane がある'});
   if (panes.some(p => p.agent_status === STATUS.BLOCKED)) return stay('8', '許可や入力を待っている pane がある', {state: STATE.USER, basis: 'herdr'});
   if (panes.some(p => p.agent_status === STATUS.WORKING)) return stay('9', '作業している pane がある', {state: STATE.WORKING, basis: 'herdr'});
   if (!state.requestsTrusted || reports.errors.length) return stay('10a', '依頼の表または報告を解釈できない', {needsCheck: '依頼の表または報告を解釈できない'});
@@ -44,6 +45,7 @@ export function judgeTask({row, state, reports, lead, herdr, asks = [], now}) {
   else if (!aligned) result = stay('3', 'workspace の記録が食い違う', {needsCheck: 'workspace の記録が食い違う'});
   else if ((row.ledgerStateRaw === STATE.DONE || state.phase === PHASE.CANCEL) && !present) result = stay('4', 'workspace が無く片付け待ち', {column: COLUMN.DONE, badges: state.phase === PHASE.CANCEL ? ['片付け待ち', '中止'] : ['片付け待ち']});
   else if (row.ledgerStateRaw === STATE.DONE) result = stay('5', '台帳で完了しており workspace が残っている');
+  else if(herdr.agentsPartial)result=judgePanes({row,state,reports,panes:herdr.agents.filter(a=>a.workspace_id===row.workspace),agentsPartial:true});
   else if (typeof lead !== 'string' || !lead.trim()) result = stay('6', 'lead が読めない', {needsCheck: 'lead が読めない'});
   else {
     const isLead = leadAgent({row,state,lead,herdr});

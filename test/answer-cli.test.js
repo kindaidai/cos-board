@@ -47,7 +47,7 @@ test('wait は親への代替なし・持ち主消失・タスク差し替え・
   if(effect==='owner')alive=false;
   if(effect==='task')await rename(join(root,'tasks','DEMO-101'),join(root,'tasks','OLD'));
   if(effect==='signal')controller.abort();
-  const result=await promise;assert.equal(result.code,effect==='signal'?0:6);
+  const result=await promise;assert.equal(result.code,effect==='signal'?7:6);
   if(effect==='task')await rename(join(root,'tasks','OLD'),join(root,'tasks','DEMO-101'));
  }
 });
@@ -58,7 +58,7 @@ test('新しい待ち受けが古いものを終了させ、heartbeatは2秒ご�
  const initial=await waitUntil(()=>heartbeat(dir));
  const second=waitForAnswers({...args,now:undefined,ownerPid:123,intervalMs:20,signal:secondController.signal},dependencies);
  assert.equal((await first).code,3);const before=await waitUntil(async()=>{const value=await heartbeat(dir);return value.owner!==initial.owner&&value;});assert.notEqual(before.owner,initial.owner);
- const after=await waitUntil(async()=>{const value=await heartbeat(dir);return value.at>before.at&&value;});assert.ok(after.at>before.at);assert.equal(after.owner,before.owner);secondController.abort();assert.equal((await second).code,0);
+ const after=await waitUntil(async()=>{const value=await heartbeat(dir);return value.at>before.at&&value;});assert.ok(after.at>before.at);assert.equal(after.owner,before.owner);secondController.abort();assert.equal((await second).code,7);
 });
 test('wait は pane・lead の答えと受領済みを通知しない',async t=>{
  const {args}=await setup(t);await ops.openAsk(args);await ops.putAnswer({...args,choice:1});
@@ -98,4 +98,12 @@ test('waitの終了案内はack後に未回答のwaitを再開してから適用
  const {args}=await setup(t);await ops.openAsk(args);await ops.putAnswer({...args,actor:{role:'cos',session:'cos-session'},choice:1});
  const result=await waitForAnswers({...args,ownerPid:123,intervalMs:10},dependencies);
  assert.equal(result.code,0);assert.match(result.stdout,/ack DEMO-101 1[^\n]*未回答[^\n]*wait DEMO-101[^\n]*適用を始め/);
+});
+for(const signal of ['SIGTERM','SIGINT'])test(`waitを${signal}で止めると未受領を明記して7で終わる`,async t=>{
+ const {root,dir}=await setup(t),{chmod}=await import('node:fs/promises');const ps=join(root,'ps');await writeFile(ps,'#!/bin/bash\nif [ "$2" = "lstart=" ]; then echo start; else echo "1 shell"; fi\n');await chmod(ps,0o700);
+ const child=spawn(process.execPath,['bin/cos-answer.js','--cos-root',root,'wait','DEMO-101','--owner-pid',String(process.pid),'--interval-ms','10'],{env:{...process.env,PATH:root+':'+process.env.PATH,CLAUDE_CODE_SESSION_ID:'lead-session'}});let out='',err='';child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>err+=b);const closed=new Promise(r=>child.once('close',r));t.after(async()=>{if(child.exitCode===null)child.kill();await closed;});
+ await waitUntil(async()=>{if(child.exitCode!==null)throw Error(err);return heartbeat(dir).catch(()=>null);});child.kill(signal);assert.equal(await closed,7);assert.equal(out,'');assert.match(err,/答えは受け取っていません/);assert.match(err,/走らせ直/);assert.equal((await readdir(dir)).includes('wait.json'),false);
+});
+test('waitの起動中に停止した場合も点検失敗6ではなく未受領7を返す',async t=>{
+ const {args}=await setup(t),controller=new AbortController();const result=await waitForAnswers({...args,ownerPid:123,signal:controller.signal},{...dependencies,processInfo:async()=>{controller.abort();throw Error('停止中の点検失敗');}});assert.equal(result.code,7);assert.equal(result.stdout,'');assert.match(result.reason,/答えは受け取っていません/);
 });

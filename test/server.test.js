@@ -288,3 +288,7 @@ test('blockedの読み取りを1秒キャッシュで共有し、turnsを返す'
   await fetch(f.url+'/api/board');
   assert.equal((await readCalls(f.calls)).filter(a=>a[1]==='read').length,1);
 });
+test('部分的に壊れた一覧でも確認できたworkspaceとpaneへfocusできる',async t=>{
+ const f=await setup(t,{FAKE_HERDR_WORKSPACES:JSON.stringify({result:{workspaces:[{workspace_id:'wD1',number:null,label:null},{}]}}),FAKE_HERDR_AGENTS:JSON.stringify({result:{agents:[{workspace_id:'wD1',pane_id:'wD1:p1',agent:'claude',agent_status:'blocked'},{}]}})});
+ for(const target of [{workspaceId:'wD1'},{workspaceId:'wD1',paneId:'wD1:p1'}]){const response=await fetch(f.url+'/api/focus',{method:'POST',headers:{'Content-Type':'application/json',Origin:f.url},body:JSON.stringify(target)});assert.equal(response.status,204);}
+});

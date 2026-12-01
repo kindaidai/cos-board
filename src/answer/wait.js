@@ -26,7 +26,9 @@ async function heartbeatWrite(dir,value) {
 }
 export async function waitForAnswers(args,deps={}) {
   const info=deps.processInfo??processInfo,isAlive=deps.alive??alive;
-  const fail=reason=>({code:6,reason,stdout:''});
+  const stopped=()=>({code:7,stdout:'',reason:'待ち受けを停止しました。答えは受け取っていません。問いが残っていれば走らせ直してください'});
+  const fail=reason=>args.signal?.aborted?stopped():({code:6,reason,stdout:''});
+  if(args.signal?.aborted)return stopped();
   let dir,ownerPid=args.ownerPid,ownerStart,identity,leadSession;
   const owner=randomUUID(),startedAt=new Date().toISOString();
   try {
@@ -105,6 +107,7 @@ export async function waitForAnswers(args,deps={}) {
         if(result)return result;
         await pause();continue;
       }
+      if(args.signal?.aborted)return stopped();
       if(heartbeat&&heartbeat.owner!==owner&&(heartbeat.startedAt>startedAt||(heartbeat.startedAt===startedAt&&heartbeat.owner>owner))&&now-Date.parse(heartbeat.at)>=0&&now-Date.parse(heartbeat.at)<=6000)return {code:3,stdout:'',reason:'新しい待ち受けが起動しました'};
       if(now-lastWrite>=2000){
         try {
@@ -116,11 +119,12 @@ export async function waitForAnswers(args,deps={}) {
           await pause();continue;
         }
       }
+      if(args.signal?.aborted)return stopped();
       const answers=records.filter(r=>askState(r)==='answered'&&!r.ambiguous&&['board','cos'].includes(r.answer.by));
       if(answers.length)return {code:0,stdout:answers.map(r=>`answer\t${args.id}\t${r.number}\t${r.answer.answerId}\n${nextSteps(args.id,r.number,r.answer.answerId)}`).join('')};
       await pause();
     }
-    return {code:0,stdout:''};
+    return stopped();
   }catch(error){return fail('待ち受けを続けられません: '+error.message);}
   finally {
     try {await removeOwn();}

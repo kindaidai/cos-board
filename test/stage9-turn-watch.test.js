@@ -62,3 +62,24 @@ test('J6: board.cos に実際のpaneの状態を返し契約も検証する',asy
  const f=await cosFixture(t),sources=await readSources({cosRoot:f.root,herdr:fakeHerdr});const b=buildBoard(sources,new Date('2026-11-30T00:00:00Z'));
  assert.equal(b.cos.status,'idle');assert.deepEqual(validateBoard(b),[]);const bad=structuredClone(b);bad.cos.status='invalid';assert.ok(validateBoard(bad).length);
 });
+test('見張りの3種類をaliveの鍵で一度通知し、台帳失敗中もタスクの鍵を保留する',async t=>{
+ const f=fixture(t);f.data.turns=[];f.data.ledger.ok=false;
+ f.data.checks=[{kind:'watch-dead',id:'-',message:'見張りが停止'}];await f.watch.start();assert.equal(f.calls.length,1);assert.equal(f.calls[0].title,'要確認: 見張り');assert.ok(f.logs[0].includes('alive:watch-dead'));
+ f.data.checks[0].message='見張りが停止 6分';f.data.turns=[ask()];await f.at(1000);assert.equal(f.calls.length,1);
+ f.data.checks.push({kind:'slack-watch-stale',id:'-',message:'Slack が古い'});await f.at(2000);assert.equal(f.calls.length,2);
+ f.data.ledger.ok=true;await f.at(3000);assert.equal(f.calls.length,3);assert.equal(f.calls[2].title,'あなたの番: CoS の確認');
+ f.data.checks.push({kind:'check-gap',id:'-',message:'検査が空いた'});await f.at(4000);assert.equal(f.calls.length,4);
+ f.data.ledger.ok=false;f.data.turns=[];await f.at(5000);await f.at(50000);f.data.ledger.ok=true;f.data.turns=[ask()];await f.at(51000);assert.equal(f.calls.length,4);
+});
+test('台帳失敗中もaliveの欠落を30秒で忘れ、次の停止を通知する',async t=>{
+ const f=fixture(t);f.data.turns=[];f.data.ledger.ok=false;f.data.checks=[{kind:'watch-dead',id:'-',message:'停止'}];await f.watch.start();assert.equal(f.calls.length,1);
+ f.data.checks=[];await f.at(1000);await f.at(31000);f.data.checks=[{kind:'watch-dead',id:'-',message:'再停止'}];await f.at(32000);assert.equal(f.calls.length,2);
+});
+test('ボード取得そのものが失敗した時間はaliveの連続欠落に数えない',async t=>{
+ let time=0,timer,fail=false,calls=0;const data={ledger:{ok:false},herdr:{ok:true},turns:[],checks:[{kind:'watch-dead',id:'-',message:'停止'}]};
+ const watch=createTurnWatch({getBoard:async()=>{if(fail)throw Error('取得失敗');return data;},notify:async()=>{calls++;return {ok:true};},clock:{now:()=>time,setTimeout(fn){timer=fn;return 1;},clearTimeout(){}},log:()=>{}});t.after(()=>watch.stop());t.mock.method(console,'error',()=>{});
+ const at=async ms=>{time=ms;await timer();};await watch.start();data.checks=[];await at(1000);fail=true;await at(2000);fail=false;await at(42000);data.checks=[{kind:'watch-dead',id:'-',message:'停止'}];await at(43000);assert.equal(calls,1);
+});
+for(const partial of ['agentsPartial','workspacesPartial'])test(`Herdrの${partial}中は見えなくなった許可通知の印を保つ`,async t=>{
+ const f=fixture(t),p=ask({key:'pane:wC:p1',kind:'permission',paneId:'wC:p1',permissionSeq:5,since:'one'});f.data.turns=[p];await f.watch.start();f.data.turns=[];f.data.herdr[partial]=true;await f.at(1000);await f.at(32000);f.data.herdr[partial]=false;f.data.turns=[p];await f.at(33000);assert.equal(f.calls.length,1);
+});

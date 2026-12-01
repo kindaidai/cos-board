@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
 
-export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
+export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
   const sending=new Set();
   let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
@@ -45,8 +45,8 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
         // ボードのキャッシュを汚さず、SKILLの更新はHTTP取得ごとに確認する。
         const [value, skill] = await Promise.all([board(), checkSkill?.()]);
         try { onBoard?.(value); } catch {}
-        const message = skillWarning(skill);
-        return send(res,200,{...value,...(message?{alerts:[...value.alerts,{level:'warn',message}]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
+        const messages=[skillWarning(skill),notificationWarning?.()].filter(Boolean);
+        return send(res,200,{...value,...(messages.length?{alerts:[...(value.alerts??[]),...messages.map(message=>({level:'warn',message}))]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
       }
       if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,hosts,answers,refresh,invalidate,send,now});
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,hosts,answers,refresh,invalidate,send,log,now});
@@ -75,10 +75,10 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
         const current = parseHerdr(listed.stdout,hasPane ? 'agents' : 'workspaces');
         if (current.errors.length) return send(res,502,{error:current.errors[0].message});
         if (hasPane) {
-          if (!current.value.some(a=>a.pane_id === input.paneId && a.workspace_id === id)) return send(res,404,{error:'pane が見つかりません'});
+          if (!current.value.some(a=>a.pane_id === input.paneId && a.workspace_id === id)) return send(res,current.dropped?502:404,{error:current.dropped?'Herdr の一覧を一部読めません':'pane が見つかりません'});
           result = await herdr.focusPane(input.paneId);
         } else {
-          if (!current.value.some(w=>w.workspace_id === id)) return send(res,404,{error:'workspace が見つかりません'});
+          if (!current.value.some(w=>w.workspace_id === id)) return send(res,current.dropped?502:404,{error:current.dropped?'Herdr の一覧を一部読めません':'workspace が見つかりません'});
           result = await herdr.focus(id);
         }
       } else {

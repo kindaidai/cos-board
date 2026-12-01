@@ -1,3 +1,6 @@
+import {askUsable} from '../parse/ask.js';
+import {runChecks,checkError} from '../check/checks.js';
+import {CHECK} from '../contract.js';
 import {buildSlackFeed} from './slack-feed.js';
 import {mergeVerdicts, settledUrls} from './pr-marks.js';
 import {prStage} from './pr-stage.js';
@@ -26,23 +29,25 @@ import { updatedAt } from './updated-at.js';
 
 const error = (source, name) => source?.reason ?? `${name} がありません`;
 const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(source.text) : {value: null, errors: [{line: 1, message: error(source, name)}]};
-const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
+const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], warnings:[],dropped:0,errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,prStatuses=null,slackSeen=null}={}) {
+export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,prStatuses=null,slackSeen=null,check=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
   const herdrErrors = [...workspaces.errors, ...agents.errors];
-  const herdr = {ok: herdrErrors.length === 0, workspaces: workspaces.value, agents: agents.value};
+  const herdrWarnings=[...workspaces.warnings,...agents.warnings];
+  const herdr = {ok: herdrErrors.length === 0, warnings:herdrWarnings,workspacesPartial:workspaces.dropped>0,agentsPartial:agents.dropped>0,workspaces: workspaces.value, agents: agents.value};
   const cos = parseFile(sources.cosState, parseCosState, 'cos.state');
   const board = {generatedAt: now.toISOString(), refreshSeconds: 1,
     ledger: ledger.value ? {ok: true, lastSync: ledger.value.lastSync, limit: ledger.value.limit, activeCount: ledger.value.rows.length} : {ok: false, reason: ledger.errors.map(e => e.message).join(' / ')},
-    herdr: herdr.ok ? {ok: true} : {ok: false, reason: herdrErrors.map(e => e.message).join(' / ')},
+    herdr: herdr.ok ? {ok: true,...(herdr.agentsPartial||herdr.workspacesPartial?{agentsPartial:herdr.agentsPartial,workspacesPartial:herdr.workspacesPartial}:{})} : {ok: false, reason: herdrErrors.map(e => e.message).join(' / ')},
     turns: [], cos: null, alerts: [], drafts: [], columns: COLUMNS.map(([key, title]) => ({key, title, available: key === COLUMN.UNLISTED ? herdr.ok : Boolean(ledger.value), cards: []}))};
   if (!board.ledger.ok) board.alerts.push({level: 'error', message: `台帳を取得できません: ${board.ledger.reason}。取得できた workspace はすべて台帳に無いセッションとして表示します`});
   else for (const e of ledger.errors) board.alerts.push({level: 'warn', message: `台帳 ${e.line} 行: ${e.message}`});
   if (!board.herdr.ok) board.alerts.push({level: 'error', message: `Herdr を取得できません: ${board.herdr.reason}`});
+  if(herdrWarnings.length)board.alerts.push({level:'warn',message:`Herdr の一覧: 読めない行 ${herdrWarnings.length} 件（${herdrWarnings[0]}）`});
   if (cos.errors.length) board.alerts.push({level: 'warn', message: `CoS の識別情報: ${cos.errors.map(e => e.message).join(' / ')}`});
   const byWorkspace = new Map(workspaces.value.map(w => [w.workspace_id, w]));
   const associated = new Set();
@@ -58,7 +63,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
       prompt:a.agent_status === STATUS.BLOCKED ? (sources.prompts?.[a.pane_id]?.ok ? {ok:true,...parsePromptScreen(sources.prompts[a.pane_id].stdout)} : {ok:false,reason:sources.prompts?.[a.pane_id]?.reason ?? '画面未読'}) : null,
       blockedSince:a.agent_status === STATUS.BLOCKED ? sources.blockedSince?.[a.pane_id] ?? null : null, cwd, title:a.terminal_title_stripped};
   }).sort((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || a.paneId.localeCompare(b.paneId, 'en', {numeric:true}));
-  const verdicts=[];
+  const verdicts=[],checkTasks=[];
   for (const row of ledger.value?.rows ?? []) {
     const taskSources = sources.tasks?.[row.id] ?? {};
     const state = parseFile(taskSources.state, parseTaskState, 'state.md');
@@ -95,6 +100,9 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
       leadWorking:leadAgent({row,state:state.value,lead,herdr})?.agent_status===STATUS.WORKING,
       // 台帳または片付け完了（規則 10d）で完了し、記録どおりの workspace が残っているタスクだけ閉じられる
       canClose: (row.ledgerStateRaw === STATE.DONE || decision.rule === '10d') && decision.canFocus, panes: herdr.ok ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
+    if(check!==null)checkTasks.push({id:row.id,draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
+      stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),reportsReadable:reports.errors.length===0,currentRequest:current,currentReport,latestReport:card.latestReport,reports:reports.value,
+      asks:questions.asks,askFiles:(taskSources.checkAsks??(taskSources.asks?.kind==='list'?taskSources.asks.files:[])).map(file=>({number:Number.parseInt(file.name),readable:askUsable(file.source)})),records:taskSources.records??[],reportText:taskSources.report?.text??null,stateText:taskSources.state?.text??null,briefText:taskSources.brief?.text??null});
     if (decision.column === COLUMN.DRAFTS) board.drafts.push(card);
     else board.columns.find(c => c.key === decision.column).cards.push(card);
   }
@@ -109,7 +117,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
   }
   const compare = (a, b) => {
     if (a.kind !== b.kind) return a.kind === 'task' ? -1 : 1;
-    if (a.kind === 'session') return a.workspace.number - b.workspace.number;
+    if (a.kind === 'session') return (a.workspace.number??Infinity) - (b.workspace.number??Infinity);
     return Number(Boolean(b.needsCheck)) - Number(Boolean(a.needsCheck)) ||
       (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || a.id.localeCompare(b.id, 'en');
   };
@@ -139,6 +147,13 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     card.slack=items.length?{open:items.filter(item=>!item.handled&&!item.reference).length,reference:items.filter(item=>item.reference).length,handled:items.filter(item=>item.handled).length}:null;
   }
   if(board.slack?.ok===false)board.alerts.push({level:'warn',message:'Slack の記録を読めません: '+board.slack.reason});
+  if(check!==null){
+    try{board.checks=runChecks({now,limits:check.limits,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
+    catch(error){board.checks=[checkError('検査を処理できません: '+error.message)];}
+    const lines=board.checks.filter(row=>row.kind!=='unreadable'),limit=check.limits?.bandLines??CHECK.bandLines,visible=lines.length>limit?Math.max(0,limit-1):limit;
+    for(const row of lines.slice(0,visible))board.alerts.push({level:['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind)?'error':'warn',message:`見落としの検査: ${row.id} ${row.message}`});
+    if(lines.length>limit)board.alerts.push({level:lines.slice(visible).some(row=>['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind))?'error':'warn',message:`見落としの検査: ほか ${lines.length-visible} 件`});
+  }
   const errors = validateBoard(board);
   if (errors.length) throw new Error(`ボードの契約違反: ${errors.join(' / ')}`);
   return board;

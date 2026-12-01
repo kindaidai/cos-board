@@ -78,6 +78,7 @@ export async function createEventStore(stateDirectory,{cosRoot,home}={}) {
    await createOnce(root,`done-${id}`,{...batch,seenAt:new Date(now).toISOString()});
    await remove(`batch-${id}.json`);await compactDone();return {ok:true};
   },
+  listBatches:batches,
   readSeenDetails:seenDetails,
   async readSeen(){return new Map([...(await seenDetails())].map(([key,value])=>[key,value.at]));},
   async latest(){return (await batches())[0]??null;},

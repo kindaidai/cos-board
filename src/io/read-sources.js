@@ -1,3 +1,6 @@
+import {parseTaskState} from '../parse/task-state.js';
+import {parseReportLog} from '../parse/report-log.js';
+import {referencedAsks,liveUserReport,currentRequest} from '../judge/current-request.js';
 import {parseSlackFeed} from '../parse/slack-feed.js';
 import { createHash } from 'node:crypto';
 import { readAskRecords, readHeartbeat } from '../answer/store.js';
@@ -10,7 +13,7 @@ import { homedir } from 'node:os';
 import { parseCosState } from '../parse/cos-state.js';
 import { parseLedger } from '../parse/ledger.js';
 import { parseHerdr } from '../parse/herdr.js';
-import { COS_TASK_ID, STATE, VALID_ID, VALID_ASK_FILE, VALID_PANE, LIMITS } from '../contract.js';
+import { COS_TASK_ID, STATE, REPORT, VALID_ID, VALID_ASK_NUMBER, VALID_ASK_FILE, VALID_PANE, LIMITS } from '../contract.js';
 
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const failure = error => error.code === 'ENOENT' ? {kind:'missing'} : {kind:'error',reason:String(error.message).replace(/[\r\n]+/g,' ')};
@@ -109,7 +112,14 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
     const [state, report, lead] = await Promise.all(['state.md','report.log','lead'].map(name => readSafe(cosRoot, directory, name)));
     const brief = await readSafe(cosRoot,directory,'brief.md',{maxBytes:LIMITS.briefBytes});
     const {asks,records,heartbeat} = await readQuestions(cosRoot,row.id,{recordCache});
-    tasks[row.id] = {state, report, lead, brief, asks, records, heartbeat};
+    const latestReport=report.kind==='text'?parseReportLog(report.text).value.findLast(r=>r.state!==REPORT.NOTE):null;
+    const latest=liveUserReport({draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,latestReport,currentRequest:currentRequest(state.kind==='text'?parseTaskState(state.text).value:null)});
+    // 表示で省いた参照先だけを追加で読む。カードの問い一覧や既存の判定材料は増やさない。
+    const checkAsks=await Promise.all([...new Set(referencedAsks(latest))].filter(number=>VALID_ASK_NUMBER.test(String(number))).map(async number=>{
+      const name=`${number}.md`,selected=asks?.kind==='list'?asks.files.find(file=>Number.parseInt(file.name)===number):null;
+      return selected??{name,source:await readSafe(cosRoot,[...directory,'ask'],name,{maxBytes:LIMITS.askBytes})};
+    }));
+    tasks[row.id] = {state, report, lead, brief, asks, records, heartbeat, checkAsks};
   }));
   const cos = {...await readQuestions(cosRoot,COS_TASK_ID,{recordCache}),lead:await readSafe(cosRoot,['tasks',COS_TASK_ID],'lead')};
   const [workspaces, agents] = await commands;

@@ -13,3 +13,10 @@ export function latestRequestReport(state, reports, current) {
 export function referencedAsks(report) {
   return [...(report?.text ?? '').matchAll(/ask\/(\d+)(?:\.md)?/g)].map(m => Number(m[1]));
 }
+
+/** @param {import('../contract.js').UserReportContext} context
+ * @returns {import('../contract.js').Report|null}
+ */
+export function liveUserReport({draft=false,done=false,latestReport,currentRequest}){
+ return !draft&&!done&&latestReport?.state===REPORT.USER&&!(currentRequest!=null&&latestReport.request<currentRequest)?latestReport:null;
+}

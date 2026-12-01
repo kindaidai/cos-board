@@ -1,5 +1,17 @@
+/** @typedef {{entries:()=>Map<string,string>,save:(keys:Map<string,string>)=>Promise<void>}} NotifiedStore */
 import {prFromUrl} from './parse/pr.js';
 import {VALID_TICKET_KEY,validTicketBase} from './parse/ticket.js';
+export const CHECK=Object.freeze({watchDeadMs:300000,slackWatchStaleMs:300000,checkGapMs:180000,cleanupUnsentMs:600000,ledgerNotDoneMs:120000,stalledMs:1800000,ackNotAppliedMs:900000,slackUnreportedMs:120000,slackUnroutedMs:300000,slackWindowMs:86400000,batchPendingMs:600000,bandLines:6,extrasCacheMs:10000});
+export const CHECK_KINDS=Object.freeze(['check-error','watch-dead','slack-watch-stale','check-gap','unreadable','batch-pending','id-reused','need-user-no-ask','cleanup-unsent','ledger-not-done','workspace-missing','stalled','ack-not-applied','slack-unreported','slack-unrouted']);
+export const SLACK_HEARTBEAT=Object.freeze(['tasks','slack-mention-watch','watch','last_checked.txt']);
+/** @typedef {{kind:'check-error'|'watch-dead'|'slack-watch-stale'|'check-gap'|'unreadable'|'batch-pending'|'id-reused'|'need-user-no-ask'|'cleanup-unsent'|'ledger-not-done'|'workspace-missing'|'stalled'|'ack-not-applied'|'slack-unreported'|'slack-unrouted',id:string,message:string}} CheckRow */
+/** @template T @typedef {({ok:true}&T)|{ok:false,reason:string}} CheckExtra */
+/** @typedef {{watch:CheckExtra<{pid:number|null,alive:boolean,startedAt:string|null}>,events:CheckExtra<{used:boolean,latestEmittedAt?:string|null,batches:{id:string,emittedAt:string,keys:string[]}[],seen:Map<string,number>}>,slackWatch:CheckExtra<{enabled:boolean,at:string|null}>,lastCheck:CheckExtra<{at:string|null}>,archive:CheckExtra<{ids:string[]}>}} CheckExtras */
+/** @typedef {{id:string,draft:boolean,done:boolean,rule:string,workspace:string,workspacePresent:boolean|null,stateTrusted:boolean,reportsReadable:boolean,currentRequest:number|null,currentReport:Report|null,latestReport:Report|null,reports:Report[],asks:Ask[],askFiles?:{number:number,readable:boolean}[],records:CheckAnswerRecord[],reportText:string|null,stateText:string|null,briefText:string|null}} CheckTask */
+/** @typedef {{number:number,answer?:{withdrawn:boolean}|null,ack?:{at:string}|null,applied?:object|null,error?:string|null}} CheckAnswerRecord */
+/** @typedef {{id:string,postedAt:string,postedUntil:string|null,needs:'me'|'group'|'other'|'fyi'|'unknown'|null,replied:boolean,reacted:boolean,related:string[]|null,url:string}} CheckSlackRecord */
+/** @typedef {{source:{kind:'list',records:CheckSlackRecord[],errors?:object[],fileProblems?:object[]}|{kind:'missing'}|{kind:'error',reason:string}|null,seen:Map<string,string>}} CheckSlack */
+/** @typedef {{now:Date|number,limits?:Partial<typeof CHECK>,ledger:{value:{rows:{id:string}[]}|null,errors:object[]},herdr:{ok:boolean,warnings?:string[],workspacesPartial?:boolean,agentsPartial?:boolean},tasks:CheckTask[],cosRecords:CheckAnswerRecord[],slack:CheckSlack|null,extras:CheckExtras}} CheckInput */
 export const COS_TASK_ID = 'cos';
 export const STATE = Object.freeze({ DRAFT: '下書き', WORKING: '作業中', USER: 'あなた待ち', EXTERNAL: '外部待ち', DONE: '完了', LOST: '迷子' });
 export const STATUS = Object.freeze({ IDLE: 'idle', WORKING: 'working', BLOCKED: 'blocked', DONE: 'done', UNKNOWN: 'unknown' });
@@ -62,10 +74,10 @@ export function prStageOf(github,settled) {
   return {stage,blockers};
 }
 /** @typedef {{slack:{open:number,reference:number,handled:number}|null,kind:'task', ticket:Ticket|null, waiter:{alive:boolean},leadWorking:boolean, currentRequest:number|null, diagnostics:string[], id:string, title:string, area:string, type:string, repos:string[], prs:PullRequest[], nextAction:string, state:LedgerState|null, ledgerState:LedgerState|null, ledgerStateRaw:string, basis:'herdr'|'report'|'ledger'|'ask', rule:string, reason:string, needsCheck:string|null, badges:string[], latestReport:Report|null, latestNote:Report|null, updatedAt:string|null, updatedSource:'ledger'|'report'|null, ledgerUpdatedRaw:string, workspace:{id:string,number:number|null,present:boolean|null}|null, canFocus:boolean, canClose:boolean, panes:Pane[],asks:Ask[],askError:string|null}} TaskCard */
-/** @typedef {{kind:'session', workspace:{id:string,number:number,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
+/** @typedef {{kind:'session', workspace:{id:string,number:number|null,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
 /** @typedef {{asks:Ask[],error:string|null,needsCheck:string|null,waiter:{alive:boolean}}} CosAsks */
-/** @typedef {{slack:SlackFeed|null,prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
+/** @typedef {{checks?:CheckRow[],slack:SlackFeed|null,prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true,agentsPartial?:boolean,workspacesPartial?:boolean}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
 
 const nullable = (check) => (v, p, errors) => v === null || check(v, p, errors);
 const scalar = (test, label) => (v, p, errors) => test(v) || (errors.push(`${p}: ${label}`), false);
@@ -120,7 +132,7 @@ const permission = nullable((v,p,e)=>{
     if(!Array.isArray(options)||![2,3].includes(options.length)||options.some((o,i)=>!o||o.number!==i+1||o.kind!==(i===0?'once':i===options.length-1?'deny':'widen')||!(o.kind==='once'?o.text==='Yes':o.kind==='deny'?o.text==='No':typeof o.text==='string'&&o.text.startsWith('Yes, '))))e.push(p+': 許可の選択肢が不正');
   }
 });
-const turn = (v,p,e) => { if(v?.form!==undefined)nullable(enumeration(['question','work']))(v.form,p+'.form',e); if(v?.paneOnly!==undefined)boolean(v.paneOnly,p+'.paneOnly',e); if(v?.leadPaneId!==undefined)nullable(string)(v.leadPaneId,p+'.leadPaneId',e); object({ticket,prs,deadline:nullable(timestamp),canAnswer:boolean,openId:nullable(string),answerBlocked:nullable(string),key:string,label:nullable(string),kind:enumeration(Object.values(TURN)),taskId:nullable(string),title:string,summary:string,question:string,options:array(string),workspace:nullable(object({id:string,number:nullable(integer)})),paneId:nullable(string),askFile:nullable(string),canFocus:boolean,direct:boolean,since:nullable(timestamp),sinceSource:nullable(enumeration(['file','report','ledger','observed']))})(v,p,e); if (!v) return; if(v.permissionSeq!==undefined)nullable(integer)(v.permissionSeq,p+'.permissionSeq',e); if(v.kind===TURN.PERMISSION || v.permission!==undefined)permission(v.permission,p+'.permission',e); if(v.kind!==TURN.PERMISSION && v.permission!=null)e.push(p+': 許可以外のturnに確認画面があります'); const expected = v.kind === TURN.PERMISSION ? 'pane:'+v.paneId : v.askFile !== null ? 'ask:'+v.taskId+':'+v.askFile : 'task:'+v.taskId; if ((v.kind === TURN.PERMISSION) !== (typeof v.paneId === 'string') || (v.askFile !== null && (v.kind !== TURN.ASK || !VALID_ASK_FILE.test(v.askFile))) || v.key !== expected) e.push(p+': 種別とキーが不整合'); };
+const turn = (v,p,e) => { if(v?.form!==undefined)nullable(enumeration(['question','work']))(v.form,p+'.form',e); if(v?.paneOnly!==undefined)boolean(v.paneOnly,p+'.paneOnly',e); if(v?.leadPaneId!==undefined)nullable(string)(v.leadPaneId,p+'.leadPaneId',e); object({ticket,prs,deadline:nullable(timestamp),canAnswer:boolean,openId:nullable(string),answerBlocked:nullable(string),key:string,label:nullable(string),kind:enumeration(Object.values(TURN)),taskId:nullable(string),title:string,summary:string,question:string,options:array(string),workspace:nullable(object({id:string,number:nullable(integer)})),paneId:nullable(string),askFile:nullable(string),canFocus:boolean,direct:boolean,since:nullable(timestamp),sinceSource:nullable(enumeration(['file','report','ledger','observed']))})(v,p,e); if (!v) return; if(v.permissionSeq!==undefined)nullable(integer)(v.permissionSeq,p+'.permissionSeq',e); if(v.kind===TURN.PERMISSION || v.permission!==undefined)permission(v.permission,p+'.permission',e); if(v.kind!==TURN.PERMISSION && v.permission!=null)e.push(p+': 許可以外のturnに確認画面があります'); const expected = v.kind === TURN.PERMISSION ? 'pane:'+v.paneId : v.askFile !== null ? 'ask:'+v.taskId+':'+v.askFile : v.key==='report:'+v.taskId?'report:'+v.taskId:'task:'+v.taskId; if ((v.kind === TURN.PERMISSION) !== (typeof v.paneId === 'string') || (v.askFile !== null && (v.kind !== TURN.ASK || !VALID_ASK_FILE.test(v.askFile))) || v.key !== expected) e.push(p+': 種別とキーが不整合'); };
 const taskShape = object({ticket,waiter:object({alive:boolean}),leadWorking:boolean,currentRequest: nullable(integer), diagnostics:array(string), kind: enumeration(['task']), id: string, title: string, area: string, type: string, repos: array(string), prs, nextAction: string,
   state: nullable(enumeration(Object.values(STATE))), ledgerState: nullable(enumeration(Object.values(STATE))), ledgerStateRaw: string,
   basis: enumeration(['herdr', 'report', 'ledger', 'ask']), rule: string, reason: string, needsCheck: nullable(string), badges: array(string),
@@ -131,7 +143,7 @@ const task=(v,p,e)=>{
   if(v?.slack!==undefined&&v.slack!==null){object({open:integer,reference:integer,handled:integer})(v.slack,p+'.slack',e);if(!(v.slack.open+v.slack.reference+v.slack.handled>=1))e.push(p+'.slack: 合計は1件以上');}
 };
 const sessionPane = (v, p, errors) => { pane(v, p, errors); enumeration([ROLE.OTHER])(v?.role, `${p}.role`, errors); };
-const session = object({kind: enumeration(['session']), workspace: object({id: string, number: integer, label: string}), isCos: boolean, blocked: boolean, panes: array(sessionPane)});
+const session = object({kind: enumeration(['session']), workspace: object({id: string, number: nullable(integer), label: string}), isCos: boolean, blocked: boolean, panes: array(sessionPane)});
 const card = (v, p, errors) => v?.kind === 'session' ? session(v, p, errors) : task(v, p, errors);
 const source = extra => (v, p, errors) => {
   if (!object({ok: boolean})(v, p, errors)) return;
@@ -146,8 +158,10 @@ export function validateBoard(board) {
     cosAsks: object({asks:array(ask),error:nullable(string),needsCheck:nullable(string),waiter:object({alive:boolean})}),
     herdr: source({}), turns: array(turn), cos: nullable(object({status:enumeration(Object.values(STATUS)),workspaceId:string,paneId:string,number:nullable(integer)})), alerts: array(object({level: enumeration(['error', 'warn']), message: string})), drafts: array(task),
     columns: array(object({key: enumeration(COLUMNS.map(([key]) => key)), title: string, available: boolean, cards: array(card)}))})(board, 'board', errors);
+  for(const key of ['agentsPartial','workspacesPartial'])if(board?.herdr?.[key]!==undefined)boolean(board.herdr[key],'board.herdr.'+key,errors);
   if (Array.isArray(board?.columns) && (board.columns.length !== COLUMNS.length || board.columns.some((column, i) => column?.key !== COLUMNS[i]?.[0]))) errors.push('board.columns: 6 列を規定の順で指定');
   if (Array.isArray(board?.turns) && new Set(board.turns.map(t=>t?.key)).size !== board.turns.length) errors.push('board.turns: キーが重複');
+  if(board?.checks!==undefined)array(object({kind:enumeration(CHECK_KINDS),id:string,message:string}))(board.checks,'board.checks',errors);
   if(board?.prStages!==undefined){
     array(validatePrStage)(board.prStages,'board.prStages',errors);
     const cards=[...(board.drafts??[]),...(board.columns??[]).flatMap(c=>c.cards??[])];
@@ -220,3 +234,12 @@ export function validateSlackFeed(value){
   if(value.problems?.length>LIMITS.slackProblems||value.problems?.length>value.problemCount)errors.push('slack.problems: 上限または件数が不整合');
   if(value.canMark!==(value.markBlocked===null))errors.push('slack.canMark: markBlocked と不整合');return errors;
 }
+
+/** @typedef {{code:number,stdout:string,stderr:string}} ReportResult */
+/** @typedef {{id:string,request:string,state:string,text:string}} ReportInput */
+/** @typedef {{cosRoot:string,herdrPath:string,json:boolean}} TurnsOptions */
+/** @typedef {{code:0|1|2,stdout:string,stderr:string}} TurnsResult */
+
+/** @typedef {{kind:'text',text:string}|{kind:'missing'}|{kind:'error',reason:string}} AskFileSource */
+
+/** @typedef {{draft?:boolean,done?:boolean,latestReport:Report|null,currentRequest:number|null}} UserReportContext */

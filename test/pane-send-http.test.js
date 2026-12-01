@@ -52,3 +52,6 @@ test('別paneは予約中でも独立して送信する',async t=>{
  };
  const first=invoke(1,'wD1:p1');await entered;const second=await invoke(2,'wD1:p2');assert.equal(second.status,200);release();assert.equal((await first).status,200);assert.equal(prompts,2);assert.equal(sending.size,0);
 });
+test('agent行の読み飛ばしで同名の主担当が隠れ得る回は入力を送らない',async t=>{
+ const f=await fixture(t);f.fresh([agent,{workspace_id:'wD1',name:'DEMO-101'}]);const response=await f.post();assert.equal(response.status,502);assert.equal((await response.json()).code,'herdr_failed');assert.equal(f.calls.includes('prompt'),false);
+});

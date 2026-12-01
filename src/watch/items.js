@@ -3,7 +3,8 @@ import {parseReportLog} from '../parse/report-log.js';
 import {askState,heartbeatAlive} from '../answer/state.js';
 
 const clean=value=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
-const order=['ask','ask-error','report','blocked','closed','answer'];
+export const reportKey=(id,report)=>`report:${id}:${report.seq}:${report.at}`;
+const order=['ledger-error','ask','ask-error','report','blocked','closed','answer'];
 
 /** 現在の材料と確認済みキーから、CoSの処理を待つ項目を毎回全部計算する。
  * @param {{has(key:string):boolean}} [seen] 確認済みキーの集合（Map / Setなど）。
@@ -11,6 +12,7 @@ const order=['ask','ask-error','report','blocked','closed','answer'];
 export function items(snapshot,now,seen=new Set()) {
  const result=[];
  const add=(kind,key,fields)=>result.push({kind,key,line:[kind,...fields.map(clean)].join('\t')});
+ for(const error of snapshot.ledger?.errors??[])add('ledger-error',`ledger-error:-:${error.line}:${snapshot.ledger.mtime}`,['-',error.line,error.message]);
  for(const row of snapshot.rows) {
   const id=row.id,task=snapshot.tasks[id]??{};
   for(const ask of task.asks??[]) {
@@ -21,7 +23,7 @@ export function items(snapshot,now,seen=new Set()) {
    const text=task.report.text.slice(0,task.report.text.lastIndexOf('\n')+1);
    const lines=text.split(/\r?\n/);while(lines.at(-1)==='')lines.pop();
    const parsed=parseReportLog(text),reports=parsed.value.filter(r=>r.state!=='note');
-   const key=report=>`report:${id}:${report.seq}:${report.at}`;
+   const key=report=>reportKey(id,report);
    if(parsed.errors.some(e=>e.line===lines.length))add('report',`report:${id}:${lines.length}:unreadable`,[id,lines.length,'-','unreadable','報告を解釈できません']);
    else {
     let boundary=0;
@@ -32,7 +34,7 @@ export function items(snapshot,now,seen=new Set()) {
   }
   if(snapshot.herdr && row.ledgerStateRaw!==STATE.DRAFT && VALID_WORKSPACE.test(row.workspace??'')) {
    for(const agent of snapshot.herdr.agents)if(agent.agent_status==='blocked'&&row.workspace&&agent.workspace_id===row.workspace)add('blocked',`blocked:${id}:${agent.pane_id}:${agent.state_change_seq}`,[id,row.workspace,agent.pane_id,agent.state_change_seq]);
-   if(row.workspace&&!snapshot.herdr.workspaces.some(w=>w.workspace_id===row.workspace))add('closed',`closed:${id}:${row.workspace}`,[id,row.workspace]);
+   if(!snapshot.herdr.workspacesPartial&&row.workspace&&!snapshot.herdr.workspaces.some(w=>w.workspace_id===row.workspace))add('closed',`closed:${id}:${row.workspace}`,[id,row.workspace]);
   }
   const working=snapshot.herdr?.agents.some(a=>a.agent_status==='working'&&a.workspace_id===row.workspace&&(task.leadPane?a.pane_id===task.leadPane:a.name===id));
   for(const record of task.records??[])if(!working&&askState(record)==='answered'&&Number(now)-Date.parse(record.answer.at)>=45000)add('answer',`answer:${id}:${record.number}:${record.answer.answerId}`,[id,record.number,record.answer.answerId,heartbeatAlive(task.heartbeat,task.lead,now)?'alive':'none']);

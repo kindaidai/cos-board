@@ -1,4 +1,4 @@
-import { COLUMN, DELIVERY, REPORT, STATE } from '../contract.js';
+import { CHECK, COLUMN, DELIVERY, REPORT, STATE } from '../contract.js';
 
 import { latestRequestReport, referencedAsks } from './current-request.js';
 export { currentRequest } from './current-request.js';
@@ -27,7 +27,7 @@ function applyOverlay(original, {state, reports, asks, currentRequest, now}) {
     const elapsed = Number(now) - Date.parse(report.at);
     return {...original, state:STATE.WORKING, column:COLUMN.WORKING, basis:'report', rule:'14',
       reason:`pane は止まっているが、依頼 ${currentRequest} の最新の報告は working（裏の処理を待っている可能性）`,
-      needsCheck:now != null && Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 30 * 60000 ? null : original.needsCheck};
+      needsCheck:now != null && Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= CHECK.stalledMs ? null : original.needsCheck};
   }
   return original;
 }

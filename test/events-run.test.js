@@ -63,3 +63,27 @@ test('未作成workspaceの古い控えがあってもclosedを再出力せず�
  const result=await runEvents(options,{read:async()=>{const s=snapshot();s.rows[0].workspace='（未作成）';s.rows[0].ledgerStateRaw='下書き';return s;},sleep:async()=>{}});
  assert.equal(result.code,0);assert.match(result.stdout,/^ask\t/m);assert.doesNotMatch(result.stdout,/^closed\t/m);
 });
+test('起動時の一覧は指定回数読み直し、一時失敗を正常に回復する',async t=>{
+ const options=await fixture(t);let reads=0,waits=[];
+ const result=await runEvents({...options,startupRetries:2},{read:async()=>{const s=snapshot();if(++reads===1)s.herdr=null;return s;},sleep:async ms=>waits.push(ms)});assert.equal(result.code,0);assert.equal(reads,3);assert.deepEqual(waits,[5,10]);
+});
+test('起動時の再試行中もpidの引き継ぎを確かめる',async t=>{
+ const options=await fixture(t);let reads=0;
+ const result=await runEvents({...options,startupRetries:5},{read:async()=>{reads++;return {...snapshot(),herdr:null};},sleep:async()=>writeFile(join(options.cosRoot,'watch.pid'),'222\n'),pid:111});assert.equal(result.code,3);assert.equal(reads,1);
+});
+test('起動時の再試行を使い切ったら1、走行中の台帳連続失敗は上限で2',async t=>{
+ const options=await fixture(t);let reads=0;
+ let result=await runEvents({...options,startupRetries:2},{read:async()=>{reads++;return {...snapshot(),herdr:null,herdrError:'一覧失敗'};},sleep:async()=>{}});assert.equal(reads,3);assert.equal(result.code,1);
+ reads=0;result=await runEvents({...options,maxLedgerFailures:3},{read:async()=>{const s=snapshot();s.tasks['DEMO-101'].asks=[];if(++reads>6)throw Error('台帳失敗の回数が制限されていません');if(reads>1)s.ledger={ok:false,reason:'台帳失敗'};return s;},sleep:async()=>{}});assert.equal(result.code,2);assert.equal(reads,4);assert.match(result.stderr,/台帳失敗/);
+});
+test('ledger-errorの確認印は掃除で消さず、更新時刻が変われば再出力する',async t=>{
+ const options=await fixture(t),store=await createEventStore(options.stateDir,{cosRoot:options.cosRoot}),key='ledger-error:-:5:2026-12-01T00:00:00Z';const batch=await store.saveBatch([key],0);await store.markDone(batch.id,0);let reads=0;
+ const result=await runEvents(options,{read:async()=>{const s=snapshot();s.tasks['DEMO-101'].asks=[];if(reads>6)throw Error('ledger-errorが出ません');s.ledger={ok:true,errors:[{line:5,message:'表の行を解釈できません'}],mtime:++reads<3?'2026-12-01T00:00:00Z':'2026-12-01T00:01:00Z'};return s;},sleep:async()=>{}});assert.equal(result.code,0);assert.match(result.stdout,/ledger-error\t-\t5\t/);assert.ok((await store.readSeen()).has(key));assert.ok(reads>=3);
+});
+test('起動時の再試行中に台帳が一時失敗しても、両方回復したら正常な出力に戻る',async t=>{
+ const options=await fixture(t);let reads=0;const result=await runEvents(options,{read:async()=>{const s=snapshot();reads++;if(reads===1)s.herdr=null;if(reads===2){s.herdr=null;s.ledger={ok:false,reason:'台帳失敗'};}return s;},sleep:async()=>{}});assert.equal(result.code,0,result.stderr);assert.match(result.stdout,/^ask\t/m);
+});
+test('台帳の崩れた行に隠れたタスクの確認印を掃除しない',async t=>{
+ const options=await fixture(t),store=await createEventStore(options.stateDir,{cosRoot:options.cosRoot}),key='report:DEMO-102:1:2026-12-01T00:00:00.000Z';const batch=await store.saveBatch([key],0);await store.markDone(batch.id,0);
+ const result=await runEvents(options,{read:async()=>{const s=snapshot();s.ledger.errors=[{line:6,message:'表の行を解釈できません'}];s.ledger.mtime='2026-12-01T00:00:00Z';return s;},sleep:async()=>{}});assert.equal(result.code,0);assert.ok((await store.readSeen()).has(key));assert.match(result.stdout,/^ask\tDEMO-101/m);
+});

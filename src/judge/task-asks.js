@@ -20,7 +20,6 @@ export function legacyAnswers(brief,state,reports=[],records=[]) {
 export function taskAsks({asks,brief,state,currentRequest,report,reports=[],records=[],legacy=true}) {
   const errors=[...(records.errors??[])],diagnostics=[];
   if(asks?.kind==='error')errors.push(asks.reason);
-  if(legacy&&asks?.omitted)errors.push('古い問いを省きました');
   const files=asks?.kind==='list'?asks.files.filter(file=>legacy||records.some(r=>r.number===Number.parseInt(file.name))):[];
   const answered=legacy?legacyAnswers(brief,state,reports,records):new Set(),byNumber=new Map(records.map(r=>[r.number,r]));
   if(legacy&&files.length&&brief?.kind!=='text'&&!state?.requestsTrusted)errors.push('答え済みを見分けられません（brief.md と state.md が読めません）');

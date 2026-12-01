@@ -4,8 +4,8 @@ import {stateDirectory} from '../io/token.js';
 import {BATCH_ID} from './store.js';
 
 export function parseEventOptions(args,env=process.env,home=homedir()) {
- const options={cosRoot:home+'/develop/.cos',herdrPath:'herdr',stateDir:stateDirectory(env,home),intervalMs:1000,settleMs:1000,maxFailures:300,batchCooldownMs:30000,answerRepeatMs:120000,done:[]};
- const numbers={'--interval-ms':'intervalMs','--settle-ms':'settleMs','--max-failures':'maxFailures','--batch-cooldown-ms':'batchCooldownMs','--answer-repeat-ms':'answerRepeatMs'};
+ const options={cosRoot:home+'/develop/.cos',herdrPath:'herdr',stateDir:stateDirectory(env,home),intervalMs:1000,settleMs:1000,maxFailures:300,maxLedgerFailures:30,startupRetries:5,batchCooldownMs:30000,answerRepeatMs:120000,done:[]};
+ const numbers={'--max-ledger-failures':'maxLedgerFailures','--startup-retries':'startupRetries','--interval-ms':'intervalMs','--settle-ms':'settleMs','--max-failures':'maxFailures','--batch-cooldown-ms':'batchCooldownMs','--answer-repeat-ms':'answerRepeatMs'};
  for(let i=0;i<args.length;i+=2) {
   const key=args[i],value=args[i+1];if(!value)throw new Error('引数の値が必要です');
   if(key==='--done'){if(!BATCH_ID.test(value))throw new Error('控えのIDが不正です');options.done.push(value);}

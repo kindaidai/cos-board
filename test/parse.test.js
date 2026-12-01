@@ -53,8 +53,8 @@ test('herdrの一覧を解析しname省略と未知statusを扱う', () => {
   const r = call('herdr', 'parseHerdr', JSON.stringify(json), 'agents');
   assert.deepEqual(r.errors, []); assert.equal(r.value[0].name, null); assert.equal(r.value[0].agent_status, 'unknown');
 });
-test('herdrのerror、非JSON、配列欠落、不完全な要素は失敗になる', () => {
-  for (const text of ['not json', '{"error":{"message":"停止中"}}', '{"result":{}}', '{"result":{"agents":[{}]}}']) {
+test('herdrのerror、非JSON、配列欠落は全体の失敗になる', () => {
+  for (const text of ['not json', '{"error":{"message":"停止中"}}', '{"result":{}}']) {
     assert.ok(call('herdr', 'parseHerdr', text, 'agents').errors.length > 0);
   }
 });

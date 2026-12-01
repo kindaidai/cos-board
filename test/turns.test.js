@@ -10,9 +10,9 @@ test('4種別、報告優先の時刻、古い順、固有キー',()=>{
   const a={...task(),asks:[ask],panes:[pane],nextAction:'ユーザー: PRをマージ',latestReport:{state:'need-user',text:'確認',at:'2026-11-27T08:30:00.000Z'}};
   const b={...task(),id:'T2',nextAction:'あなた：場所を閉じる'};
   const rows=mod.buildTurns([a,b],now);
-  assert.deepEqual(rows.map(r=>r.kind),['ask','permission','merge','manual']);
+  assert.deepEqual(rows.map(r=>r.kind),['ask','permission','manual','merge','manual']);
   assert.equal(rows[2].sinceSource,'report'); assert.equal(rows[3].sinceSource,'ledger');
-  assert.equal(new Set(rows.map(r=>r.key)).size,4);
+  assert.equal(new Set(rows.map(r=>r.key)).size,5);
 });
 test('問いを参照する台帳・報告は回答済みか一覧にある問いが全てあれば抑止する',()=>{
   assert.equal(typeof mod.buildTurns,'function');
@@ -88,4 +88,21 @@ test('古く一覧にない問いへの参照は残し、答え済みへの参�
 for(const state of ['answered','acked','applied','legacy-answered'])test(`${state}のask/1.mdを指すneed-userを出し直さない`,()=>{
  const card={...task(),asks:[{...ask,answered:true,state,stale:true}],latestReport:{state:'need-user',text:'ask/1.md: 配色',at:'2026-11-27T08:00:00.000Z'}};
  assert.deepEqual(mod.buildTurns([card],now),[]);
+});
+test('文中の区切り直後にあるあなた宛ての用件を独立した台帳行にする',()=>{
+ for(const separator of ['',' ','。','、','/','／','→',';','；']){const c={...task(),id:'DEMO-101',nextAction:(separator?'監視'+separator:'')+'あなた：確認する',latestReport:{state:'need-user',text:'別の確認',at:'2026-11-27T08:00:00.000Z'}};const rows=mod.buildTurns([c],now);assert.equal(rows.length,2);assert.equal(rows.find(r=>r.key==='task:DEMO-101').summary,'確認する');assert.equal(rows.find(r=>r.key==='task:DEMO-101').sinceSource,'ledger');assert.equal(rows.find(r=>r.key==='report:DEMO-101').sinceSource,'report');}
+ assert.equal(mod.buildTurns([{...task(),nextAction:'これはあなた: 確認'}],now).length,0);
+ const c={...task(),id:'DEMO-101',nextAction:'あなた: 確認',latestReport:{state:'need-user',text:'確認',at:'2026-11-27T08:00:00.000Z'}};assert.deepEqual(mod.buildTurns([c],now).map(r=>r.key),['task:DEMO-101']);
+});
+
+test('fix1-2: reports on draft/done tasks are not live user work',()=>{
+ for(const ledgerState of ['下書き','完了'])assert.deepEqual(mod.buildTurns([{...task(),ledgerState,latestReport:{request:1,state:'need-user',text:'確認',at:'2026-11-27T08:00:00Z'}}],now),[]);
+});
+
+test('fix1-6: explicit no-work actions do not create turns or suppress real reports',()=>{
+ for(const marker of ['あなた:','ユーザー:','あなた：'])for(const text of ['なし','不要','-',' なし。 ','。不要。','　-。　']){
+  const card={...task(),ledgerState:'あなた待ち',nextAction:marker+text};assert.deepEqual(mod.buildTurns([card],now),[],card.nextAction);
+  const rows=mod.buildTurns([{...card,latestReport:{request:1,state:'need-user',text:'別の確認',at:'2026-11-27T08:00:00Z'}}],now);assert.equal(rows.length,1);assert.equal(rows[0].key,'report:T1');
+ }
+ for(const text of ['不要なものを消す','なしでは進めない','- を入力する'])assert.equal(mod.buildTurns([{...task(),nextAction:'あなた: '+text}],now).length,1);
 });

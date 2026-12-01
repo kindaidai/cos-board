@@ -13,7 +13,7 @@ export async function readSnapshot({cosRoot,herdr,recordCache}) {
  const ledger=await readSafe(cosRoot,[],'ledger.md');
  if(ledger.kind!=='text')return {ledger:{ok:false,missing:ledger.kind==='missing',reason:'台帳がありません、または読めません'},rows:[],tasks:{},herdr:null};
  const parsed=parseLedger(ledger.text);
- if(!parsed.value||parsed.errors.length)return {ledger:{ok:false,reason:'台帳を解釈できません'},rows:[],tasks:{},herdr:null};
+ if(!parsed.value)return {ledger:{ok:false,reason:'台帳を解釈できません'},rows:[],tasks:{},herdr:null};
  const rows=parsed.value.rows,tasks=Object.create(null);
  const commands=Promise.all(['workspace','agent'].map(async kind=>{
   const response=await herdr.list(kind);
@@ -48,5 +48,5 @@ export async function readSnapshot({cosRoot,herdr,recordCache}) {
   }
  }
  const [workspaces,agents]=await commands,errors=[...workspaces.errors,...agents.errors];
- return {ledger:{ok:true},rows,tasks,...(cos?{cos}:{}),herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value},herdrError:errors.map(e=>e.message).join(' / ')};
+ return {ledger:{ok:true,errors:parsed.errors,mtime:ledger.mtime},rows,tasks,...(cos?{cos}:{}),herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value,workspacesPartial:workspaces.dropped>0,agentsPartial:agents.dropped>0},herdrError:errors.map(e=>e.message).join(' / ')};
 }

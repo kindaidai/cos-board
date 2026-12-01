@@ -20,7 +20,7 @@ export async function paneSendRequest({req,res,hosts,answers,herdr,refresh,inval
  try{
   let listed;try{listed=await herdr.list('agent');}catch{return send(res,502,{code:'herdr_failed',sent:false,error:'主担当の一覧を取得できません'});}
   const current=listed.ok?parseHerdr(listed.stdout,'agents'):null;
-  if(!current||current.errors.length)return send(res,502,{code:'herdr_failed',sent:false,error:'主担当の一覧を取得できません'});
+  if(!current||current.errors.length||current.dropped)return send(res,502,{code:'herdr_failed',sent:false,error:'主担当の一覧を取得できません'});
   const agents=current.value.filter(a=>a.name===input.taskId),agent=agents[0];
   if(agents.length!==1||agent.pane_id!==paneId||agent.workspace_id!==view.workspaceId||view.terminalId!==null&&agent.terminal_id!==view.terminalId||agent.agent!=='claude')return reject('target_changed');
   if(typeof agent.agent_session!=='string'||!agent.agent_session.trim())return reject('session_unknown');

@@ -1,0 +1,31 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {parseHerdr} from '../src/parse/herdr.js';import {buildBoard} from '../src/judge/build-board.js';import {validateBoard} from '../src/contract.js';import {items} from '../src/watch/items.js';
+const now=new Date('2026-12-01T01:00:00Z');const text=text=>({kind:'text',text});
+const agent=(extra={})=>({name:'DEMO-101',workspace_id:'wD1',pane_id:'wD1:p1',agent:'claude',agent_status:'idle',...extra});
+const workspace=(extra={})=>({workspace_id:'wD1',number:1,label:'デモ',...extra});
+const extras=()=>({watch:{ok:true,pid:null},events:{ok:true,used:false,batches:[],seen:new Map()},lastCheck:{ok:true,at:null},slackWatch:{ok:true,enabled:false},archive:{ok:true,ids:[]}});
+function source({agents=[agent()],workspaces=[workspace()],summary='作業する',report='done'}={}){return {ledger:text('## 進行中\n| ID | 状態 | workspace |\n| --- | --- | --- |\n| DEMO-101 | 作業中 | wD1 |\n'),cosState:{kind:'missing'},workspaces:{ok:true,stdout:JSON.stringify({result:{workspaces}})},agents:{ok:true,stdout:JSON.stringify({result:{agents}})},tasks:{'DEMO-101':{state:text(`- workspace: wD1\n- 主担当: 名前 DEMO-101 / pane wD1:p1 / セッションは lead\n## 依頼\n| 番号 | 中身 | 送達 |\n| --- | --- | --- |\n| 1 | ${summary} | 送信済み |\n`),lead:text('session'),report:text(`1\t2026-12-01T00:00:00Z\t1\t${report}\twD1:p1\t秘密\n`)}}};}
+const card=b=>b.columns.flatMap(c=>c.cards).find(c=>c.kind==='task');
+test('Herdrは壊れた行を警告にし、workspaceの番号とラベルだけが不正ならIDを保持する',()=>{
+ let p=parseHerdr(JSON.stringify({result:{workspaces:[workspace(),workspace({workspace_id:'wD2',number:'bad',label:null}),{}]}}),'workspaces');assert.equal(p.errors.length,0);assert.equal(p.dropped,1);assert.equal(p.warnings.length,2);assert.deepEqual(p.value[1],workspace({workspace_id:'wD2',number:null,label:''}));
+ p=parseHerdr(JSON.stringify({result:{agents:[agent(),{workspace_id:'wD1'},null]}}),'agents');assert.equal(p.errors.length,0);assert.equal(p.dropped,2);assert.equal(p.value.length,1);assert.equal(p.warnings.length,2);
+ for(const s of ['bad','{}','{"error":{"message":"失敗"}}']){const failed=parseHerdr(s,'agents');assert.ok(failed.errors.length);assert.deepEqual(failed.warnings,[]);assert.equal(failed.dropped,0);}
+});
+test('agent部分失敗時は完了・停滞・迷子を推測せず、見えているblockedとworkingは使う',()=>{
+ for(const [report,summary] of [['done','作業する'],['done','閉じる前の片付け'],['working','作業する']])for(const agents of [[agent(),{}],[{}]]){
+  const b=buildBoard(source({agents,report,summary}),now,{check:{extras:extras()}});assert.equal(b.herdr.ok,true);assert.equal(b.herdr.agentsPartial,true);assert.equal(card(b).rule,'7');assert.equal(card(b).canClose,false);assert.notEqual(card(b).state,'迷子');assert.equal(b.checks.some(r=>['cleanup-unsent','ledger-not-done','stalled'].includes(r.kind)),false);assert.ok(b.checks.some(r=>r.kind==='unreadable'&&r.id==='herdr'));assert.ok(b.alerts.some(a=>a.level==='warn'&&a.message.startsWith('Herdr の一覧: 読めない行 1 件')));
+ }
+ for(const [status,rule] of [['blocked','8'],['working','9']])assert.equal(card(buildBoard(source({agents:[agent({agent_status:status}),{}]}),now)).rule,rule);
+});
+test('番号不明workspaceを残し、null番号のセッションは最後に並べ、契約を通す',()=>{
+ const s=source({workspaces:[workspace({number:'bad'}),workspace({workspace_id:'wD2',number:null}),workspace({workspace_id:'wD3',number:3})],agents:[agent(),agent({workspace_id:'wD2',pane_id:'wD2:p1',name:'other'}),agent({workspace_id:'wD3',pane_id:'wD3:p1',name:'another'})]});
+ const b=buildBoard(s,now,{check:{extras:extras()}});assert.equal(card(b).workspace.present,true);assert.equal(card(b).workspace.number,null);assert.equal(b.checks.some(r=>r.kind==='workspace-missing'),false);assert.deepEqual(b.columns.flatMap(c=>c.cards).filter(c=>c.kind==='session').map(c=>c.workspace.number),[3,null]);assert.deepEqual(validateBoard(b),[]);
+});
+test('workspaceを読み飛ばした一覧ではclosedとworkspace-missingを出さない',()=>{
+ const s=source({workspaces:[{}]}),b=buildBoard(s,now,{check:{extras:extras()}});assert.equal(b.checks.some(r=>r.kind==='workspace-missing'),false);assert.ok(b.checks.some(r=>r.kind==='unreadable'));
+ assert.equal(items({rows:[{id:'DEMO-101',workspace:'wD1'}],tasks:{},herdr:{workspaces:[],agents:[],workspacesPartial:true}},now).some(item=>item.kind==='closed'),false);
+});
+test('readSourcesは不完全なagent一覧でも読めたblocked paneの画面を取得する',async t=>{
+ const {setup}=await import('./answer-helpers.js'),{writeFile}=await import('node:fs/promises'),{join}=await import('node:path'),{readSources}=await import('../src/io/read-sources.js'),f=await setup(t);await writeFile(join(f.root,'ledger.md'),source().ledger.text);let reads=0;
+ const sources=await readSources({cosRoot:f.root,herdr:{list:async()=>({ok:true,stdout:JSON.stringify({result:{workspaces:[workspace()],agents:[agent({agent_status:'blocked'}),{}]}})}),read:async()=>{reads++;return {ok:true,stdout:'demo'};}}});assert.equal(reads,1);assert.equal(sources.permissionScreens['wD1:p1'].ok,true);assert.equal(parseHerdr(sources.agents.stdout,'agents').dropped,1);
+});

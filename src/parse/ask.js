@@ -92,3 +92,6 @@ export function mergeAskPr(text) {
   const numbers=urls.filter(url=>prParts(url).number===Number(ref[2]));
   return numbers.length===1?numbers[0]:null;
 }
+
+/** @param {import('../contract.js').AskFileSource} source */
+export function askUsable(source){return source?.kind==='text'&&source.text.length>0;}

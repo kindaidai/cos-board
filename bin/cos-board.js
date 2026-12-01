@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import {createCheckExtrasReader} from '../src/check/read-extras.js';
+import {createNotified} from '../src/io/notified.js';
 import {createSlackSeen} from '../src/io/slack-seen.js';
 import {createPaneSendLedger} from '../src/io/pane-send-ledger.js';
 import {join} from 'node:path';
@@ -25,7 +27,7 @@ try {
   if(ticketConfig.reason)console.error(ticketConfig.reason);
   if(ticketConfig.prReason)console.error(ticketConfig.prReason);
   const answers={enabled:false,submit:args=>putAnswer({...args,cosRoot:options.cosRoot})};
-  let initialized;
+  let initialized,watch=null;
   const ready=new Promise(resolve=>{initialized=resolve;});
   const blockedWatch = createBlockedWatch();
   const screenCache = createScreenCache();
@@ -36,9 +38,13 @@ try {
   const ghPath=resolveGh({option:options.ghPath});
   const prWatch=ghPath?createPrWatch({gh:createGh({path:ghPath}),log:console.error}):null;
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
+  const readExtras=createCheckExtrasReader({cosRoot:options.cosRoot,stateDir:stateDirectory(),slackHeartbeat:options.slackHeartbeat});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache}),new Date(),{answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null})});
+  const server = createApp({notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
+    const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
+    return buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+  }});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(options.port,'127.0.0.1',resolve);
@@ -50,7 +56,8 @@ try {
   initialized();
   console.log(`http://127.0.0.1:${server.address().port}`);
   console.log(terminal.bundleId ? `移ったあとに前面に出すアプリ: ${terminal.bundleId}` : '移ったあとにアプリを前面に出しません');
-  const watch=options.notify==='none'?null:createTurnWatch({getBoard:server.board,notify:args=>herdr.notify(args),permission:options.notifyPermission==='on',sound:options.notify==='herdr-silent'?'none':'request'});
+  const notified=options.notify==='none'?null:await createNotified({directory:stateDirectory(),port:server.address().port});
+  watch=options.notify==='none'?null:createTurnWatch({notified,getBoard:server.board,notify:args=>herdr.notify(args),permission:options.notifyPermission==='on',sound:options.notify==='herdr-silent'?'none':'request'});
   watch?.start();
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{watch?.stop();server.close();});
 } catch (error) {

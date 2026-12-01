@@ -7,7 +7,7 @@ const deliveryWarning='答えが届いていない可能性';
 
 // 本文をログの鍵に含めず、用件の変更だけを見分ける。
 function turnKey(turn) {
-  if(turn.kind==='permission')return turn.key+'|'+turn.since;
+  if(turn.kind==='permission')return turn.key+'|'+(turn.permissionSeq??turn.since);
   const since=['report','ledger'].includes(turn.sinceSource)?turn.since:null;
   const version=turn.kind==='ask'?[turn.openId??turn.since??null]:[since,turn.summary];
   return turn.key+'|'+createHash('sha256').update(JSON.stringify(version)).digest('hex');
@@ -16,6 +16,9 @@ function turnKey(turn) {
 // 現在のボードだけから通知候補を作る。permission の既読保持は監視側で行う。
 function targets(board,permission) {
   const result=new Map();
+  for(const row of board.checks??[])if(['watch-dead','slack-watch-stale','check-gap'].includes(row.kind)){
+    const key='alive:'+row.kind;result.set(key,{key,title:'見張り',needsCheck:row.message,permission:false});
+  }
   for(const turn of board.turns??[]) {
     const isPermission=turn.kind==='permission';
     if(isPermission&&(!permission||!board.herdr.ok))continue;
@@ -42,29 +45,36 @@ function message(pending,first,sound) {
   return {...output,title:'あなたの番: '+item.title,body:[turn.label?`【${turn.label}】`:null,turn.kind==='ask'&&turn.form==='work'?'あなたの作業':kinds[turn.kind],turn.deadline?'期限 '+japanTime.format(new Date(turn.deadline)):null,turn.summary].filter(Boolean).join(' ')};
 }
 
-export function createTurnWatch({getBoard,notify,permission=true,sound='request',intervalMs=1000,clock=globalThis,log=console.log}) {
-  const seen=new Map();
-  let active=false,ended=false,timer=null,inFlight=null,first=true,failures=0,groupFailures=0,failureGroup=null,retryAt=0,lastError=null,interrupted=false;
+export function createTurnWatch({getBoard,notify,permission=true,sound='request',intervalMs=1000,clock=globalThis,log=console.log,notified=null}) {
+  const seen=new Map([...(notified?.entries()??[])].filter(([key])=>!key.startsWith('alive:')).map(([key,at])=>[key,{at,permission:key.startsWith('pane:'),missingSince:null}]));
+  let persistence=notified;
+  let active=false,ended=false,timer=null,inFlight=null,first=true,failures=0,groupFailures=0,failureGroup=null,retryAt=0,lastError=null,interrupted=false,unobserved=false;
   const now=()=>typeof clock.now==='function'?clock.now():Date.now();
   const error=reason=>{
     const text=String(reason?.message??reason).replace(/[\r\n]+/g,' ');
     if(text!==lastError){console.error(text);lastError=text;}
   };
+  const persist=async()=>{if(!persistence)return;try{await persistence.save(new Map([...seen].filter(([key,entry])=>!key.startsWith('alive:')&&!entry.giveupReason).map(([key,entry])=>[key,entry.at])));}catch{persistence=null;try{log('通知済みの記録を使えません。メモリだけで通知します');}catch{}}};
   async function tick() {
     try {
       const board=await getBoard();
       if(!active)return;
-      if(board.ledger?.ok===false){interrupted=true;return;}
-      const initial=first;first=false;
+      const ledgerFailed=board.ledger?.ok===false;
+      const initial=first;if(!ledgerFailed)first=false;
       const current=targets(board,permission);
+      if(ledgerFailed)for(const key of current.keys())if(!key.startsWith('alive:'))current.delete(key);
+      const permissionUnknown=!board.herdr.ok||board.herdr.agentsPartial||board.herdr.workspacesPartial;
+      let dirty=false;
       for(const [key,entry] of seen) {
+        if(ledgerFailed&&!key.startsWith('alive:'))continue;
         // 読めない時間を、30秒連続の欠落の証拠にはしない。
-        if(interrupted||current.has(key)||(entry.permission&&!board.herdr.ok))entry.missingSince=null;
-        if(current.has(key)||(entry.permission&&!board.herdr.ok))continue;
+        if(unobserved||(interrupted&&!key.startsWith('alive:'))||current.has(key)||(entry.permission&&permissionUnknown))entry.missingSince=null;
+        if(current.has(key)||(entry.permission&&permissionUnknown))continue;
         if(entry.missingSince===null)entry.missingSince=now();
-        else if(now()-entry.missingSince>=30000)seen.delete(key);
+        else if(now()-entry.missingSince>=30000){seen.delete(key);dirty=true;}
       }
-      interrupted=false;
+      interrupted=ledgerFailed;unobserved=false;
+      if(dirty)await persist();
       const pending=[...current.values()].filter(item=>!seen.has(item.key));
       if(!pending.length||now()<retryAt)return;
       let result;
@@ -72,23 +82,24 @@ export function createTurnWatch({getBoard,notify,permission=true,sound='request'
       catch(cause){result={ok:false,reason:cause};}
       if(!active)return;
       const group=JSON.stringify(pending.map(item=>item.key).sort());
-      const remember=()=>{for(const item of pending)seen.set(item.key,{permission:item.permission,missingSince:null});};
+      const remember=(giveupReason=null)=>{for(const item of pending)seen.set(item.key,{at:new Date(now()).toISOString(),permission:item.permission,missingSince:null,giveupReason});};
       let status=result.ok?'ok':'fail';
       if(result.ok) {
-        remember();
+        remember();await persist();
         failures=0;groupFailures=0;failureGroup=null;retryAt=0;lastError=null;
       } else {
         failures++;groupFailures=group===failureGroup?groupFailures+1:1;failureGroup=group;
         error(result.reason);
         if(groupFailures>=5) {
-          remember();status='giveup';failures=0;groupFailures=0;failureGroup=null;retryAt=0;
+          remember(String(result.reason?.message??result.reason??'通知失敗').replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim()||'通知失敗');status='giveup';failures=0;groupFailures=0;failureGroup=null;retryAt=0;
         } else retryAt=now()+Math.min(60000,1000*2**Math.min(failures-1,6));
       }
       log(`${new Date(now()).toISOString()} notify ${pending.length} ${pending[0].key} ${status}`);
-    } catch(cause){if(active){interrupted=true;error(cause);}}
+    } catch(cause){if(active){interrupted=true;unobserved=true;error(cause);}}
     finally {if(active)timer=clock.setTimeout(()=>{inFlight=tick();return inFlight;},intervalMs);}
   }
   return {
+    warning(){const failed=[...seen.values()].filter(entry=>entry.giveupReason);return failed.length?`あなたの番の通知を出せませんでした（${failed.length} 件）: ${failed[0].giveupReason}`:null;},
     start(){if(active||ended)return inFlight;active=true;inFlight=tick();return inFlight;},
     stop(){active=false;ended=true;if(timer!==null)clock.clearTimeout(timer);timer=null;},
   };
