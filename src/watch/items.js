@@ -5,8 +5,10 @@ import {askState,heartbeatAlive} from '../answer/state.js';
 const clean=value=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 const order=['ask','ask-error','report','blocked','closed','answer'];
 
-/** 現在の材料だけから、CoSの処理を待つ項目を毎回全部計算する。 */
-export function items(snapshot,now) {
+/** 現在の材料と確認済みキーから、CoSの処理を待つ項目を毎回全部計算する。
+ * @param {{has(key:string):boolean}} [seen] 確認済みキーの集合（Map / Setなど）。
+ */
+export function items(snapshot,now,seen=new Set()) {
  const result=[];
  const add=(kind,key,fields)=>result.push({kind,key,line:[kind,...fields.map(clean)].join('\t')});
  for(const row of snapshot.rows) {
@@ -18,9 +20,15 @@ export function items(snapshot,now) {
   if(task.report?.kind==='text') {
    const text=task.report.text.slice(0,task.report.text.lastIndexOf('\n')+1);
    const lines=text.split(/\r?\n/);while(lines.at(-1)==='')lines.pop();
-   const parsed=parseReportLog(text),last=parsed.value.findLast(r=>r.state!=='note');
+   const parsed=parseReportLog(text),reports=parsed.value.filter(r=>r.state!=='note');
+   const key=report=>`report:${id}:${report.seq}:${report.at}`;
    if(parsed.errors.some(e=>e.line===lines.length))add('report',`report:${id}:${lines.length}:unreadable`,[id,lines.length,'-','unreadable','報告を解釈できません']);
-   else if(last&&['need-user','need-external','done'].includes(last.state))add('report',`report:${id}:${last.seq}:${last.at}`,[id,last.seq,last.request,last.state,last.text]);
+   else {
+    let boundary=0;
+    for(const report of reports)if(seen.has(key(report)))boundary=Math.max(boundary,report.seq);
+    const pending=boundary?reports.filter(r=>r.seq>boundary):reports.slice(-1);
+    for(const report of pending)if(['need-user','need-external','done'].includes(report.state))add('report',key(report),[id,report.seq,report.request,report.state,report.text]);
+   }
   }
   if(snapshot.herdr && row.ledgerStateRaw!==STATE.DRAFT && VALID_WORKSPACE.test(row.workspace??'')) {
    for(const agent of snapshot.herdr.agents)if(agent.agent_status==='blocked'&&row.workspace&&agent.workspace_id===row.workspace)add('blocked',`blocked:${id}:${agent.pane_id}:${agent.state_change_seq}`,[id,row.workspace,agent.pane_id,agent.state_change_seq]);

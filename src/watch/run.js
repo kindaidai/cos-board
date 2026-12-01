@@ -32,7 +32,7 @@ export async function runEvents(options,{read=readSnapshot,now=Date.now,sleep=ms
   const store=await createEventStore(options.stateDir,{cosRoot});
   for(const id of options.done??[]){const done=await store.markDone(id,now());if(!done.ok){if(onWarning)onWarning(done.reason);else warnings.push(done.reason);}}
   const pending=async current=>{
-   const seen=await store.readSeenDetails();return items(current,now()).filter(item=>{const previous=seen.get(item.key);return !previous||(item.kind==='answer'&&now()-previous.at>=Math.min(1800000,answerRepeatMs*2**Math.min(20,previous.count-1)));});
+   const seen=await store.readSeenDetails();return items(current,now(),seen).filter(item=>{const previous=seen.get(item.key);return !previous||(item.kind==='answer'&&now()-previous.at>=Math.min(1800000,answerRepeatMs*2**Math.min(20,previous.count-1)));});
   };
   for(;;) {
    if(options.signal?.aborted)return result(0);

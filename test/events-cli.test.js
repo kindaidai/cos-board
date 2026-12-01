@@ -39,6 +39,19 @@ test('報告が短くなっても同番号別時刻・短い新しい末尾を�
  await writeFile(join(f.dir,'../report.log'),report(5,'2026-11-30T00:01:00Z'));const second=await start(t,f,['--done',batch(first.stdout)]).closed;assert.equal(second.code,0,second.stderr);
  await writeFile(join(f.dir,'../report.log'),report(1,'2026-11-30T00:02:00Z','done'));const third=await start(t,f,['--done',batch(second.stdout)]).closed;assert.equal(third.code,0,third.stderr);assert.match(third.stdout,/report\tDEMO-101\t1\t2\tdone/);
 });
+test('batchをdoneした後に増えたneed-external2件とdoneをworkingで隠さず出す',{timeout:10000},async t=>{
+ const f=await fixture(t,{empty:true}),path=join(f.dir,'../report.log');
+ const initial=report(1);await writeFile(path,initial);
+ const first=await start(t,f).closed;assert.equal(first.code,0,first.stderr);assert.ok(batch(first.stdout));
+ await writeFile(path,initial+report(2,'2026-11-30T00:01:00Z','need-external')+report(3,'2026-11-30T00:02:00Z','need-external')+report(4,'2026-11-30T00:03:00Z','done')+report(5,'2026-11-30T00:04:00Z','working'));
+ const next=await start(t,f,['--done',batch(first.stdout)]).closed;
+ assert.equal(next.code,0,next.stderr);assert.ok(batch(next.stdout));
+ assert.deepEqual(next.stdout.trimEnd().split('\n').filter(line=>line.startsWith('report\t')),[
+  'report\tDEMO-101\t2\t2\tneed-external\t本文は秘密',
+  'report\tDEMO-101\t3\t2\tneed-external\t本文は秘密',
+  'report\tDEMO-101\t4\t2\tdone\t本文は秘密',
+ ]);
+});
 test('answerはdone後に再通知し、ack後は通知しない',async t=>{
  const f=await fixture(t);await openAsk(f.args);await putAnswer({...f.args,actor:{role:'board',session:null},choice:1,now:new Date(Date.now()-46000)});
  const first=await start(t,f,['--answer-repeat-ms','60']).closed;assert.equal(first.code,0,first.stderr);assert.match(first.stdout,/^answer\tDEMO-101\t1\t/m);

@@ -556,7 +556,7 @@ batch     控えのID
 ```
 
 - `ask` は未回答、`ask-error` は記録エラーです。旧方式は本文のmtime、新方式はopenIdで区別します。
-- `report` はnote以外の最後の完全な報告がneed-user・need-external・doneのときに出ます。need-userがaskを指していても抑止しません。末尾の不完全行は読みません。最後の完全行が壊れている場合は依頼番号 `-`、状態 `unreadable` で知らせます。
+- `report` はタスクごとに、現在のログ内で `--done` により確認済みのnote以外の完全な報告の最大通し番号を区切りとし、それより後のneed-user・need-external・doneをすべて出します。確認済みの報告が現在のログにない場合（初回・ログの書き直し）は、従来どおりnote以外の最後の完全な報告がこの3状態のときだけ出します。working・noteは出さず、need-userがaskを指していても抑止しません。末尾の不完全行は読みません。最後の完全行が壊れている場合は依頼番号 `-`、状態 `unreadable` で知らせます。
 - `blocked` と `closed` はHerdrの両一覧が取得できた回だけ計算します。
 - `answer` は未受領の回答が作られて45秒以上経過し、主担当のpaneがworkingでない場合です。本文は出さず、待ち受けの生存状態を添えます。ack後は対象から消えます。一覧が取得できない場合はworkingでないものとして判定します。
 - CoS の確認も、答えが45秒以上未受領で CoS の pane が working でなければ `answer\tcos\t<N>\t<answerId>\t<alive|none>` を出します。CoS の ask・ask-error・report・blocked・closed は出しません。台帳が空でも cos の確認済みの印を保ち、`--done` 後は通常の answer と同じ間隔で再通知します。
