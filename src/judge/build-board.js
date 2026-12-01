@@ -1,3 +1,4 @@
+import {buildSlackFeed} from './slack-feed.js';
 import {mergeVerdicts, settledUrls} from './pr-marks.js';
 import {prStage} from './pr-stage.js';
 import {paneSendView} from '../answer/pane-send.js';
@@ -14,7 +15,7 @@ import { taskDiagnostics } from './diagnostics.js';
 import { taskAsks } from './task-asks.js';
 import { buildTurns } from './turns.js';
 import { parsePromptScreen } from '../parse/prompt-screen.js';
-import { COS_TASK_ID, COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateBoard } from '../contract.js';
+import { COS_TASK_ID, COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateSlackFeed, validateBoard } from '../contract.js';
 import { parseLedger } from '../parse/ledger.js';
 import { parseTaskState } from '../parse/task-state.js';
 import { parseReportLog } from '../parse/report-log.js';
@@ -28,7 +29,7 @@ const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(sourc
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,prStatuses=null}={}) {
+export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,prStatuses=null,slackSeen=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -122,6 +123,11 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
   const settled=settledUrls(verdicts);
   const urls=[...new Set([...board.drafts,...board.columns.flatMap(c=>c.cards)].flatMap(c=>(c.prs??[]).map(p=>p.url)))].sort();
   board.prStages=urls.map(url=>prStage({url,entry:prStatuses?.entries.get(url),problem:prStatuses?.problem,enabled:prStatuses!==null,settled:settled.has(url),now}));
+  try{
+    const markBlocked=slackSeen===null?'state-dir':!answerEnabled?'answers-off':null;
+    board.slack=buildSlackFeed({source:sources.slackFeed,seen:slackSeen??new Map(),titles:new Map((ledger.value?.rows??[]).map(row=>[row.id,row.title])),markBlocked,now});
+    if(board.slack!==null&&validateSlackFeed(board.slack).length)throw Error('Slack の契約違反');
+  }catch{board.slack={ok:false,reason:'Slack の記録を処理できません'};console.error('Slack の記録を処理できません');}
   const errors = validateBoard(board);
   if (errors.length) throw new Error(`ボードの契約違反: ${errors.join(' / ')}`);
   return board;

@@ -1,3 +1,4 @@
+import {parseSlackFeed} from '../parse/slack-feed.js';
 import { createHash } from 'node:crypto';
 import { readAskRecords, readHeartbeat } from '../answer/store.js';
 import { askState } from '../answer/state.js';
@@ -97,7 +98,7 @@ export async function readQuestions(cosRoot,id,{recordCache}={}) {
   return {asks,records,heartbeat};
 }
 
-export async function readSources({cosRoot, herdr, blockedWatch, screenCache, recordCache, now = new Date()}) {
+export async function readSources({cosRoot, herdr, blockedWatch, screenCache, recordCache, slackFeedCache, now = new Date()}) {
   const commands = Promise.all([herdr.list('workspace'), herdr.list('agent')]);
   const [ledger, cosState] = await Promise.all([readSafe(cosRoot, [], 'ledger.md'), readSafe(cosRoot, [], 'cos.state')]);
   const rows = ledger.kind === 'text' ? parseLedger(ledger.text).value?.rows ?? [] : [];
@@ -142,16 +143,28 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
     }
   }));
   const blockedSince=blockedWatch?.observe(blocked,+now) ?? Object.create(null);
-  return {ledger, cosState, cos, tasks, workspaces, agents, prompts, permissionScreens, blockedSince, home:homedir()};
+  return {slackFeed:await readSlackFeed(cosRoot,{cache:slackFeedCache}), ledger, cosState, cos, tasks, workspaces, agents, prompts, permissionScreens, blockedSince, home:homedir()};
 }
 
 export async function readAssets() {
   const root = fileURLToPath(new URL('../../public/', import.meta.url));
   const assets = {};
-  for (const [path, name, type] of [['/pr-view.js','pr-view.js','text/javascript'], ['/summary-lines.js','summary-lines.js','text/javascript'], ['/permission-view.js','permission-view.js','text/javascript'], ['/overflow.js','overflow.js','text/javascript'], ['/markdown.js','markdown.js','text/javascript'], ['/reading.js','reading.js','text/javascript'], ['/question-body.js','question-body.js','text/javascript'], ['/', 'index.html','text/html'], ['/board.js','board.js','text/javascript'], ['/card-view.js','card-view.js','text/javascript'], ['/poller.js','poller.js','text/javascript'], ['/focus.js','focus.js','text/javascript'], ['/pane-view.js','pane-view.js','text/javascript'], ['/turn-view.js','turn-view.js','text/javascript'], ['/close.js','close.js','text/javascript'], ['/token.js','token.js','text/javascript'], ['/answer.js','answer.js','text/javascript'], ['/pane-send-text.js','pane-send-text.js','text/javascript'], ['/pane-send.js','pane-send.js','text/javascript'], ['/pane-send-form.js','pane-send-form.js','text/javascript'], ['/answer-form.js','answer-form.js','text/javascript'], ['/board.css','board.css','text/css']]) {
+  for (const [path, name, type] of [['/slack-view.js','slack-view.js','text/javascript'], ['/pr-view.js','pr-view.js','text/javascript'], ['/summary-lines.js','summary-lines.js','text/javascript'], ['/permission-view.js','permission-view.js','text/javascript'], ['/overflow.js','overflow.js','text/javascript'], ['/markdown.js','markdown.js','text/javascript'], ['/reading.js','reading.js','text/javascript'], ['/question-body.js','question-body.js','text/javascript'], ['/', 'index.html','text/html'], ['/board.js','board.js','text/javascript'], ['/card-view.js','card-view.js','text/javascript'], ['/poller.js','poller.js','text/javascript'], ['/focus.js','focus.js','text/javascript'], ['/pane-view.js','pane-view.js','text/javascript'], ['/turn-view.js','turn-view.js','text/javascript'], ['/close.js','close.js','text/javascript'], ['/token.js','token.js','text/javascript'], ['/answer.js','answer.js','text/javascript'], ['/pane-send-text.js','pane-send-text.js','text/javascript'], ['/pane-send.js','pane-send.js','text/javascript'], ['/pane-send-form.js','pane-send-form.js','text/javascript'], ['/answer-form.js','answer-form.js','text/javascript'], ['/board.css','board.css','text/css']]) {
     const source = await readSafe(root, [], name);
     if (source.kind !== 'text') throw new Error(`画面を読めません: ${name}`);
     assets[path] = {body:source.text, type:`${type}; charset=utf-8`};
   }
   return assets;
+}
+
+export const createSlackFeedCache=()=>({key:null,value:null});
+export async function readSlackFeed(cosRoot,{cache}={}){
+  const dirs=['slack','feed'],list=await listSafe(cosRoot,dirs);if(list.kind!=='list')return list;
+  const names=list.names.filter(name=>/^\d{4}-\d\d-\d\d\.jsonl$/.test(name)).sort().slice(-LIMITS.slackFeedFiles);
+  const signatures=await Promise.all(names.map(async name=>{try{const s=await lstat(resolve(cosRoot,...dirs,name),{bigint:true});return [name,String(s.dev),String(s.ino),String(s.mtimeNs),String(s.size)];}catch{return [name,null];}}));
+  const key=JSON.stringify(signatures);if(cache?.key===key&&cache.value)return cache.value;
+  const files=[],fileProblems=[];
+  for(const name of names){const source=await readSafe(cosRoot,dirs,name,{maxBytes:LIMITS.slackFeedBytes});if(source.kind==='text')files.push({name,text:source.text});else fileProblems.push({file:name,reason:source.kind==='missing'?'ファイルがありません':source.reason.replace(/^\/.*?: /,'')});}
+  const parsed=parseSlackFeed(files),value={kind:'list',records:parsed.value,errors:parsed.errors,fileProblems,newest:names.at(-1)??null};
+  if(cache){cache.key=key;cache.value=value;}return value;
 }

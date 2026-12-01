@@ -18,7 +18,7 @@ export const VALID_WORKSPACE = /^[A-Za-z0-9]+$/;
 export const VALID_PANE = /^[A-Za-z0-9]+:p[A-Za-z0-9]+$/;
 export const TURN = Object.freeze({ASK:'ask', PERMISSION:'permission', MERGE:'merge', MANUAL:'manual'});
 export const VALID_ASK_FILE = /^\d{1,4}\.md$/;
-export const LIMITS = Object.freeze({askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
+export const LIMITS = Object.freeze({slackFeedFiles:14, slackFeedBytes:1048576, slackLineBytes:8192, slackItems:50, slackProblems:5, slackSeen:2000, askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
 /** @typedef {{form:'question'|'work',paneOnly:boolean,file:string,number:number,answered:boolean,stale:boolean,title:string,question:string,options:string[],request:number|null,since:string|null,body:string|null,error:string|null,protocol:1|2,state:'waiting'|'answered'|'acked'|'applied'|'withdrawn'|'legacy-answered'|'error',openId:string|null,deadline:string|null,rewritten:boolean,choices:{id:number,text:string,recommended:boolean}[],answer:{answerId:string,by:string,at:string,choice:number|null,choiceText:string,note:string,withdrawn:boolean}|null,canAnswer:boolean,answerBlocked:{code:string,reason:string}|null}} Ask */
 /** @typedef {{ok:true,question:string,context:string[],options:string[],text:string}|{ok:false,reason:string}} Prompt */
 /** @typedef {'ask'|'permission'|'merge'|'manual'} TurnKind */
@@ -65,7 +65,7 @@ export function prStageOf(github,settled) {
 /** @typedef {{kind:'session', workspace:{id:string,number:number,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
 /** @typedef {{asks:Ask[],error:string|null,needsCheck:string|null,waiter:{alive:boolean}}} CosAsks */
-/** @typedef {{prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
+/** @typedef {{slack:SlackFeed|null,prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
 
 const nullable = (check) => (v, p, errors) => v === null || check(v, p, errors);
 const scalar = (test, label) => (v, p, errors) => test(v) || (errors.push(`${p}: ${label}`), false);
@@ -150,6 +150,7 @@ export function validateBoard(board) {
     const urls=[...new Set(cards.flatMap(c=>(c.prs??[]).map(p=>p.url)))].sort();
     if(JSON.stringify(board.prStages?.map?.(s=>s?.url))!==JSON.stringify(urls))errors.push('board.prStages: URL の集合または順番が不整合');
   }
+  if(board?.slack!==undefined&&board.slack!==null)errors.push(...validateSlackFeed(board.slack));
   return errors;
 }
 
@@ -178,4 +179,40 @@ export function validateAnswerRecord(v,kind) {
   if(kind==='answer')return ANSWER.by.includes(v.by) && (v.choice===null || Number.isInteger(v.choice)&&v.choice>=1&&v.choice<=8) && shortText(v.choiceText,500) && shortText(v.note,2000) && typeof v.withdrawn==='boolean' && (!v.withdrawn || v.choice===null);
   if(kind==='applied')return typeof v.abandoned==='boolean' && shortText(v.reason,2000) && (v.abandoned ? v.reason.trim().length>0 : v.reason==='');
   return true;
+}
+
+export const VALID_SLACK_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+export function validSlackUrl(value){
+  if(typeof value!=='string'||[...value].length>500||/[\s\u0000-\u001f\u007f-\u009f]/u.test(value))return false;
+  const match=/^https:\/\/((?:[a-z0-9-]+\.)+slack\.com)\//.exec(value);if(!match)return false;
+  try{const url=new URL(value);return url.hostname===match[1]&&!url.username&&!url.password&&!url.port;}catch{return false;}
+}
+/** @typedef {{id:string,to:'me'|'group'|'me-and-group'|'thread',group:string|null,from:string|null,channel:string,thread:string|null,external:boolean,postedAt:string,postedUntil:string|null,count:number,assessment:string|null,summary:string|null,related:{id:string,title:string|null}[]|null,url:string,replied:boolean,reacted:boolean,seen:boolean,handled:boolean,updatedAt:string}} SlackItem */
+/** @typedef {{ok:true,items:SlackItem[],omitted:number,problems:string[],problemCount:number,canMark:boolean,markBlocked:'answers-off'|'state-dir'|null}|{ok:false,reason:string}} SlackFeed */
+const slackText=max=>scalar(v=>typeof v==='string'&&[...v].length<=max&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v),'文字列の長さまたは制御文字が不正');
+const slackId=scalar(v=>typeof v==='string'&&VALID_SLACK_ID.test(v),'Slack id が不正');
+const relatedId=scalar(v=>typeof v==='string'&&VALID_ID.test(v),'タスク id が不正');
+const slackShape=object({id:slackId,to:enumeration(['me','group','me-and-group','thread']),group:nullable(slackText(80)),from:nullable(slackText(120)),channel:slackText(80),thread:nullable(slackText(120)),external:boolean,postedAt:timestamp,postedUntil:nullable(timestamp),count:scalar(v=>Number.isInteger(v)&&v>=1&&v<=999,'count は1〜999'),assessment:nullable(slackText(200)),summary:nullable(slackText(1000)),url:scalar(validSlackUrl,'Slack URL が不正'),replied:boolean,reacted:boolean,updatedAt:timestamp});
+// 記録と公開する件で共通の検査。related だけは記録では ID、公開時は題を含む。
+export function validateSlackRecord(value,{publicItem=false}={}){
+  const errors=[];if(!slackShape(value,'slack.item',errors))return errors;
+  const v=value;nullable(array(publicItem?object({id:relatedId,title:nullable(string)}):relatedId))(v.related,'slack.item.related',errors);
+  if(Array.isArray(v.related)&&v.related.length>5)errors.push('related: 5 件まで');
+  if(['group','me-and-group'].includes(v.to)?typeof v.group!=='string'||!v.group.trim():v.group!==null)errors.push('group: to と不整合');
+  if(v.external&&[v.thread,v.assessment,v.summary].some(x=>x!==null))errors.push('external: thread・assessment・summary は null');
+  if(isTimestamp(v.postedUntil)&&isTimestamp(v.postedAt)&&Date.parse(v.postedUntil)<Date.parse(v.postedAt))errors.push('postedUntil: postedAt より前');
+  if(publicItem){boolean(v.seen,'slack.item.seen',errors);boolean(v.handled,'slack.item.handled',errors);if(v.handled!==(v.replied||v.reacted||v.seen))errors.push('handled: 状態と不整合');}
+  return errors;
+}
+/** @param {unknown} value @returns {string[]} */
+export function validateSlackFeed(value){
+  const errors=[];if(!object({ok:boolean})(value,'slack',errors))return errors;
+  if(value.ok===false){object({reason:string})(value,'slack',errors);return errors;}
+  object({items:array((v,p,e)=>e.push(...validateSlackRecord(v,{publicItem:true}))),omitted:integer,problems:array(string),problemCount:integer,canMark:boolean,markBlocked:nullable(enumeration(['answers-off','state-dir']))})(value,'slack',errors);
+  if(Array.isArray(value.items)){
+    if(value.items.length>LIMITS.slackItems||new Set(value.items.map(i=>i?.id)).size!==value.items.length)errors.push('slack.items: 上限または重複');
+    let handled=false;for(const item of value.items){if(handled&&item?.handled===false)errors.push('slack.items: 未対応が先');handled ||= item?.handled===true;}
+  }
+  if(value.problems?.length>LIMITS.slackProblems||value.problems?.length>value.problemCount)errors.push('slack.problems: 上限または件数が不整合');
+  if(value.canMark!==(value.markBlocked===null))errors.push('slack.canMark: markBlocked と不整合');return errors;
 }

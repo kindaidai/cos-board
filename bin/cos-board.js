@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {createSlackSeen} from '../src/io/slack-seen.js';
 import {createPaneSendLedger} from '../src/io/pane-send-ledger.js';
 import {join} from 'node:path';
 import {readTicketConfig} from '../src/io/ticket-config.js';
@@ -12,7 +13,7 @@ import { parseOptions } from '../src/io/options.js';
 import {createGh,resolveGh} from '../src/io/gh-cli.js';
 import {createPrWatch} from '../src/io/pr-watch.js';
 import { createHerdr } from '../src/io/herdr-cli.js';
-import { readSources, readAssets } from '../src/io/read-sources.js';
+import { createSlackFeedCache, readSources, readAssets } from '../src/io/read-sources.js';
 import { buildBoard } from '../src/judge/build-board.js';
 import { createApp } from '../src/server/app.js';
 import { createSkillMonitor } from '../src/io/skill-monitor.js';
@@ -29,13 +30,15 @@ try {
   const blockedWatch = createBlockedWatch();
   const screenCache = createScreenCache();
   const recordCache = createRecordCache();
+  const slackFeedCache=createSlackFeedCache();
+  answers.slackSeen=await createSlackSeen({directory:stateDirectory(),log:console.error});
   const herdr = createHerdr({path:options.herdrPath});
   const ghPath=resolveGh({option:options.ghPath});
   const prWatch=ghPath?createPrWatch({gh:createGh({path:ghPath}),log:console.error}):null;
   const terminal = createActivator({bundleId:resolveTerminalApp({option:options.terminalApp})});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache}),new Date(),{answerEnabled:answers.enabled,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null})});
+  const server = createApp({onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => buildBoard(await readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache}),new Date(),{answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null})});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(options.port,'127.0.0.1',resolve);

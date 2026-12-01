@@ -1,3 +1,4 @@
+import {slackSeenRequest} from './slack-seen.js';
 import {paneSendRequest} from './pane-send.js';
 import {answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
@@ -47,6 +48,7 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
         const message = skillWarning(skill);
         return send(res,200,{...value,...(message?{alerts:[...value.alerts,{level:'warn',message}]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
       }
+      if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,hosts,answers,refresh,invalidate,send,now});
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,hosts,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({req,res,hosts,answers,herdr,refresh,invalidate,send,log,now,sending});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
