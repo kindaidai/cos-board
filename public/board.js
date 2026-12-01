@@ -12,6 +12,7 @@ import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
 import { paneView } from './pane-view.js';
 import { cardView } from './card-view.js';
+import { summaryLines } from './summary-lines.js';
 
 let storage;
 try{storage=window.sessionStorage;}catch{/* 保存不可でもページ内で使う */}
@@ -207,7 +208,7 @@ function turnRow(turn) {
   const view=turnView(turn,Date.now());
   const row=element('div','turn-row');
   const description=element('div','turn-description');
-  description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',view.summary));
+  description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',summaryLines(view.summary).join('\n')));
   appendQuestion(description,turn);
   description.append(element('p','turn-meta',turn.title+(turn.taskId && turn.taskId!==COS_TASK_ID ? ' · '+turn.taskId : '')+' · '+view.location),
     elapsedNode(turn,view));
@@ -267,7 +268,7 @@ function card(value) {
     article.append(badges);
   }
   if (view.summary) {
-    const summary = element('p','card-summary',view.summary);
+    const summary = element('p','card-summary',summaryLines(view.summary).join('\n'));
     summary.title = displayText(view.summary); article.append(summary);
   }
   for (const ask of view.asks) {

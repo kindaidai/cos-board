@@ -35,6 +35,44 @@ export function displayText(text) {
   const content=node=>node.text??(node.children??[]).map(content).join('');
   return parseDisplayInline(text).map(content).join('');
 }
+// 段落とリストだけに適用する。リンク・コードは不可分とし、括弧の状態は太字をまたぐ。
+function readableInline(text) {
+  const stack=[],closers={'（':'）','(':')','「':'」','『':'』'};
+  let pending=false;
+  const readable=node=>{
+    if(node.type==='strong')return {type:'strong',children:parseInline(node.text).map(readable)};
+    if(node.type!=='text') {
+      if(node.type==='small')return node;
+      const prefix=pending?'\n':'';pending=false;
+      return prefix ? {type:'span',children:[{type:'text',text:prefix},node]} : node;
+    }
+    let result='';
+    for(const char of node.text) {
+      if(pending) {
+        if(/\s/u.test(char))continue;
+        if(!'。？?'.includes(char)){result+='\n';pending=false;}
+      }
+      result+=char;
+      if(closers[char])stack.push(closers[char]);
+      else if(char===stack.at(-1))stack.pop();
+      if(!stack.length&&'。？?'.includes(char))pending=true;
+    }
+    return {...node,text:result};
+  };
+  return parseInline(text).map(readable);
+}
+function readableItem(text) {
+  const match=/^([^。:：\n]{1,40})(: +|：\s*)(.*)$/u.exec(text);
+  if(!match||/^(?:[a-z][a-z\d+.-]*:\s*\/\/|https?:)/i.test(text))return readableInline(text);
+  const delimiter=match[1].length;
+  // 記法の内部にあるコロンで分割するとコードやリンクそのものを壊してしまう。
+  for(const token of text.matchAll(inlinePattern)) {
+    if(token.index<=delimiter&&delimiter<token.index+token[0].length)return readableInline(text);
+    if(token.index>delimiter)break;
+  }
+  return [{type:'strong',children:parseInline(match[1]+match[2].trim())},
+    {type:'list-body',children:readableInline(match[3])}];
+}
 const cells=line=>line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(s=>s.trim());
 const divider=line=>line.includes('|')&&cells(line).every(s=>/^:?-{3,}:?$/.test(s));
 const item=line=>/^( *)([-+*]|\d+\.)[ \t]+(.*)$/.exec(line);
@@ -85,20 +123,21 @@ export function parseMarkdown(text) {
           if(stack.length)stack.at(-1).list.children.at(-1).children.push(list);else children.push(list);
           stack.push({indent,list});
         } else if(type!==stack.at(-1).list.type){const list={type,...(type==='ol'?{start:Number.parseInt(m[2])}:{}),children:[]};if(stack.length===1)children.push(list);else stack.at(-2).list.children.at(-1).children.push(list);stack.at(-1).list=list;}
-        stack.at(-1).list.children.push({type:'li',children:parseInline(m[3])});i++;
+        stack.at(-1).list.children.push({type:'li',children:readableItem(m[3])});i++;
       }
       continue;
     }
     const paragraph=[line];i++;while(i<lines.length&&clean[i].trim()&&!starts(i))paragraph.push(clean[i++]);
-    children.push({type:'p',children:parseInline(paragraph.join('\n'))});
+    children.push({type:'p',children:readableInline(paragraph.join('\n'))});
   }
   return {type:'div',children};
 }
 export function renderMarkdown(tree,document) {
   const tags=new Set(['div','pre','code','strong','a','p','h1','h2','h3','h4','ul','ol','li','table','tr','th','td','blockquote','hr','small']);
   function render(node) {
-    const el=document.createElement(tags.has(node.type)?node.type:node.type==='table-wrap'?'div':'span');
+    const el=document.createElement(tags.has(node.type)?node.type:['table-wrap','list-body'].includes(node.type)?'div':'span');
     if(node.type==='table-wrap')el.className='markdown-table';
+    if(node.type==='list-body')el.className='markdown-list-body';
     if(node.type==='ol')el.start=node.start;
     if(node.type==='small')el.className='link-host';
     if(node.text!==undefined)el.textContent=node.text;
