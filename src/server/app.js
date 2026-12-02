@@ -4,8 +4,15 @@ import {answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
 import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
+import {stateDirectory} from '../io/token.js';
+import {classifyRequest,capabilities,createAccessLogger,pairRequired,remoteForbidden} from './access.js';
+import {createRemote} from './remote.js';
+import {pairRequest} from './pair.js';
+import {BoardResponse,clientError,sendBoardResponse} from './response.js';
 
-export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
+export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
+  const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
+  const logDenied=createAccessLogger({now,log});
   const sending=new Set();
   let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
@@ -28,32 +35,40 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
   }
   const invalidate=()=>{generation++;cached=null;};
   const send = (res, status, body = '', type = 'application/json; charset=utf-8') => {
-    res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+    res.writeHead(status, {'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin',
       'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
-    res.end(typeof body === 'string' ? body : JSON.stringify(body));
+    res.end(typeof body === 'string'||Buffer.isBuffer(body) ? body : JSON.stringify(body));
   };
-  const server = createServer(async (req, res) => {
+  const server = createServer({ServerResponse:BoardResponse},async (req, res) => {
     await ready;
     const port = server.address().port;
-    const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
-    if (!hosts.includes(req.headers.host)) return send(res,403,{error:'Host が不正です'});
+    await mobile.initialize(port);
+    const access=classifyRequest({headers:req.headers,port,remote:mobile.config});
+    if(!access){logDenied({headers:req.headers,port,remote:mobile.config});return send(res,403,{error:'Host が不正です'});}
+    const permissions=capabilities({via:access.via,mode:mobile.config?.mode,answersEnabled:answers?.enabled,
+      localToken:access.via==='local'&&tokenMatches(req.headers['x-cos-board-token'],answers?.token),
+      registered:access.via==='remote'&&mobile.registry.matches(req.headers.cookie)});
     let path;
     try { path = new URL(req.url, `http://${req.headers.host}`).pathname; }
     catch { return send(res,400,{error:'URL が不正です'}); }
     try {
+      if(access.via==='remote'&&!permissions.read&&path.startsWith('/api/')&&path!=='/api/pair')return send(res,401,pairRequired);
+      if(req.method==='POST'&&['/api/pair','/api/pair-code','/api/pair-revoke'].includes(path))return await pairRequest({req,res,path,access,permissions,remote:mobile.config,registry:mobile.registry,codes:mobile.codes,send,log,now});
       if (req.method === 'GET' && path === '/api/board') {
         // ボードのキャッシュを汚さず、SKILLの更新はHTTP取得ごとに確認する。
         const [value, skill] = await Promise.all([board(), checkSkill?.()]);
         try { onBoard?.(value); } catch {}
         const messages=[skillWarning(skill),notificationWarning?.()].filter(Boolean);
-        return send(res,200,{...value,...(messages.length?{alerts:[...(value.alerts??[]),...messages.map(message=>({level:'warn',message}))]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission},canWrite:Boolean(answers?.enabled&&tokenMatches(req.headers['x-cos-board-token'],answers.token))});
+        const response={...value,...(messages.length?{alerts:[...(value.alerts??[]),...messages.map(message=>({level:'warn',message}))]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission,via:access.via},canWrite:permissions.write,canPaneSend:permissions.paneSend,canOperateMac:permissions.operateMac};
+        return sendBoardResponse({req,res,access,value:response,send});
       }
-      if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,hosts,answers,refresh,invalidate,send,now});
-      if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,hosts,answers,refresh,invalidate,send,log,now});
-      if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({req,res,hosts,answers,herdr,refresh,invalidate,send,log,now,sending});
+      if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,access,permissions,answers,refresh,invalidate,send,now});
+      if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
+      if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
+      if(access.via==='remote'&&path.startsWith('/api/'))return send(res,403,remoteForbidden);
       if (req.method !== 'POST' || !['/api/focus','/api/close'].includes(path)) return send(res,404,{error:'見つかりません'});
-      if (req.headers.origin && !hosts.map(host=>`http://${host}`).includes(req.headers.origin)) return send(res,403,{error:'Origin が不正です'});
+      if (req.headers.origin && !access.origins.includes(req.headers.origin)) return send(res,403,{error:'Origin が不正です'});
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return send(res,400,{error:'application/json が必要です'});
       const chunks = []; let length = 0;
       for await (const chunk of req) {
@@ -106,6 +121,8 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
     }
   });
   server.requestTimeout = 5000;
+  server.on('clientError',clientError);
   server.board=board;
+  server.initializeRemote=port=>mobile.initialize(port);
   return server;
 }

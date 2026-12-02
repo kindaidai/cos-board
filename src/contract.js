@@ -150,7 +150,12 @@ const source = extra => (v, p, errors) => {
   (v.ok ? object(extra) : object({reason: string}))(v, p, errors);
 };
 
-/** @typedef {Board & {settings:{answers:'on'|'off',notify:'herdr'|'herdr-silent'|'none',notifyPermission:'on'|'off'},canWrite:boolean}} BoardResponse */
+/** @typedef {{origin:string,logins:string[],mode:'view'|'answer'}} RemoteConfig */
+/** @typedef {{via:'local'|'remote',origins:string[]}} RequestAccess */
+/** @typedef {{read:boolean,write:boolean,paneSend:boolean,operateMac:boolean,admin:boolean}} RequestCapabilities */
+/** @typedef {{version:1,credentialHash:string,createdAt:string,expiresAt:string,origin:string,instance:string}} BrowserRegistration */
+/** @typedef {{code:string,expiresAt:string}} PairCode */
+/** @typedef {Board & {settings:{answers:'on'|'off',notify:'herdr'|'herdr-silent'|'none',notifyPermission:'on'|'off',via:'local'|'remote'},canWrite:boolean,canPaneSend:boolean,canOperateMac:boolean}} BoardResponse */
 /** @param {unknown} board @returns {string[]} */
 export function validateBoard(board) {
   const errors = [];
@@ -169,6 +174,8 @@ export function validateBoard(board) {
     if(JSON.stringify(board.prStages?.map?.(s=>s?.url))!==JSON.stringify(urls))errors.push('board.prStages: URL の集合または順番が不整合');
   }
   if(board?.slack!==undefined&&board.slack!==null)errors.push(...validateSlackFeed(board.slack));
+  if(board&&['settings','canWrite','canPaneSend','canOperateMac'].some(key=>Object.hasOwn(board,key)))
+    object({settings:object({answers:enumeration(['on','off']),notify:enumeration(['herdr','herdr-silent','none']),notifyPermission:enumeration(['on','off']),via:enumeration(['local','remote'])}),canWrite:boolean,canPaneSend:boolean,canOperateMac:boolean})(board,'board',errors);
   return errors;
 }
 

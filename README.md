@@ -507,7 +507,7 @@ Escと「閉じる」も利用できます。閉じるだけでは記録しま�
 
 ブラウザではURLのフラグメントから読み、すぐURLから除去して **sessionStorage** に保存します。
 別タブでは `--open` で開き直してください。サーバーの再起動後も同様です。
-トークンはHTTP応答・ログ・標準出力・OSコマンドの引数には載せません。cookieは使いません。
+トークンはHTTP応答・ログ・標準出力・OSコマンドの引数には載せません。local の利用ではcookieは使いません。
 ログとpidは既存ファイルも0600にし、起動時にログが5MiBを超えていれば `board.log.1` に回します（1世代）。
 回答ログは時刻・タスクID・問い番号・answerId先頭8桁・boardだけで、回答本文は残しません。
 
@@ -770,3 +770,74 @@ Herdr の一覧は、JSONや配列全体が読めない失敗と、行ごとの�
 - `slack` の組み立てに失敗し続けると、標準エラーに同じ 1 行が毎秒出る。どの検査で落ちたかは残らない
 - カードの件数は全体50件の表示対象から数えるため、記録にある全件数とは限らない
 - 「見た」「未対応に戻す」を押すとモーダルの中身を作り直すため、キーボードで押したときにフォーカスが外れる
+
+## スマホから見る（Tailscale serve）
+
+待ち受けは `127.0.0.1` のまま、Tailscale serve の HTTP プロキシで tailnet 内に公開します。
+対応する中継は Tailscale serve だけです。Funnel でインターネットに公開しないでください。
+
+1. Mac とスマホを Tailscale に接続します。Funnel を許可せず、スマホから Mac への接続は 443 番だけを許す設定を推奨します。
+2. `~/.config/cos-board/config.json`（または `COS_BOARD_CONFIG`）の既存設定に `remote` を追加します。
+   origin は実際に開く HTTPS の origin、logins は許可する Tailscale のログイン ID です。例の値は置き換えてください。
+
+   ```json
+   {
+     "remote": {
+       "origin": "https://board.example.ts.net",
+       "logins": ["user@example.com"],
+       "mode": "view"
+     }
+   }
+   ```
+
+3. `bin/cos-board-up --restart` でボードを起動し直し、Mac で `tailscale serve --bg http://127.0.0.1:4270` を設定します。
+   ポートを変更した場合は中継先も合わせます。
+   tailscale serve の TCP 転送（--tcp / --tls-terminated-tcp）では使わない。転送ヘッダーが付かず、全員が local 扱いになる。
+4. Mac で `bin/cos-board-pair` を実行します。別ポートなら `COS_BOARD_PORT=4270 bin/cos-board-pair` のように指定します。
+   origin・登録コード・期限が表示されます。スマホで origin を開き、「ブラウザ登録」にコードを入力します。
+   コードは5分間有効で、一度だけ使えます。再発行は前のコードを無効にし、5回間違えるとコードを破棄します。
+5. 登録を解除するには Mac で `bin/cos-board-pair --revoke` を実行します。登録 cookie と発行済みコードの両方が無効になります。
+
+| mode | ボードの閲覧 | 回答・Slack の「見た」 | pane への送信・Mac の場所を開く／閉じる |
+| --- | --- | --- | --- |
+| `view`（既定） | 登録後に可 | 不可 | 不可 |
+| `answer` | 登録後に可 | `--answers on` のとき可 | 不可 |
+
+`--answers off` でも登録コードの発行・解除はできます。Mac の管理用トークンは作りますが、
+`settings.answers` は off のままで、`--open` は通常の URL を開きます。
+remote の設定はチケット設定から独立しています。不正な origin・ログイン一覧・mode、または安全に使えない
+状態ディレクトリがある場合は、理由を標準エラーに一行出して remote 全体を無効にします。
+origin は HTTPS、パスは `/`、クエリ・フラグメント・認証情報なし、IP・localhost 以外が必要です。
+ログイン ID は1〜8個、各1〜254文字で空白・カンマ・制御文字を含めず、大文字小文字を無視して完全一致で照合します。
+
+ブラウザ登録の cookie は、持っている人を通す札であり、端末を証明するものではありません。
+`__Host-cos-board-browser` に Secure・HttpOnly・SameSite=Strict・Path=/ を設定します。
+登録は30日間で、期限はサーバー側でも毎回確認します。登録は1つだけで、新しい登録は前の登録を置き換えます。
+保存するのは cookie 値の SHA-256 ハッシュです。状態ディレクトリの `remote-browser-<port>.json` を0600で保存し、
+同じ origin と resolve した `cosRoot` にだけ有効です。再起動しても登録は保持します。
+登録が失効した際は画面と入力中の下書きを破棄し、登録欄だけを表示します。
+remote は10秒間隔で取得し、15秒でタイムアウトします。gzip を受け取れるブラウザにはボードを圧縮して送ります。
+
+信頼境界は「tailnet」「許可ログインの一致」「ブラウザ登録」の3段です。
+同じ Mac の同じ利用者のプロセスは従来どおり信頼します。このプロセスはヘッダーを偽装できますが、
+remote の権限は local より狭く、登録が無ければ API を読めません。
+中継の印を持つ要求や remote の検査に失敗した要求を local として扱いません。
+
+| 脅威 | 手当て |
+| --- | --- |
+| tailnet の別端末 | ネットワークの接続許可を絞り、許可ログインとブラウザ登録も要求します |
+| Tailscale アカウントの乗っ取り | アカウントの多要素認証と端末の管理を行い、別にブラウザ登録も要求します。侵害時は登録を解除します |
+| 共有を受けた外部の利用者 | 共有だけでは許可せず、logins の完全一致と登録を要求します |
+| Funnel の誤設定 | Funnel を許可しません。Funnel の印がある要求やログイン ID の無い要求は拒否します |
+| スマホの紛失・cookie の漏えい | スマホをロックし、Tailscale 側の端末を失効させ、Mac で `--revoke` します。登録の30日期限にも頼り切りません |
+
+導入時には次の4点を実機で確認してください。Host と転送ヘッダーの挙動は serve の実装・バージョンに依存するため、
+単体テストだけで実機の確認を代用しません。ここではまだブラウザ登録していない curl を使います。
+
+1. iPhone で origin を開くと登録の入力欄が出ること（元の Host が届いていること）。
+2. Mac で `curl -H 'Host: board.example.ts.net' http://127.0.0.1:4270/api/board` が403になること。
+3. Mac で `curl -H 'Tailscale-User-Login: other@example.com' https://board.example.ts.net/api/board` が403ではなく401になること
+   （serve が偽のヘッダーを消し、許可した実際のログイン ID を付けていること）。
+
+   Mac 自身から打つと serve がログイン ID を付けず 403 になることがある。そのときは board.log の access login を見て、許可したログイン ID の別端末から打ち直す。
+4. Mac 以外の tailnet 端末（無ければ Mac）で `curl -H 'Host: 127.0.0.1:4270' https://board.example.ts.net/api/board` が 403 になること。200 なら使用をやめる（serve が転送ヘッダーを付けておらず、local 扱いになっている）。

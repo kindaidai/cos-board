@@ -14,6 +14,16 @@
     <div class="status"><p id="connection">取得しています…</p><p id="summary">台帳とセッションの状況</p></div>
   </header>
   <main>
+    <section id="pair" aria-labelledby="pair-title" hidden>
+      <h2 id="pair-title">ブラウザ登録</h2>
+      <p>Mac で <code>bin/cos-board-pair</code> を実行し、表示されたコードを入力してください。</p>
+      <form id="pair-form" action="/api/pair" method="post">
+        <label for="pair-code">登録コード</label>
+        <input id="pair-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" required placeholder="XXXX-XXXX">
+        <button type="submit">このブラウザを登録する</button>
+        <p id="pair-error" role="status" aria-live="polite"></p>
+      </form>
+    </section>
     <div id="offline" class="alert error" role="status" hidden></div>
     <div id="focus-status" class="focus-status" role="status" aria-live="polite"></div>
     <div id="alerts" aria-live="polite"></div>
@@ -33,6 +43,6 @@
     <form id="pane-send-form" aria-label="主担当の pane へ送る"></form>
     <form id="answer-form" aria-label="問いへの回答" action="/api/answer" method="post"></form>
   </dialog>
-  <footer>台帳・報告は読み取り専用 <span aria-hidden="true">·</span> カードを押すと Herdr の場所を、セッションの行を押すとその pane を開きます <span aria-hidden="true">·</span> 時刻は日本時間</footer>
+  <footer>台帳・報告は読み取り専用 <span id="mac-operation-help" hidden><span aria-hidden="true">·</span> カードを押すと Herdr の場所を、セッションの行を押すとその pane を開きます</span> <span aria-hidden="true">·</span> 時刻は日本時間</footer>
 </body>
 </html>

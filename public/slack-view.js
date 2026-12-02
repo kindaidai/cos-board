@@ -7,10 +7,10 @@ const jst=value=>new Date(+new Date(value)+9*3600000);
 const day=value=>jst(value).toISOString().slice(0,10);
 function time(value,now){const d=jst(value),hm=`${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`;return day(value)===day(now)?hm:`${d.getUTCMonth()+1}/${d.getUTCDate()} ${hm}`;}
 export const slackKey=(feed,{now,canWrite})=>JSON.stringify([feed,canWrite,day(now)]);
-export function slackView(feed,{now,canWrite,taskId=null}){
+export function slackView(feed,{now,canWrite,via='local',taskId=null}){
   if(!feed)return null;if(!feed.ok)return {error:`Slack の記録を読めません: ${feed.reason}`};
   const writable=canWrite&&feed.canMark;
-  const blocked=feed.markBlocked==='state-dir'?'状態ディレクトリを使えないため、「見た」は押せません。押してあった件も未対応として出ています':feed.markBlocked==='answers-off'?'回答を無効にして起動しているため、「見た」は押せません':!canWrite?'「見た」を押すには bin/cos-board-up --open で開き直してください':null;
+  const blocked=feed.markBlocked==='state-dir'?'状態ディレクトリを使えないため、「見た」は押せません。押してあった件も未対応として出ています':feed.markBlocked==='answers-off'?'回答を無効にして起動しているため、「見た」は押せません':!canWrite?(via==='remote'?'閲覧モードのため、「見た」は押せません':'「見た」を押すには bin/cos-board-up --open で開き直してください'):null;
   const rows=feed.items.map(item=>{
     const to={me:'あなた宛て',group:`${item.group} 宛て`,'me-and-group':`あなたと ${item.group} 宛て`,thread:'スレッドの返信（メンション無し）'}[item.to];
     const posted=item.postedUntil?`${time(item.postedAt,now)}〜${time(item.postedUntil,now)} · ${item.count} 件`:time(item.postedAt,now);

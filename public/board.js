@@ -1,4 +1,5 @@
 import {slackView,slackKey} from './slack-view.js';
+import {pairTransition,pollSettings} from './pair.js';
 import {prStageView,prSummary,prFold,detailReferences} from './pr-view.js';
 import {createPaneSendStore,paneSendState,submitPaneSend} from './pane-send.js';
 import {mountPaneSendForm} from './pane-send-form.js';
@@ -18,7 +19,10 @@ import { summaryLines } from './summary-lines.js';
 
 let storage;
 try{storage=window.sessionStorage;}catch{/* 保存不可でもページ内で使う */}
-const token=readToken({location:window.location,storage,history:window.history});
+const polling=pollSettings(window.location?.hostname);
+const token=polling.remote?null:readToken({location:window.location,storage,history:window.history});
+const writeHeaders=()=>({'Content-Type':'application/json',...(!polling.remote?{'X-CoS-Board-Token':token}:{})});
+let pairing={phase:'ready',generation:0,error:''};
 const state = {data:null, fetchedAt:null, connected:null};
 const time = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const element = (tag, className, text) => {
@@ -42,6 +46,7 @@ async function sendFocus(target) {
 // DOMの寿命ではなく対象単位で保持し、定期描画で二重送信の印を失わない。
 const focusController = createFocusController({sendFocus, onChange:() => render(state)});
 function focus(target) {
+  if(state.data?.canOperateMac===false||pairing.phase!=='ready')return;
   if (!activation.allows(window.getSelection?.())) return;
   void focusController.focus(target);
 }
@@ -74,8 +79,8 @@ function closeActions(id, label) {
 }
 let detailTarget=null,openedReferences=null,referenceVersion=null,prFoldOpen=false;
 let detailKey=null,answerForm=null,answerTarget=null,permissionSnapshot=null;
-const tokenValue=()=>token;
-const paneSendStore=createPaneSendStore(),paneDrafts=new Map();
+let paneSendStore=createPaneSendStore();
+const paneDrafts=new Map();
 let paneForm=null,paneTarget=null;
 function paneViewFor(turn,openedToken){
   const initial=paneSendState({board:state.data,turn});
@@ -141,14 +146,14 @@ function openDetail(turn,answer=false) {
     permissionSnapshot={version:permissionVersion(current,content.body),changed:false};
     const subtitle=[turn.title,turn.taskId,'場所 '+(turn.workspace?.number??turn.workspace?.id??'不明'),turn.paneId,turn.label?'【'+turn.label+'】':null].filter(Boolean).join(' · ');
     document.getElementById('detail-subtitle').textContent=subtitle;
-    permissionSnapshot.view=renderPermission({container:document.getElementById('detail-body'),actions:permissionActions,permission:current.permission,fallback:content.body,turn:current,onFocus:focus,document});
+    permissionSnapshot.view=renderPermission({container:document.getElementById('detail-body'),actions:permissionActions,permission:current.permission,fallback:content.body,turn:current,onFocus:focus,canOperateMac:state.data.canOperateMac!==false,document});
   } else {
     const body=document.getElementById('detail-body');
     const target=detailAsk&&detailCard?.kind==='task'?askDetailTarget(detailCard,detailAsk):turn;
     const focusTarget=turnView({...turn,...target},Date.now()).focusTarget;
     const guidance=[];
     if(detailAsk?.paneOnly){const available=['ready','lead-busy'].includes(paneViewFor(turn).kind);guidance.push(element('p','alert warn',available?`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書くか、下の『この pane へ送る』で打ち込みます。答えの記録は主担当が行います`:`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));}
-    if(focusTarget)guidance.push(closeButton('場所 '+(target.workspace.number??target.workspace.id)+' ↗','detail-focus',turn.key,()=>focus(focusTarget)));
+    if(focusTarget&&state.data.canOperateMac!==false)guidance.push(closeButton('場所 '+(target.workspace.number??target.workspace.id)+' ↗','detail-focus',turn.key,()=>focus(focusTarget)));
     body.replaceChildren(...guidance,...body.children);
     addCopyButtons(body,document);
   }
@@ -169,8 +174,7 @@ function openDetail(turn,answer=false) {
         onSuccess:()=>answerDrafts.delete(draftKey),onClose:()=>dialog.close(),
         onPhaseChange:phase=>{if(phase==='done')document.getElementById('detail-stale').textContent='';},
         send:async value=>{
-          const response=await fetch('/api/answer',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify({taskId:turn.taskId,ask:ask.number,openId:ask.openId,...value})});
-          return {status:response.status,body:await response.json()};
+          return sendWrite('/api/answer',{taskId:turn.taskId,ask:ask.number,openId:ask.openId,...value});
         },
       });
     }
@@ -180,7 +184,7 @@ function openDetail(turn,answer=false) {
     const token=paneView.token;paneTarget={turn,token};
     paneForm=mountPaneSendForm({container:paneContainer,view:paneView,draft:paneDrafts.get(token),onDraftChange:value=>paneDrafts.set(token,value),onSubmit:async value=>{
       if(!paneViewFor(turn,token).canSubmit)return;
-      const pending=submitPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token,...value},send:async body=>{const response=await fetch('/api/pane-send',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':tokenValue()},body:JSON.stringify(body)});return {status:response.status,body:await response.json()};}});
+      const pending=submitPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token,...value},send:body=>sendWrite('/api/pane-send',body)});
       updatePaneForm();await pending;updatePaneForm();render(state);
     }});
   }
@@ -267,7 +271,7 @@ function turnRow(turn) {
   if(!turn.paneOnly&&turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
   const paneAction=paneActions(turn);if(paneAction)actions.append(paneAction);
   if (view.detailLabel) actions.append(detailButton(turn,view.detailLabel));
-  if (view.focusTarget) actions.append(closeButton(turn.kind==='permission'?'この pane に移る':'場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
+  if (view.focusTarget&&state.data.canOperateMac!==false) actions.append(closeButton(turn.kind==='permission'?'この pane に移る':'場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
   row.append(description,actions);
   return row;
 }
@@ -275,9 +279,9 @@ function renderTurns(data,connected) {
   const section=document.getElementById('turns');
   const heading=element('div','turn-heading');
   heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
-  if(token&&!data.canWrite)heading.append(element('p','alert warn','ボードが起動し直されました。bin/cos-board-up --open で開き直してください'));
-  else if(!token&&data.settings?.answers==='on')heading.append(element('p','alert warn','答えるには bin/cos-board-up --open で開き直してください'));
-  if (data.cos) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
+  if(!polling.remote&&token&&!data.canWrite)heading.append(element('p','alert warn','ボードが起動し直されました。bin/cos-board-up --open で開き直してください'));
+  else if(!polling.remote&&!token&&data.settings?.answers==='on')heading.append(element('p','alert warn','答えるには bin/cos-board-up --open で開き直してください'));
+  if (data.cos&&data.canOperateMac!==false) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
   section.replaceChildren(heading,...(data.turns.length ? data.turns.map(turnRow) : [element('p','empty','いま、あなたの番はありません')]));
   const staleAsks=[...data.drafts,...data.columns.flatMap(column=>column.cards)]
     .filter(card=>card.kind==='task')
@@ -341,7 +345,7 @@ function card(value) {
   }
   if(view.slack)article.append(closeButton(view.slack.label,'slack-detail '+view.slack.tone,value.id,()=>openSlackDetail(value)));
   if(isTask&&value.prs?.length)article.append(closeButton(prSummary(value.prs,state.data.prStages),'pr-detail',value.id,()=>openPrDetail(value)));
-  const canFocus = isTask ? value.canFocus : true;
+  const canFocus = state.data.canOperateMac!==false&&(isTask ? value.canFocus : true);
   const cardId = isTask ? value.id : value.workspace.id;
   const panes = element('ul','panes');
   for (const pane of view.panes) {
@@ -376,7 +380,7 @@ function card(value) {
     article.addEventListener('click',()=>focus(target));
     article.classList.add('clickable'); article.append(button);
     if (isTask && value.canClose) article.append(closeActions(value.workspace.id, value.workspace.number ?? value.workspace.id));
-  } else article.append(element('p','unavailable',value.workspace?.present === null ? '場所を確認できません' : '開ける場所がありません'));
+  } else if(state.data.canOperateMac!==false) article.append(element('p','unavailable',value.workspace?.present === null ? '場所を確認できません' : '開ける場所がありません'));
   return article;
 }
 
@@ -394,7 +398,7 @@ function renderSlackDetail(data){
   if(current)document.getElementById('detail-subtitle').textContent=current.title+' · '+current.id;
   section.replaceChildren();
   if(!feed){section.append(slackElement('p','empty','このタスクの Slack の件はありません'));return;}
-  const view=slackView(feed,{now:Date.now(),canWrite:data.canWrite,taskId:detailTarget.taskId});
+  const view=slackView(feed,{now:Date.now(),canWrite:data.canWrite,via:polling.remote?'remote':'local',taskId:detailTarget.taskId});
   if(view.error){section.append(slackElement('p','slack-problem',view.error));return;}
   if(view.blocked)section.append(slackElement('p','slack-meta',view.blocked));
   if(!feed.items.length){section.append(slackElement('p','empty','このタスクの Slack の件はありません'));return;}
@@ -413,9 +417,9 @@ function renderSlackDetail(data){
       button.addEventListener('click',async()=>{
         if(slackPending.has(value.id))return;slackPending.add(value.id);button.disabled=true;
         try{
-          const response=await fetch('/api/slack-seen',{method:'POST',headers:{'Content-Type':'application/json','X-CoS-Board-Token':token},body:JSON.stringify({id:value.id,seen:value.action.seen})});
+          const response=await sendWrite('/api/slack-seen',{id:value.id,seen:value.action.seen});
           if(response.status!==204)throw Error('保存失敗');slackFailures.delete(value.id);await poller.refresh();
-        }catch{slackFailures.add(value.id);}finally{slackPending.delete(value.id);if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(state.data);}
+        }catch{if(pairing.phase==='ready')slackFailures.add(value.id);}finally{slackPending.delete(value.id);if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(state.data);}
       });actions.append(button);
     }
     article.append(actions);if(slackFailures.has(value.id)){const message=slackElement('p','slack-problem','保存できませんでした');message.setAttribute('role','status');article.append(message);}return article;
@@ -428,12 +432,15 @@ function renderSlackDetail(data){
 }
 
 function render({data,fetchedAt,connected}) {
+  if(pairing.phase!=='ready')return;
   const board = document.getElementById('board'), offline = document.getElementById('offline');
   offline.hidden = connected !== false;
   offline.textContent = connected === false ? `サーバーに繋がりません。${fetchedAt ? `${time.format(fetchedAt)} の内容です` : 'まだ取得できていません'}` : '';
   board.classList.toggle('stale',connected === false);
   document.getElementById('connection').textContent = connected === false ? '接続を確認しています' : fetchedAt ? `最終取得 ${time.format(fetchedAt)}` : '取得しています…';
   if (!data) return;
+  const macHelp=document.getElementById('mac-operation-help');
+  if(macHelp)macHelp.hidden=data.canOperateMac===false;
   const focusedId = document.activeElement?.dataset.focusId;
   document.getElementById('summary').textContent = data.ledger.ok ? `進行中 ${data.ledger.activeCount} / 上限 ${data.ledger.limit ?? '不明'}　 台帳の最終同期 ${data.ledger.lastSync ?? '不明'}` : '台帳を取得できません';
   const alerts = document.getElementById('alerts');
@@ -456,7 +463,7 @@ function render({data,fetchedAt,connected}) {
   addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
   if (focusedId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === focusedId)?.focus({preventScroll:true});
 }
-const renderGate=createRenderGate({selected:()=>hasReadingSelection(window.getSelection?.(),document),render:()=>render(state)});
+const renderGate=createRenderGate({selected:()=>pairing.phase==='ready'&&hasReadingSelection(window.getSelection?.(),document),render:()=>render(state)});
 document.addEventListener('selectionchange',()=>{renderGate.flush();if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(state.data);});
 // 待ち時間だけは本文のノードを交換せずに更新する。
 function updateElapsed(){
@@ -478,16 +485,60 @@ function checkPermissionDetail(data){
   if(permissionSnapshot.changed)permissionSnapshot.view.invalidate(message);
 }
 const poller = createPoller({
-  interval:1000,
+  interval:polling.interval,timeout:polling.timeout,
   fetchBoard:async signal=>{
+    const generation=pairing.generation;
     const response = await fetch('/api/board',{signal,cache:'no-store',headers:token?{'X-CoS-Board-Token':token}:{}});
+    if(response.status===401){const body=await response.json();if(!signal.aborted&&generation===pairing.generation&&body.code==='pair_required')requirePair();throw new Error(body.error??'登録してください');}
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   },
-  onData:data=>{checkPermissionDetail(data);Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(data);},
-  onError:()=>{state.connected=false;renderGate.update({data:state.data,connected:false});},
+  onData:data=>{if(pairing.phase!=='ready')return;checkPermissionDetail(data);Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(data);},
+  onError:()=>{if(pairing.phase!=='ready')return;state.connected=false;renderGate.update({data:state.data,connected:false});},
 });
-document.addEventListener('visibilitychange',()=>document.hidden ? poller.pause() : void poller.resume());
+async function sendWrite(path,input){
+  const generation=pairing.generation;
+  const response=await fetch(path,{method:'POST',headers:writeHeaders(),body:JSON.stringify(input)});
+  const body=response.status===204?{}:await response.json();
+  if(generation!==pairing.generation)throw Error('ブラウザ登録が必要です');
+  if(response.status===401&&body.code==='pair_required'){requirePair();throw Error('ブラウザ登録が必要です');}
+  return {status:response.status,body};
+}
+function renderPair(){
+  const section=document.getElementById('pair');if(!section)return;
+  section.hidden=pairing.phase==='ready';
+  document.getElementById('pair-error').textContent=pairing.error;
+  for(const control of document.getElementById('pair-form').querySelectorAll?.('input,button')??[])control.disabled=pairing.phase==='submitting';
+}
+function requirePair(){
+  pairing=pairTransition(pairing,{type:'required'});poller.pause();
+  Object.assign(state,{data:null,fetchedAt:null,connected:null});
+  answerForm?.destroy();answerForm=null;paneForm?.destroy();paneForm=null;
+  if(dialog.open)dialog.close();
+  answerTarget=null;paneTarget=null;detailTarget=null;detailKey=null;permissionSnapshot=null;openedReferences=null;referenceVersion=null;
+  answerDrafts.clear();paneDrafts.clear();paneSendStore=createPaneSendStore();slackFailures.clear();slackPending.clear();slackVersion=null;
+  for(const id of ['board','turns','drafts','alerts','focus-status','answer-form','pane-send-form','permission-actions','detail-title','detail-subtitle','detail-stale','detail-body','detail-ticket'])document.getElementById(id)?.replaceChildren();
+  for(const id of ['turns','drafts','board','alerts','offline']){const node=document.getElementById(id);if(node)node.hidden=true;}
+  document.title='CoS ボード';document.getElementById('summary').textContent='';document.getElementById('connection').textContent='ブラウザ登録が必要です';
+  renderGate.update({data:null,connected:null});renderPair();
+}
+document.getElementById('pair-form')?.addEventListener('submit',async event=>{
+  event.preventDefault();if(pairing.phase!=='required')return;
+  pairing=pairTransition(pairing,{type:'submit'});const generation=pairing.generation;renderPair();
+  try{
+    const response=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:document.getElementById('pair-code').value})});
+    if(response.status!==204){const body=await response.json();throw Error(body.error??'登録できませんでした');}
+    pairing=pairTransition(pairing,{type:'paired',generation});
+    if(pairing.phase==='ready'){
+      document.getElementById('pair-code').value='';
+      for(const id of ['turns','board','alerts']){const node=document.getElementById(id);if(node)node.hidden=false;}
+      if(!document.hidden)void poller.resume();
+    }
+  }catch(error){pairing=pairTransition(pairing,{type:'failed',generation,error:error.message});}
+  renderPair();
+});
+const resume=()=>{if(!document.hidden&&pairing.phase==='ready')void poller.resume();};
+document.addEventListener('visibilitychange',()=>document.hidden ? poller.pause() : resume());
 window.addEventListener('pagehide',()=>poller.pause());
-window.addEventListener('pageshow',()=>{if (!document.hidden) void poller.resume();});
+window.addEventListener('pageshow',resume);
 if (!document.hidden) void poller.resume();

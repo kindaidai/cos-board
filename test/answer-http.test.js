@@ -35,7 +35,7 @@ test('正しい回答は一回だけ board と期待したopenIdで保存し、�
  for(const r of results)assert.ok(!JSON.stringify(r).includes(token));
 });
 test('canWrite と設定はキャッシュの外で要求ごとに計算する',async t=>{
- const f=await fixture(t);for(const [value,want] of [[null,false],[token,true],['b',false],[token,true]]){const r=await fetch(f.url+'/api/board',{headers:value?{'X-CoS-Board-Token':value}:{}});const b=await r.json();assert.equal(b.canWrite,want);assert.deepEqual(b.settings,{answers:'on',notify:'herdr',notifyPermission:'on'});assert.ok(!JSON.stringify(b).includes(token));}assert.equal(f.reads(),1);
+ const f=await fixture(t);for(const [value,want] of [[null,false],[token,true],['b',false],[token,true]]){const r=await fetch(f.url+'/api/board',{headers:value?{'X-CoS-Board-Token':value}:{}});const b=await r.json();assert.equal(b.canWrite,want);assert.deepEqual(b.settings,{answers:'on',notify:'herdr',notifyPermission:'on',via:'local'});assert.ok(!JSON.stringify(b).includes(token));}assert.equal(f.reads(),1);
 });
 test('offなら回答入口を閉じる',async t=>{const f=await fixture(t,{enabled:false});assert.equal((await f.post()).status,404);const b=await(await fetch(f.url+'/api/board')).json();assert.equal(b.settings.answers,'off');assert.equal(b.canWrite,false);});
 test('再読込後のopenIdと本文変更を拒否する',async t=>{

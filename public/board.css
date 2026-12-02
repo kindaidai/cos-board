@@ -206,3 +206,30 @@ a { color:var(--accent); }
 .slack-done, .slack-reference { margin-top:12px; }
 .slack-done summary, .slack-reference summary { cursor:pointer; color:var(--muted); }
 .slack-problem { color:var(--error); font-size:13px; }
+
+#pair { max-inline-size:36rem; margin-inline:auto; padding:20px; border:1px solid var(--line); border-radius:6px; background:var(--surface); overflow-wrap:anywhere; }
+#pair h2 { margin-block-start:0; }
+#pair-form { display:grid; gap:12px; min-inline-size:0; }
+#pair-form input, #pair-form button { inline-size:100%; min-inline-size:0; min-block-size:44px; padding:10px 12px; font:inherit; border:1px solid var(--line); border-radius:4px; background:var(--surface); color:var(--ink); }
+#pair-form input { font-size:16px; }
+#pair-form button { background:var(--accent); color:var(--surface); cursor:pointer; }
+#pair-error { color:var(--error); margin:0; }
+
+@media (max-width:700px) {
+  main, .masthead, .status, #turns, .turn-row, .turn-actions { min-inline-size:0; max-inline-size:100%; }
+  .status, .turn-meta, #detail-title, #detail-subtitle { overflow-wrap:anywhere; }
+  .turn-description, .turn-actions { inline-size:100%; }
+  .turn-actions button { max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
+  #drafts .card { inline-size:100%; margin-inline:0; }
+  #detail { inline-size:calc(100% - 24px); max-inline-size:calc(100% - 24px); padding:14px; max-block-size:calc(100dvh - 24px); }
+  #detail > * { min-inline-size:0; max-inline-size:100%; }
+  #detail > h2 { max-block-size:20dvh; overflow:auto; }
+  #detail-subtitle { max-block-size:12dvh; overflow:auto; }
+  #answer-form, #pane-send-form { max-block-size:45dvh; overflow:auto; flex-shrink:1; }
+  #answer-form textarea, #pane-send-form textarea { font-size:16px; }
+  #pane-send-form .answer-choices button { inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
+  button, summary, .open-workspace.turn-answer, .ask-detail, .slack-actions button,
+  #detail button, #detail .copy-code, .copy-code, .pane-open { min-block-size:44px; }
+  .slack-actions a, #detail-ticket a { display:inline-flex; align-items:center; min-block-size:44px; max-inline-size:100%; overflow-wrap:anywhere; }
+  #detail-ticket a { flex-wrap:wrap; }
+}

@@ -7,7 +7,7 @@ async function fixture(t,response={status:200,body:{sent:true,moved:true}}){
  const ask={number:1,file:'1.md',title:'確認',question:'選んでください',options:[],choices:[{id:1,text:'はい',recommended:false},{id:2,text:'いいえ',recommended:false}],body:'問いの全文',answered:false,paneOnly:true,canAnswer:false,openId:'open-demo',state:'waiting',paneSend:{sendable:true,token:'a'.repeat(64),paneId:'wD1:p1',workspaceId:'wD1',attempt:null}};
  const turn={key:'ask:DEMO-101:1.md',kind:'ask',taskId:'DEMO-101',askFile:'1.md',label:'D1-1',title:'確認',summary:'確認',options:[],question:'選んでください',workspace:{id:'wD1',number:1},canFocus:false,paneOnly:true,leadPaneId:'wD1:p1'};
  const card={kind:'task',id:'DEMO-101',title:'デモ',area:'',type:'',workspace:turn.workspace,badges:[],asks:[ask],state:'あなた待ち',ledgerState:'作業中',repos:[],prs:[],panes:[{paneId:'wD1:p1',name:'DEMO-101',role:'lead',status:'idle',agent:'claude'}],canFocus:false};
- const data={canWrite:true,settings:{answers:'on'},generatedAt:new Date().toISOString(),ledger:{ok:true},alerts:[],drafts:[],columns:[{key:'your-turn',title:'あなたの番',available:true,cards:[card]}],turns:[turn]};const timers=[];let time=Date.now(),posted=[];
+ const data={canWrite:true,canPaneSend:true,settings:{answers:'on'},generatedAt:new Date().toISOString(),ledger:{ok:true},alerts:[],drafts:[],columns:[{key:'your-turn',title:'あなたの番',available:true,cards:[card]}],turns:[turn]};const timers=[];let time=Date.now(),posted=[];
  t.mock.method(Date,'now',()=>time);t.mock.method(globalThis,'setTimeout',(fn,ms)=>{const id={fn,ms};timers.push(id);return id;});t.mock.method(globalThis,'clearTimeout',id=>{const i=timers.indexOf(id);if(i>=0)timers.splice(i,1);});
  t.mock.method(globalThis,'fetch',async(url,options)=>{if(url==='/api/pane-send'){posted.push(JSON.parse(options.body));if(response instanceof Error)throw response;if(typeof response==='function')return response();return {status:response.status,json:async()=>response.body};}return {ok:true,json:async()=>data};});
  await import(`../public/board.js?pane-test=${serial++}`);for(let i=0;i<8;i++)await tick();
@@ -25,7 +25,7 @@ test('tokenが一度変わったモーダルは元に戻っても再確認が必
 });
 
 for(const variant of ['permission','normal','cos','unpublished','no-token'])test('対象外にはpane送信を出さない '+variant,async t=>{
- const f=await fixture(t);if(variant==='permission')f.data.turns[0].kind='permission';if(variant==='normal'||variant==='unpublished')delete f.ask.paneSend;if(variant==='cos')f.data.turns[0].taskId='cos';if(variant==='no-token')f.data.canWrite=false;
+ const f=await fixture(t);if(variant==='permission')f.data.turns[0].kind='permission';if(variant==='normal'||variant==='unpublished')delete f.ask.paneSend;if(variant==='cos')f.data.turns[0].taskId='cos';if(variant==='no-token'){f.data.canWrite=false;f.data.canPaneSend=false;}
  if(variant==='cos')f.data.columns[0].cards[0].id='cos';if(variant==='permission')delete f.ask.paneSend;
  await f.poll();assert.equal(button(f.nodes.turns,'この pane へ送る'),undefined);assert.equal(button(f.nodes.board,'この pane へ送る'),undefined);
 });

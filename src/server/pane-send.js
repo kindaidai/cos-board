@@ -2,8 +2,8 @@ import {createHash} from 'node:crypto';
 import {VALID_ID} from '../contract.js';import {parseHerdr} from '../parse/herdr.js';import {readGuardedJson} from './answer.js';import {paneSendReasons,paneSendToken} from '../answer/pane-send.js';import {checkPaneSend,paneSendText} from '../../public/pane-send-text.js';
 const reasons={...paneSendReasons,already_answered:'この問いは答え済みです',not_pane_only:'この問いは「答える」で答えます',target_changed:'問いか宛先が変わりました。開き直してください',text_mismatch:'打ち込む文が変わりました。開き直してください',sending:'この pane に打ち込んでいる最中です'};
 const busy={working:'主担当が動いています。止まってから送ってください',blocked:'主担当が許可の確認で止まっています。先にその確認に答えてください',unknown:'主担当の状態を読めません。場所を開いて確かめてください'};
-export async function paneSendRequest({req,res,hosts,answers,herdr,refresh,invalidate,send,log,now,sending}){
- const guarded=await readGuardedJson({req,res,hosts,answers,send});if(!guarded)return;const {input}=guarded;
+export async function paneSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending}){
+ const guarded=await readGuardedJson({req,res,access,allowed:permissions.paneSend,answers,send});if(!guarded)return;const {input}=guarded;
  const reject=(reason,status)=>send(res,409,{code:'not_sendable',reason,error:status?busy[status]:reasons[reason]??'この問いには送れません',...(status?{status}:{})});
  if(!input||Array.isArray(input)||typeof input.taskId!=='string'||!VALID_ID.test(input.taskId)||!Number.isInteger(input.ask)||input.ask<1||input.ask>9999||typeof input.token!=='string'||!/^[a-f0-9]{64}$/.test(input.token)||!(input.choice===null||Number.isInteger(input.choice))||typeof input.note!=='string'||typeof input.text!=='string')return send(res,400,{error:'送信の形が不正です'});
  const board=await refresh(),card=[...(board.drafts??[]),...board.columns.flatMap(c=>c.cards)].find(c=>c.kind==='task'&&c.id===input.taskId),ask=card?.asks?.find(a=>a.number===input.ask);

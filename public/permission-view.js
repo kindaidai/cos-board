@@ -4,7 +4,7 @@ import {copyButton} from './reading.js';
 const visibleScreen = text => text.split('\n').map(line=>line.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufffd\u{e0000}-\u{e007f}\p{Default_Ignorable_Code_Point}]/gu,char=>'U+'+char.codePointAt(0).toString(16).toUpperCase().padStart(4,'0'))).join('\n');
 
 // 原文は Markdown を通さず、テキストだけで描画する。
-export function renderPermission({container,actions,permission,fallback,turn,onFocus,document}) {
+export function renderPermission({container,actions,permission,fallback,turn,onFocus,canOperateMac=true,document}) {
   const node=(tag,className,text)=>{
     const value=document.createElement(tag);value.className=className;
     if(text!==undefined)value.textContent=text;
@@ -37,7 +37,7 @@ export function renderPermission({container,actions,permission,fallback,turn,onF
       node('pre','permission-screen',visibleScreen(permission?.lines?.join('\n')??fallback??'')));
   }
   let button;
-  if(actions){
+  if(actions&&canOperateMac){
     button=node('button','permission-focus','この pane に移って答える ↗');button.type='button';
     button.disabled=!turn.canFocus||!turn.workspace;
     button.addEventListener('click',()=>{if(!button.disabled)onFocus({workspaceId:turn.workspace.id,paneId:turn.paneId});});
