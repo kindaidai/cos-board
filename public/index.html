@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>CoS ボード</title>
   <link rel="stylesheet" href="/board.css">
@@ -14,6 +14,16 @@
     <div class="status"><p id="connection">取得しています…</p><p id="summary">台帳とセッションの状況</p></div>
   </header>
   <main>
+    <section id="pair" aria-labelledby="pair-title" hidden>
+      <h2 id="pair-title">ブラウザ登録</h2>
+      <p>Mac で <code>bin/cos-board-pair</code> を実行し、表示されたコードを入力してください。</p>
+      <form id="pair-form" action="/api/pair" method="post">
+        <label for="pair-code">登録コード</label>
+        <input id="pair-code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" required placeholder="XXXX-XXXX">
+        <button type="submit">このブラウザを登録する</button>
+        <p id="pair-error" role="status" aria-live="polite"></p>
+      </form>
+    </section>
     <div id="offline" class="alert error" role="status" hidden></div>
     <div id="focus-status" class="focus-status" role="status" aria-live="polite"></div>
     <div id="alerts" aria-live="polite"></div>
@@ -23,8 +33,10 @@
     <noscript><p class="alert error">このボードを表示するには JavaScript が必要です。</p></noscript>
   </main>
   <dialog id="detail" aria-labelledby="detail-title">
-    <form method="dialog"><button autofocus>閉じる</button></form>
-    <h2 id="detail-title"></h2>
+    <div id="detail-header">
+      <form method="dialog"><button autofocus>閉じる</button></form>
+      <h2 id="detail-title"></h2>
+    </div>
     <p id="detail-subtitle"></p>
     <p id="detail-stale" role="status"></p>
     <div id="detail-ticket"></div>
@@ -32,7 +44,8 @@
     <div id="permission-actions" hidden></div>
     <form id="pane-send-form" aria-label="主担当の pane へ送る"></form>
     <form id="answer-form" aria-label="問いへの回答" action="/api/answer" method="post"></form>
+    <div id="answer-actions" class="answer-actions" hidden></div>
   </dialog>
-  <footer>台帳・報告は読み取り専用 <span aria-hidden="true">·</span> カードを押すと Herdr の場所を、セッションの行を押すとその pane を開きます <span aria-hidden="true">·</span> 時刻は日本時間</footer>
+  <footer>台帳・報告は読み取り専用 <span id="mac-operation-help" hidden><span aria-hidden="true">·</span> カードを押すと Herdr の場所を、セッションの行を押すとその pane を開きます</span> <span aria-hidden="true">·</span> 時刻は日本時間</footer>
 </body>
 </html>

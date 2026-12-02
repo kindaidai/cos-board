@@ -73,6 +73,8 @@ footer { padding:8px 28px 24px; color:var(--muted); font-size:10px; } footer spa
 .pane.waiting .pane-open { flex:1; width:auto; }
 .pane.waiting .turn-detail { width:auto; margin:0; }
 #detail { width:min(760px,calc(100% - 32px)); max-height:85dvh; overflow:auto; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:24px; }
+#detail-header { display:contents; }
+#detail-header > * { flex-shrink:0; }
 #detail form { text-align:right; }
 #detail button { background:var(--soft); color:var(--ink); border:1px solid var(--line); border-radius:4px; padding:8px 16px; cursor:pointer; }
 #detail h2 { text-wrap:balance; }
@@ -127,6 +129,7 @@ dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 #answer-form { display:flex; flex-direction:column; }
 .answer-actions { position:sticky; bottom:0; z-index:1; display:flex; justify-content:flex-end; gap:12px; margin-top:auto; min-height:64px; padding-block:12px; background:var(--surface); border-top:1px solid var(--line); }
 .answer-actions button { min-width:100px; }
+#answer-actions[hidden] { display:none; }
 
 /* 本文と回答欄を別々にスクロールできる詳細。 */
 #detail { width:90vw; max-width:1000px; max-height:90dvh; overflow:hidden; }
@@ -206,3 +209,62 @@ a { color:var(--accent); }
 .slack-done, .slack-reference { margin-top:12px; }
 .slack-done summary, .slack-reference summary { cursor:pointer; color:var(--muted); }
 .slack-problem { color:var(--error); font-size:13px; }
+
+#pair { max-inline-size:36rem; margin-inline:auto; padding:20px; border:1px solid var(--line); border-radius:6px; background:var(--surface); overflow-wrap:anywhere; }
+#pair h2 { margin-block-start:0; }
+#pair-form { display:grid; gap:12px; min-inline-size:0; }
+#pair-form input, #pair-form button { inline-size:100%; min-inline-size:0; min-block-size:44px; padding:10px 12px; font:inherit; border:1px solid var(--line); border-radius:4px; background:var(--surface); color:var(--ink); }
+#pair-form input { font-size:16px; }
+#pair-form button { background:var(--accent); color:var(--surface); cursor:pointer; }
+#pair-error { color:var(--error); margin:0; }
+
+@media (max-width:700px) {
+  main, .masthead, .status, #turns, .turn-row, .turn-actions { min-inline-size:0; max-inline-size:100%; }
+  .status, .turn-meta, #detail-title, #detail-subtitle { overflow-wrap:anywhere; }
+  .turn-description, .turn-actions { inline-size:100%; }
+  .turn-actions button { max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
+  #drafts .card { inline-size:100%; margin-inline:0; }
+  #detail {
+    box-sizing:border-box; inline-size:100%; max-inline-size:100%; block-size:100dvh; max-block-size:100dvh;
+    margin:0; padding:0 16px; border:0; border-radius:0; overflow:auto;
+    --answer-actions-height:88px;
+    scroll-padding-block:90px calc(var(--answer-actions-height) + 16px);
+  }
+  #detail > * { min-inline-size:0; max-inline-size:100%; }
+  #detail-header {
+    position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:12px;
+    margin-inline:-16px; padding:calc(12px + env(safe-area-inset-top)) 16px 12px;
+    max-inline-size:none; background:var(--surface); border-bottom:1px solid var(--line);
+  }
+  #detail-header form { order:1; flex:0 0 auto; }
+  #detail-header h2 {
+    flex:1; min-inline-size:0; margin:0; font-size:16px; line-height:1.5; text-wrap:wrap;
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden;
+  }
+  #detail-subtitle { max-block-size:none; overflow:visible; font-size:13px; }
+  #detail-stale:empty { display:none; }
+  #detail-body, #detail-ticket, #detail:not(:has(#detail-body:empty)) #detail-ticket,
+  #answer-form, #pane-send-form { flex:0 0 auto; max-height:none; max-block-size:none; overflow:visible; }
+  #detail[data-compact-answer="true"] #answer-form { display:contents; }
+  #detail input, #detail textarea, #pane-send-form textarea { font-size:16px; }
+  #detail .answer-question { margin-block:16px 8px; font-size:17px; line-height:1.7; white-space:pre-wrap; text-align:left; }
+  #detail .answer-choices { grid-template-columns:minmax(0,1fr); margin-block:8px 12px; }
+  #detail .answer-choice { inline-size:100%; min-block-size:44px; white-space:pre-wrap; line-height:1.6; text-align:start; }
+  #detail .answer-choice[aria-pressed="true"] { background:var(--accent); color:var(--surface); border-color:var(--accent); outline:2px solid var(--accent); outline-offset:2px; }
+  #detail .answer-actions {
+    position:sticky; bottom:0; z-index:1; flex:0 0 auto; margin:auto -16px 0;
+    padding:12px 16px calc(12px + env(safe-area-inset-bottom)); max-inline-size:none;
+  }
+  #detail .answer-actions button { min-inline-size:0; flex:1; }
+  #detail .answer-actions button:last-child { background:var(--accent); color:var(--surface); border-color:var(--accent); }
+  #detail .question-full { margin-block:20px; border-block:1px solid var(--line); }
+  #detail .question-full > summary { min-block-size:44px; padding-block:12px; cursor:pointer; font-weight:700; }
+  #detail .question-full h3 { font-size:16px; line-height:1.6; overflow-wrap:anywhere; }
+  #detail label { text-align:start; }
+  #detail .markdown-content { font-size:14px; line-height:1.7; }
+  #pane-send-form .answer-choices button { inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
+  button, summary, .open-workspace.turn-answer, .ask-detail, .slack-actions button,
+  #detail button, #detail .copy-code, .copy-code, .pane-open { min-block-size:44px; }
+  .slack-actions a, #detail-ticket a { display:inline-flex; align-items:center; min-block-size:44px; max-inline-size:100%; overflow-wrap:anywhere; }
+  #detail-ticket a { flex-wrap:wrap; }
+}

@@ -3,7 +3,7 @@ const unknown='打ち込めたか分かりません。場所を開いて確か�
 export function createPaneSendStore(){const values=new Map();return {get:key=>values.get(key),set:(key,value)=>values.set(key,value)};}
 export function paneSendState({board,turn,local,openedToken}){
  const base={kind:'hidden',message:'',canSubmit:false,token:null,paneId:null,workspace:null,leadStatus:'unknown',ask:null};
- if(!board?.canWrite||turn?.kind!=='ask'||!turn.taskId||turn.taskId==='cos')return base;
+ if(!board?.canPaneSend||turn?.kind!=='ask'||!turn.taskId||turn.taskId==='cos')return base;
  const {card,ask}=findAsk(board,turn),view=ask?.paneSend;if(!view)return base;
  const result={...base,token:view.token,paneId:view.paneId,workspace:card.workspace,leadStatus:card.panes?.find(p=>p.role==='lead')?.status??'unknown',ask};
  const show=(kind,message,canSubmit=false)=>({...result,kind,message,canSubmit});

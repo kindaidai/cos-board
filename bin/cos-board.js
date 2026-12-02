@@ -5,6 +5,7 @@ import {createSlackSeen} from '../src/io/slack-seen.js';
 import {createPaneSendLedger} from '../src/io/pane-send-ledger.js';
 import {join} from 'node:path';
 import {readTicketConfig} from '../src/io/ticket-config.js';
+import {readRemoteConfig} from '../src/io/remote-config.js';
 import {createTurnWatch} from '../src/server/turn-watch.js';
 import {createToken,stateDirectory} from '../src/io/token.js';
 import {putAnswer} from '../src/answer/operations.js';
@@ -23,6 +24,7 @@ import { resolveTerminalApp, createActivator } from '../src/io/terminal-app.js';
 
 try {
   const options = parseOptions(process.argv.slice(2));
+  const remote=await readRemoteConfig();
   const ticketConfig=await readTicketConfig();
   if(ticketConfig.reason)console.error(ticketConfig.reason);
   if(ticketConfig.prReason)console.error(ticketConfig.prReason);
@@ -41,7 +43,7 @@ try {
   const readExtras=createCheckExtrasReader({cosRoot:options.cosRoot,stateDir:stateDirectory(),slackHeartbeat:options.slackHeartbeat});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
+  const server = createApp({remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
     const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
     return buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
   }});
@@ -50,7 +52,11 @@ try {
     server.listen(options.port,'127.0.0.1',resolve);
   });
   // ポートを確保できた起動だけがトークンを更新する。初期化前のHTTPは待たせる。
-  if(options.answers==='on')Object.assign(answers,await createToken(stateDirectory(),{port:server.address().port}));
+  await server.initializeRemote(server.address().port);
+  if(options.answers==='on'||remote){
+    const created=await createToken(stateDirectory(),{port:server.address().port});
+    Object.assign(answers,created,{enabled:options.answers==='on'&&created.enabled});
+  }
   if(answers.enabled)answers.paneSends=await createPaneSendLedger({directory:join(stateDirectory(),'pane-sends'),log:console.error});
   if(answers.reason)console.error(answers.reason);
   initialized();

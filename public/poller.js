@@ -16,7 +16,7 @@ export function createPoller({fetchBoard, onData, onError, clock = globalThis, i
     let timeoutId;
     const interrupted = new Promise((_, reject) => {
       controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {once:true});
-      timeoutId = clock.setTimeout(() => controller.abort(new Error('取得が5秒以内に終わりませんでした')), timeout);
+      timeoutId = clock.setTimeout(() => controller.abort(new Error(`取得が${timeout/1000}秒以内に終わりませんでした`)), timeout);
     });
     const promise = Promise.race([Promise.resolve().then(() => fetchBoard(controller.signal)), interrupted]).then(data => {
       if (!enabled || token !== generation) return;
