@@ -26,3 +26,16 @@ for(const variant of ['origin','root','permissions','symlink','version','oversiz
   if(variant==='directory'){await unlink(f.path);await mkdir(f.path);}
   assert.equal((await f.open({...extra,log:s=>logs.push(s)})).matches(`${name}=${credential}`),false);assert.equal(logs.length,1);
 });
+test('既存の state directory が所有者以外にも開いていれば拒む',async t=>{
+  const f=await fixture(t);await chmod(f.options.directory,0o755);
+  await assert.rejects(()=>f.open());
+  await assert.rejects(()=>api.ensureRemoteDirectory(f.options.directory));
+  await chmod(f.options.directory,0o700);await api.ensureRemoteDirectory(f.options.directory);
+});
+test('登録の期限はミリ秒をまたいでも createdAt からちょうど 30 日で、再起動後も有効',async t=>{
+  const f=await fixture(t);let time=1000;const now=()=>time++;
+  const registry=await f.open({now});const credential=await registry.register();
+  const data=JSON.parse(await readFile(f.path,'utf8'));
+  assert.equal(Date.parse(data.expiresAt)-Date.parse(data.createdAt),30*86400000);
+  const reopened=await f.open({now:()=>5000});assert.equal(reopened.matches(`${name}=${credential}`),true);
+});

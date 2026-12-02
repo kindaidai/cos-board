@@ -10,7 +10,7 @@ const lifetime=30*86400000;
 export async function ensureRemoteDirectory(directory,{uid=process.getuid()}={}) {
   await mkdir(directory,{recursive:true,mode:0o700});
   const info=await lstat(directory);
-  if(!info.isDirectory()||info.isSymbolicLink()||info.uid!==uid)throw Error('state-dir を安全に使用できません');
+  if(!info.isDirectory()||info.isSymbolicLink()||info.uid!==uid||(info.mode&0o077)!==0)throw Error('state-dir を安全に使用できません');
 }
 
 export async function createBrowserRegistry({directory,port,origin,cosRoot,now=Date.now,log=console.error,uid=process.getuid()}) {
@@ -46,7 +46,7 @@ export async function createBrowserRegistry({directory,port,origin,cosRoot,now=D
       const version=++generation;
       return serialize(async()=>{
         const credential=randomBytes(32).toString('hex');
-        const record={version:1,credentialHash:hash(credential),createdAt:new Date(now()).toISOString(),expiresAt:new Date(now()+lifetime).toISOString(),origin,instance};
+        const issuedAt=now(),record={version:1,credentialHash:hash(credential),createdAt:new Date(issuedAt).toISOString(),expiresAt:new Date(issuedAt+lifetime).toISOString(),origin,instance};
         const temporary=join(directory,`.remote-browser-${port}-${randomBytes(16).toString('hex')}`);
         try {
           await ensureRemoteDirectory(directory,{uid});
