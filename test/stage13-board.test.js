@@ -59,9 +59,10 @@ test('読み取れない理由と200行・2000字の上限を表示用に保つ'
  const p=permissionView({ok:true,stdout:Array(205).fill('あ'.repeat(2001)).join('\n')});
  assert.equal(p.readable,false);assert.equal(p.lines.length,200);assert.equal([...p.lines[0]].length,2000);
 });
-test('srcとbinにキー送信の実装がなく、許可用の書き込み入口もない',async()=>{
+test('キー送信と許可入口を指定した層に限定しsendKeyは番号以外を拒否する',async()=>{
  async function files(dir){const es=await readdir(dir,{withFileTypes:true});return (await Promise.all(es.map(e=>e.isDirectory()?files(join(dir,e.name)):join(dir,e.name)))).flat();}
- for(const file of [...await files('src'),...await files('bin')]){const text=await readFile(file,'utf8');assert.ok(!text.includes('send-keys'),file);assert.ok(!text.includes('/api/permission'),file);}
+ for(const file of [...await files('src'),...await files('bin')]){const text=await readFile(file,'utf8');if(text.includes('send-keys'))assert.equal(file,'src/io/herdr-cli.js');if(text.includes('/api/permission'))assert.ok(['src/server/app.js','src/server/permission-send.js'].includes(file),file);}
+ const herdr=createHerdr({path:fakeHerdr});for(const key of ['0','10','Enter','Escape','1\n',1,null])assert.throws(()=>herdr.sendKey('wD1:p1',key));
 });
 test('CoSでなくなった台帳外のpaneにはpermissionを付けない',async t=>{
  const f=await setup(t),sources=await f.read();sources.cosState={kind:'text',text:'pane=wOTHER:p1\n'};

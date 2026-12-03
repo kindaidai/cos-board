@@ -19,7 +19,7 @@ test('capabilities は経路・登録・モード・answers と local token を�
   assert.ok(api);
   for(const answersEnabled of [false,true])for(const localToken of [false,true])for(const registered of [false,true])for(const mode of ['view','answer']){
     const write=answersEnabled&&localToken;
-    assert.deepEqual(api.capabilities({via:'local',mode,answersEnabled,localToken,registered}),{read:true,write,paneSend:write,operateMac:true,admin:localToken});
-    assert.deepEqual(api.capabilities({via:'remote',mode,answersEnabled,localToken,registered}),{read:registered,write:registered&&answersEnabled&&mode==='answer',paneSend:false,operateMac:false,admin:false});
+    assert.deepEqual(api.capabilities({via:'local',mode,answersEnabled,localToken,registered}),{read:true,write,paneSend:write,permissionSend:write,runWork:write,operateMac:true,admin:localToken});
+    assert.deepEqual(api.capabilities({via:'remote',mode,answersEnabled,localToken,registered}),{read:registered,write:registered&&answersEnabled&&mode==='answer',paneSend:false,permissionSend:false,runWork:false,operateMac:false,admin:false});
   }
 });

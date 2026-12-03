@@ -42,9 +42,9 @@ export async function answerRequest({req,res,access,permissions,answers,refresh,
   return send(res,500,{error:'保存先を確認してください'});
 }
 
-export async function readGuardedJson({req,res,access,allowed,answers,send}) {
+export async function readGuardedJson({req,res,access,allowed,answers,send,operate=false}) {
   if(!answers?.enabled)return send(res,404,{error:'見つかりません'});
   if(!checkPostHeaders({req,res,access,send}))return;
-  if(!allowed)return send(res,403,access.via==='remote'?remoteForbidden:{error:'トークンが不正です'});
+  if(!allowed)return send(res,403,access.via==='remote'?(operate?{...remoteForbidden,error:'スマホからの操作は有効になっていません'}:remoteForbidden):{error:'トークンが不正です'});
   return readJson({req,res,send,limit:16384});
 }

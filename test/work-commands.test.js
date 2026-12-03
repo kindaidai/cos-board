@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';const api=await import('../src/parse/work-commands.js').catch(()=>null);
+const parse=text=>{assert.ok(api);return api.workCommands(text);};
+test('16 作業・手順の単一行フェンスと行内コードだけを順番に抽出する',()=>{assert.deepEqual(parse('# 題\n## 作業\n`! echo example`\n## 手順\n```sh\n! pwd\n```\n`echo example`\n## 済んだあと\n`! false`'),['echo example','pwd']);});
+test('16 複数行・コードブロック内の行内表記・引用・閉じていないフェンスを実行しない',()=>{for(const text of ['```sh\n! echo example\n! pwd\n```','```sh\n`! pwd`\n```','> `! pwd`','```sh\n! pwd'])assert.deepEqual(parse('## 手順\n'+text),[],text);});
+test('16 制御文字・不可視文字・1000字超を拒否する',()=>{for(const c of ['\t','\x1b','\u200b','\u202e','\u2066','\u00ad','\uFEFF'])assert.deepEqual(parse('## 作業\n`! echo '+c+'example`'),[]);assert.equal(parse('## 作業\n`! '+'x'.repeat(1000)+'`')[0].length,1000);assert.deepEqual(parse('## 作業\n`! '+'x'.repeat(1001)+'`'),[]);});
+test('16 8個までで重複を除き、偽の見出しをフェンス内から拾わない',()=>{assert.deepEqual(parse('## 作業\n'+Array.from({length:9},(_,i)=>'`! echo '+i+'`').join('\n')),Array.from({length:8},(_,i)=>'echo '+i));assert.deepEqual(parse('## 作業\n`! pwd` `! pwd`'),['pwd']);assert.deepEqual(parse('## 例\n```\n## 作業\n`! pwd`\n```'),[]);});
+test('16 行内コードは開始と終了のbacktick数が一致しないと取り出さない',()=>{assert.deepEqual(parse('## 作業\nbefore ``! echo example` after'),[]);assert.deepEqual(parse('## 作業\nbefore ``! echo `example` `` after'),['echo `example` ']);});

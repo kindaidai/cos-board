@@ -1,3 +1,6 @@
+import {createWorkRunStore,createOperationPoller} from './work-run.js';
+import {mountWorkRunForm} from './work-run-form.js';
+import {createPermissionSendStore} from './permission-send.js';
 import {slackView,slackKey} from './slack-view.js';
 import {pairTransition,pollSettings} from './pair.js';
 import {prStageView,prSummary,prFold,detailReferences} from './pr-view.js';
@@ -17,6 +20,7 @@ import { paneView } from './pane-view.js';
 import { cardView } from './card-view.js';
 import { summaryLines } from './summary-lines.js';
 
+let permissionSendStore=createPermissionSendStore();
 let storage;
 try{storage=window.sessionStorage;}catch{/* 保存不可でもページ内で使う */}
 const polling=pollSettings(window.location?.hostname);
@@ -84,7 +88,9 @@ let detailTarget=null,openedReferences=null,referenceVersion=null,prFoldOpen=fal
 let detailKey=null,answerForm=null,answerTarget=null,permissionSnapshot=null;
 let paneSendStore=createPaneSendStore();
 const paneDrafts=new Map();
-let paneForm=null,paneTarget=null;
+let paneForm=null,paneTarget=null,workForm=null;
+let workRunStore=createWorkRunStore();
+const operationPoller=createOperationPoller({refresh:()=>poller.refresh(),enabled:()=>polling.remote&&!document.hidden&&pairing.phase==='ready'});
 function paneViewFor(turn,openedToken){
   const initial=paneSendState({board:state.data,turn});
   const changed=paneTarget?.token===openedToken&&paneTarget?.changed;
@@ -117,23 +123,24 @@ dialog.addEventListener('pointerup',event=>{
 dialog.addEventListener('pointercancel',()=>{outsidePointer=null;});
 dialog.addEventListener('cancel',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
 dialog.addEventListener('submit',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
-dialog.addEventListener('close',()=>{updateDetailLayout=null;paneForm?.destroy();paneForm=null;paneTarget=null;answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;detailTarget=null;openedReferences=null;referenceVersion=null;});
+dialog.addEventListener('close',()=>{workForm?.destroy();workForm=null;operationPoller.update(false,null);permissionSnapshot?.view.destroy?.();updateDetailLayout=null;paneForm?.destroy();paneForm=null;paneTarget=null;answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;detailTarget=null;openedReferences=null;referenceVersion=null;});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
 function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton(turn.form==='work'?'進める':'答える','turn-answer',turn.key,()=>openDetail(turn,true));}
 function arrangeDetail(compact=false) {
   const ids=compact
-    ?['detail-header','detail-subtitle','detail-stale','answer-form','detail-body','detail-ticket','permission-actions','pane-send-form','answer-actions']
-    :['detail-header','detail-subtitle','detail-stale','detail-ticket','detail-body','permission-actions','pane-send-form','answer-form','answer-actions'];
+    ?['detail-header','detail-subtitle','detail-stale','work-run','answer-form','detail-body','detail-ticket','permission-actions','pane-send-form','answer-actions']
+    :['detail-header','detail-subtitle','detail-stale','detail-ticket','detail-body','permission-actions','pane-send-form','work-run','answer-form','answer-actions'];
   dialog.append(...ids.map(id=>document.getElementById(id)).filter(Boolean));
   dialog.dataset.compactAnswer=String(compact);
 }
 function openDetail(turn,answer=false) {
   if(answerForm?.phase==='sending'||paneSending())return;
+  workForm?.destroy();workForm=null;document.getElementById('work-run')?.replaceChildren();
   paneForm?.destroy();paneForm=null;paneTarget=null;document.getElementById('pane-send-form')?.replaceChildren();
   answerForm?.destroy();answerForm=null;answerTarget=null;
   document.getElementById('answer-form')?.replaceChildren();
-  permissionSnapshot=null;
+  permissionSnapshot?.view.destroy?.();permissionSnapshot=null;
   const permissionActions=document.getElementById('permission-actions');
   if(permissionActions){permissionActions.replaceChildren();permissionActions.hidden=true;}
   const compact=modalMedia?.matches===true;
@@ -153,7 +160,7 @@ function openDetail(turn,answer=false) {
     permissionSnapshot={version:permissionVersion(current,content.body),changed:false};
     const subtitle=[turn.title,turn.taskId,'場所 '+(turn.workspace?.number??turn.workspace?.id??'不明'),turn.paneId,turn.label?'【'+turn.label+'】':null].filter(Boolean).join(' · ');
     document.getElementById('detail-subtitle').textContent=subtitle;
-    permissionSnapshot.view=renderPermission({container:document.getElementById('detail-body'),actions:permissionActions,permission:current.permission,fallback:content.body,turn:current,onFocus:focus,canOperateMac:state.data.canOperateMac!==false,document});
+    permissionSnapshot.view=renderPermission({container:document.getElementById('detail-body'),actions:permissionActions,permission:current.permission,fallback:content.body,turn:current,onFocus:focus,canPermissionSend:state.data.canPermissionSend===true,permissionSendStore,onPermissionSend:async body=>{const result=await sendWrite('/api/permission-send',body);operationPoller.sent();void poller.refresh();return result;},canOperateMac:state.data.canOperateMac!==false,document});
   } else {
     const body=document.getElementById('detail-body');
     const target=detailAsk&&detailCard?.kind==='task'?askDetailTarget(detailCard,detailAsk):turn;
@@ -210,7 +217,10 @@ function openDetail(turn,answer=false) {
       updatePaneForm();await pending;updatePaneForm();render(state);
     }});
   }
+  const workContainer=document.getElementById('work-run');
+  if(workContainer&&detailAsk?.run){workForm=mountWorkRunForm({container:workContainer,taskId:turn.taskId,ask:detailAsk,workspace:detailCard?.workspace,canRunWork:state.data.canRunWork===true,store:workRunStore,document,send:async body=>{try{return await sendWrite('/api/work-run',body);}finally{operationPoller.sent();void poller.refresh();}}});}
   document.getElementById('detail').showModal();
+  operationPoller.update(true,detailAsk?.run);
 }
 function renderReferences() {
   const box=document.getElementById('detail-ticket');
@@ -293,7 +303,7 @@ function turnRow(turn) {
   const actions=element('div','turn-actions');
   if(!turn.paneOnly&&turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
   const paneAction=paneActions(turn);if(paneAction)actions.append(paneAction);
-  if (view.detailLabel) actions.append(detailButton(turn,view.detailLabel));
+  if (view.detailLabel) actions.append(detailButton(turn,turn.kind==='permission'&&turn.permissionSend?.sendable&&state.data.canPermissionSend?'読んで答える':view.detailLabel));
   if (view.focusTarget&&state.data.canOperateMac!==false) actions.append(closeButton(turn.kind==='permission'?'この pane に移る':'場所 '+(turn.workspace.number ?? turn.workspace.id)+' ↗','turn-focus',turn.key,()=>focus(view.focusTarget)));
   row.append(description,actions);
   return row;
@@ -320,6 +330,7 @@ function renderTurns(data,connected) {
   }
   section.classList.toggle('stale',connected===false);
   updatePaneForm();
+  updateWorkForm();
   if (document.getElementById('detail').open && !permissionSnapshot) {
     if(detailTarget?.mode==='slack')return;
     if(detailTarget?.mode==='prs'){
@@ -331,6 +342,12 @@ function renderTurns(data,connected) {
     document.getElementById('detail-stale').textContent=stale?'この項目はもう待ちではありません':'';
     if(stale)answerForm?.disable();else answerForm?.enable();
   }
+}
+function updateWorkForm(){
+ const open=dialog.open&&detailTarget?.mode==='ask',target=open?state.data.turns.find(t=>t.key===detailKey):null;
+ const current=target?findAsk(state.data,target):{};
+ workForm?.update({ask:current.ask,workspace:current.card?.workspace,canRunWork:state.data.canRunWork===true});
+ operationPoller.update(Boolean(open),current.ask?.run);
 }
 function card(value) {
   const isTask = value.kind === 'task';
@@ -534,13 +551,13 @@ function renderPair(){
   for(const control of document.getElementById('pair-form').querySelectorAll?.('input,button')??[])control.disabled=pairing.phase==='submitting';
 }
 function requirePair(){
-  pairing=pairTransition(pairing,{type:'required'});poller.pause();
+  pairing=pairTransition(pairing,{type:'required'});poller.pause();operationPoller.stop();workForm?.destroy();workForm=null;workRunStore=createWorkRunStore();
   Object.assign(state,{data:null,fetchedAt:null,connected:null});
   answerForm?.destroy();answerForm=null;paneForm?.destroy();paneForm=null;
   if(dialog.open)dialog.close();
   answerTarget=null;paneTarget=null;detailTarget=null;detailKey=null;permissionSnapshot=null;openedReferences=null;referenceVersion=null;
-  answerDrafts.clear();paneDrafts.clear();paneSendStore=createPaneSendStore();slackFailures.clear();slackPending.clear();slackVersion=null;
-  for(const id of ['board','turns','drafts','alerts','focus-status','answer-form','pane-send-form','permission-actions','detail-title','detail-subtitle','detail-stale','detail-body','detail-ticket'])document.getElementById(id)?.replaceChildren();
+  answerDrafts.clear();paneDrafts.clear();paneSendStore=createPaneSendStore();permissionSendStore=createPermissionSendStore();slackFailures.clear();slackPending.clear();slackVersion=null;
+  for(const id of ['board','turns','drafts','alerts','focus-status','answer-form','pane-send-form','work-run','permission-actions','detail-title','detail-subtitle','detail-stale','detail-body','detail-ticket'])document.getElementById(id)?.replaceChildren();
   for(const id of ['turns','drafts','board','alerts','offline']){const node=document.getElementById(id);if(node)node.hidden=true;}
   document.title='CoS ボード';document.getElementById('summary').textContent='';document.getElementById('connection').textContent='ブラウザ登録が必要です';
   renderGate.update({data:null,connected:null});renderPair();
@@ -560,8 +577,8 @@ document.getElementById('pair-form')?.addEventListener('submit',async event=>{
   }catch(error){pairing=pairTransition(pairing,{type:'failed',generation,error:error.message});}
   renderPair();
 });
-const resume=()=>{if(!document.hidden&&pairing.phase==='ready')void poller.resume();};
-document.addEventListener('visibilitychange',()=>document.hidden ? poller.pause() : resume());
-window.addEventListener('pagehide',()=>poller.pause());
+const resume=()=>{if(!document.hidden&&pairing.phase==='ready'){void poller.resume();updateWorkForm();}};
+document.addEventListener('visibilitychange',()=>document.hidden ? (poller.pause(),operationPoller.stop()) : resume());
+window.addEventListener('pagehide',()=>{poller.pause();operationPoller.stop();});
 window.addEventListener('pageshow',resume);
 if (!document.hidden) void poller.resume();

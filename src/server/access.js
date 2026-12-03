@@ -11,9 +11,9 @@ export function classifyRequest({headers,port,remote}) {
 export function capabilities({via,mode,answersEnabled,localToken,registered}) {
   if(via==='local'){
     const write=Boolean(answersEnabled&&localToken);
-    return {read:true,write,paneSend:write,operateMac:true,admin:localToken};
+    return {read:true,write,paneSend:write,permissionSend:write,runWork:write,operateMac:true,admin:localToken};
   }
-  return {read:registered,write:Boolean(registered&&answersEnabled&&mode==='answer'),paneSend:false,operateMac:false,admin:false};
+  return {read:registered,write:Boolean(registered&&answersEnabled&&['answer','operate'].includes(mode)),paneSend:Boolean(registered&&answersEnabled&&mode==='operate'),permissionSend:Boolean(registered&&answersEnabled&&mode==='operate'),runWork:Boolean(registered&&answersEnabled&&mode==='operate'),operateMac:false,admin:false};
 }
 
 export const pairRequired={code:'pair_required',error:'このブラウザは登録されていません'};
