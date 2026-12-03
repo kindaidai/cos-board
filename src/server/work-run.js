@@ -19,6 +19,10 @@ export async function workRunRequest({req,res,access,permissions,answers,herdr,r
   let tab;try{tab=await herdr.tabCreate(workspaceId);}catch{tab={ok:false};}
   if(!tab.ok||tab.workspaceId!==workspaceId||typeof tab.paneId!=='string'||!VALID_PANE.test(tab.paneId)){await abandon();outcome='failed';return failed();}
   paneId=tab.paneId;try{await ledger.setPane(key,paneId);}catch{await abandon();return send(res,500,{error:'実行の保存先を確認してください'});}
+  // タブを作る間に問いが取り下げ・書き換え・公開し直しになっていたら、打ち込まずに始まらなかったことにする。読み直しと打ち込みの間の窓は縮めるだけで、消えない。
+  let latest;try{latest=await refresh();}catch{await abandon();return send(res,500,{error:'ボードを読み直せません'});}
+  const current=[...(latest.drafts??[]),...latest.columns.flatMap(c=>c.cards)].find(c=>c.kind==='task'&&c.id===input.taskId)?.asks?.find(a=>a.number===input.ask),again=current?.run?.steps?.find(s=>s.index===input.step);
+  if(!current||current.answered||current.form!=='work'||current.openId!==input.openId||current.rewritten||!current.run?.runnable||again?.sha256!==input.commandSha256){await abandon();outcome='changed';return reject(current?.answered?'already_answered':current&&current.openId!==input.openId?'open_mismatch':'ask_changed');}
   mayHaveRun=true;let result;try{result=await herdr.paneRun(paneId,line);}catch{result={ok:false,sent:null};}
   if(!result.ok){if(result.sent===false){mayHaveRun=false;await abandon();outcome='failed';return failed();}outcome='unknown';return send(res,502,{code:'herdr_unknown',started:null,error:reasons.run_unknown});}
   let started=null;try{if(await ledger.waitStarted(key))started=true;}catch{/* Keep the claim when start could not be read. */}

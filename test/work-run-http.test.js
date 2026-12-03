@@ -10,3 +10,10 @@ for(const h of [{Origin:''},{Origin:'http://example.test'},{'Sec-Fetch-Site':'cr
 for(const mode of ['answer','operate'])test('25 remote work '+mode,async t=>{const f=await fixture(t,mode);await f.register();assert.equal((await f.post()).status,mode==='operate'?200:403);if(mode==='operate')assert.match(f.logs.at(-1),/ via=remote$/);else assert.equal(f.calls.length,0);});
 test('23 同じタスクをawait前に予約し並行実行しない',async t=>{const f=await fixture(t);let release;f.hold(new Promise(r=>release=r));const first=f.post();try{for(let i=0;!f.calls.length&&i<200;i++)await new Promise(r=>setTimeout(r,5));assert.ok(f.calls.length);assert.equal((await f.post()).json().reason,'run_busy');}finally{f.hold(null);release();await first;}assert.equal(f.calls.filter(c=>c[0]==='run').length,1);});
 test('25 off、余計なcommand・path・過大本文は拒否',async t=>{const f=await fixture(t);for(const patch of [{command:'echo example'},{path:'/tmp'},{openId:'x'.repeat(17000)}])assert.equal((await f.post(patch)).status,400);f.answers.enabled=false;assert.equal((await f.post()).status,404);assert.equal(f.calls.length,0);});
+for(const [name,change] of [['取り下げ',f=>{f.config.ask.answered=true;}],['書き換え',f=>{f.config.ask.rewritten=true;}],['公開し直し',f=>{f.config.ask.openId='22222222-2222-4222-8222-222222222222';}]])test('M1 タブを作る間に問いが変わったら打ち込まず、始まらなかった印を付けてタブを閉じる '+name,async t=>{
+ const f=await fixture(t);let release;f.hold(new Promise(r=>release=r));const pending=f.post();
+ while(!f.calls.some(c=>c[0]==='tab'))await new Promise(r=>setImmediate(r));
+ change(f);release();const r=await pending;
+ assert.equal(r.status,409);assert.equal(f.calls.filter(c=>c[0]==='run').length,0);assert.ok(f.calls.some(c=>c[0]==='close'));
+ const {entries}=await f.ledger.read({});assert.ok(entries.every(e=>e.notStarted));
+});

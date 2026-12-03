@@ -5,7 +5,7 @@ export async function checkWorkDirectory(directory,uid=process.getuid()){
 }
 export async function readWorkJson(directory,name,{uid=process.getuid()}={}){
  await checkWorkDirectory(directory,uid);const file=await open(join(directory,name),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
- try{const info=await file.stat();if(!info.isFile()||info.uid!==uid||info.size>65536)throw Error('実行記録が不正です');return JSON.parse(await file.readFile('utf8'));}finally{await file.close();}
+ try{const info=await file.stat();if(!info.isFile()||info.uid!==uid||(info.mode&0o077)!==0||info.size>65536)throw Error('実行記録が不正です');return JSON.parse(await file.readFile('utf8'));}finally{await file.close();}
 }
 // Command-free history survives cleanup so an old published ask never becomes a new run.
 export async function readWorkRetired(directory,key,{uid=process.getuid()}={}){
