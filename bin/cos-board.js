@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import {createWorkRunLedger} from '../src/io/work-run-ledger.js';
+import {createPermissionSends} from '../src/answer/permission-send.js';
 import {createCheckExtrasReader} from '../src/check/read-extras.js';
 import {createNotified} from '../src/io/notified.js';
 import {createSlackSeen} from '../src/io/slack-seen.js';
@@ -28,7 +30,7 @@ try {
   const ticketConfig=await readTicketConfig();
   if(ticketConfig.reason)console.error(ticketConfig.reason);
   if(ticketConfig.prReason)console.error(ticketConfig.prReason);
-  const answers={enabled:false,submit:args=>putAnswer({...args,cosRoot:options.cosRoot})};
+  const answers={permissionSends:createPermissionSends(),enabled:false,submit:args=>putAnswer({...args,cosRoot:options.cosRoot})};
   let initialized,watch=null;
   const ready=new Promise(resolve=>{initialized=resolve;});
   const blockedWatch = createBlockedWatch();
@@ -44,8 +46,8 @@ try {
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
   const server = createApp({remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
-    const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
-    return buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+    const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache,workRuns:answers.workRuns}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
+    return buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
   }});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
@@ -58,6 +60,7 @@ try {
     Object.assign(answers,created,{enabled:options.answers==='on'&&created.enabled});
   }
   if(answers.enabled)answers.paneSends=await createPaneSendLedger({directory:join(stateDirectory(),'pane-sends'),log:console.error});
+  if(answers.enabled)answers.workRuns=await createWorkRunLedger({directory:join(stateDirectory(),'work-runs'),log:console.error});
   if(answers.reason)console.error(answers.reason);
   initialized();
   console.log(`http://127.0.0.1:${server.address().port}`);

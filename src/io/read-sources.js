@@ -101,7 +101,7 @@ export async function readQuestions(cosRoot,id,{recordCache}={}) {
   return {asks,records,heartbeat};
 }
 
-export async function readSources({cosRoot, herdr, blockedWatch, screenCache, recordCache, slackFeedCache, now = new Date()}) {
+export async function readSources({cosRoot, herdr, blockedWatch, screenCache, recordCache, slackFeedCache, workRuns, now = new Date()}) {
   const commands = Promise.all([herdr.list('workspace'), herdr.list('agent')]);
   const [ledger, cosState] = await Promise.all([readSafe(cosRoot, [], 'ledger.md'), readSafe(cosRoot, [], 'cos.state')]);
   const rows = ledger.kind === 'text' ? parseLedger(ledger.text).value?.rows ?? [] : [];
@@ -153,13 +153,14 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
     }
   }));
   const blockedSince=blockedWatch?.observe(blocked,+now) ?? Object.create(null);
-  return {slackFeed:await readSlackFeed(cosRoot,{cache:slackFeedCache}), ledger, cosState, cos, tasks, workspaces, agents, prompts, permissionScreens, blockedSince, home:homedir()};
+  let runs=null;try{runs=workRuns?await workRuns.read({herdr,at:+now}):null;}catch{/* Unsafe records disable running. */}
+  return {workRuns:runs,slackFeed:await readSlackFeed(cosRoot,{cache:slackFeedCache}), ledger, cosState, cos, tasks, workspaces, agents, prompts, permissionScreens, blockedSince, home:homedir()};
 }
 
 export async function readAssets() {
   const root = fileURLToPath(new URL('../../public/', import.meta.url));
   const assets = {};
-  for (const [path, name, type] of [['/pair.js','pair.js','text/javascript'], ['/slack-view.js','slack-view.js','text/javascript'], ['/pr-view.js','pr-view.js','text/javascript'], ['/summary-lines.js','summary-lines.js','text/javascript'], ['/permission-view.js','permission-view.js','text/javascript'], ['/overflow.js','overflow.js','text/javascript'], ['/markdown.js','markdown.js','text/javascript'], ['/reading.js','reading.js','text/javascript'], ['/question-body.js','question-body.js','text/javascript'], ['/', 'index.html','text/html'], ['/board.js','board.js','text/javascript'], ['/card-view.js','card-view.js','text/javascript'], ['/poller.js','poller.js','text/javascript'], ['/focus.js','focus.js','text/javascript'], ['/pane-view.js','pane-view.js','text/javascript'], ['/turn-view.js','turn-view.js','text/javascript'], ['/close.js','close.js','text/javascript'], ['/token.js','token.js','text/javascript'], ['/answer.js','answer.js','text/javascript'], ['/pane-send-text.js','pane-send-text.js','text/javascript'], ['/pane-send.js','pane-send.js','text/javascript'], ['/pane-send-form.js','pane-send-form.js','text/javascript'], ['/answer-form.js','answer-form.js','text/javascript'], ['/board.css','board.css','text/css']]) {
+  for (const [path, name, type] of [['/work-run.js','work-run.js','text/javascript'], ['/work-run-form.js','work-run-form.js','text/javascript'], ['/permission-send.js','permission-send.js','text/javascript'], ['/pair.js','pair.js','text/javascript'], ['/slack-view.js','slack-view.js','text/javascript'], ['/pr-view.js','pr-view.js','text/javascript'], ['/summary-lines.js','summary-lines.js','text/javascript'], ['/permission-view.js','permission-view.js','text/javascript'], ['/overflow.js','overflow.js','text/javascript'], ['/markdown.js','markdown.js','text/javascript'], ['/reading.js','reading.js','text/javascript'], ['/question-body.js','question-body.js','text/javascript'], ['/', 'index.html','text/html'], ['/board.js','board.js','text/javascript'], ['/card-view.js','card-view.js','text/javascript'], ['/poller.js','poller.js','text/javascript'], ['/focus.js','focus.js','text/javascript'], ['/pane-view.js','pane-view.js','text/javascript'], ['/turn-view.js','turn-view.js','text/javascript'], ['/close.js','close.js','text/javascript'], ['/token.js','token.js','text/javascript'], ['/answer.js','answer.js','text/javascript'], ['/pane-send-text.js','pane-send-text.js','text/javascript'], ['/pane-send.js','pane-send.js','text/javascript'], ['/pane-send-form.js','pane-send-form.js','text/javascript'], ['/answer-form.js','answer-form.js','text/javascript'], ['/board.css','board.css','text/css']]) {
     const source = await readSafe(root, [], name);
     if (source.kind !== 'text') throw new Error(`画面を読めません: ${name}`);
     assets[path] = {body:source.text, type:`${type}; charset=utf-8`};

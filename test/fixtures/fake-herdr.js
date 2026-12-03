@@ -6,6 +6,20 @@ await new Promise(resolve => setTimeout(resolve, Number(process.env.FAKE_HERDR_D
 if (process.env.FAKE_HERDR_FAIL === args[0] || process.env.FAKE_HERDR_FAIL === 'all') {
   console.log(JSON.stringify({error: {message: 'fixture の取得失敗'}})); process.exit(1);
 }
+if(args[0]==='tab'&&args[1]==='create'){console.log(JSON.stringify({id:'cli:tab:create',result:{type:'tab_created',root_pane:{pane_id:'wD1:p7',workspace_id:args[3],tab_id:'wD1:t3'}}}));process.exit(0);}
+if(args[0]==='pane'&&args[1]==='run'){const mode=process.env.FAKE_PANE_RUN;if(mode==='kill')process.kill(process.pid,'SIGKILL');if(mode==='invalid'){console.log('invalid');process.exit(0);}// 実物（0.9.5）は成功で何も出さずに 0、断りは id が cli:request の JSON で 1。
+if(mode==='refused'){console.log(JSON.stringify({error:{code:'pane_not_found',message:'pane not found'},id:'cli:request'}));process.exit(1);}if(mode==='other-error'){console.log(JSON.stringify({error:{code:'internal',message:'x'},id:'cli:request'}));process.exit(1);}process.exit(0);}
+if(args[0]==='pane'&&args[1]==='read'){if(JSON.stringify(args.slice(3))!==JSON.stringify(['--source','recent-unwrapped','--lines',args[6],'--format','text']))process.exit(2);console.log(process.env.FAKE_PANE_TAIL??'example');process.exit(0);}
+if(args[0]==='pane'&&args[1]==='close'){console.log(JSON.stringify({id:'cli:pane:close',result:{closed:true}}));process.exit(0);}
+if(args[0]==='pane'&&args[1]==='send-keys'){
+ const mode=process.env.FAKE_SEND_KEY;if(mode==='kill')process.kill(process.pid,'SIGKILL');if(mode==='invalid'){console.log('invalid');process.exit(0);}
+ if(mode==='refused'){console.log(JSON.stringify({error:{code:'pane_not_found',message:'pane not found'},id:'cli:request'}));process.exit(1);}
+ if(mode==='wrong-id'){console.log(JSON.stringify({error:{code:'pane_not_found'},id:'bad'}));process.exit(1);}
+ if(mode==='other-error'){console.log(JSON.stringify({error:{code:'internal',message:'x'},id:'cli:request'}));process.exit(1);}
+ process.exit(0);
+}
+if(args[0]==='agent'&&args[1]==='get'){console.log(JSON.stringify({id:'cli:agent:get',result:{type:'agent_info',agent:{pane_id:args[2],workspace_id:'wD1',agent:'claude',agent_status:'blocked',state_change_seq:123}}}));process.exit(0);}
+if(args[0]==='agent'&&args[1]==='wait'){console.log(JSON.stringify({id:'cli:agent:wait',result:{}}));process.exit(0);}
 if(args[0]==='agent'&&args[1]==='prompt'){
  const mode=process.env.FAKE_PANE_PROMPT??'working';
  if(JSON.stringify(args.slice(4))!==JSON.stringify(['--wait','--until','working','--until','blocked']))process.exit(2);

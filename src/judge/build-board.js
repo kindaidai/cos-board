@@ -1,3 +1,5 @@
+import {workRunView} from '../answer/work-run.js';
+import {permissionToken,permissionSendView} from '../answer/permission-send.js';
 import {askUsable} from '../parse/ask.js';
 import {runChecks,checkError} from '../check/checks.js';
 import {CHECK} from '../contract.js';
@@ -18,7 +20,7 @@ import { taskDiagnostics } from './diagnostics.js';
 import { taskAsks } from './task-asks.js';
 import { buildTurns } from './turns.js';
 import { parsePromptScreen } from '../parse/prompt-screen.js';
-import { COS_TASK_ID, COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateSlackFeed, validateBoard } from '../contract.js';
+import { COS_TASK_ID, LIMITS, COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateSlackFeed, validateBoard } from '../contract.js';
 import { parseLedger } from '../parse/ledger.js';
 import { parseTaskState } from '../parse/task-state.js';
 import { parseReportLog } from '../parse/report-log.js';
@@ -32,7 +34,7 @@ const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(sourc
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], warnings:[],dropped:0,errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,prStatuses=null,slackSeen=null,check=null}={}) {
+export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,permissionSends=null,prStatuses=null,slackSeen=null,check=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -56,12 +58,14 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     const cwd = sources.home && (a.cwd === sources.home || a.cwd.startsWith(`${sources.home}/`)) ? `~${a.cwd.slice(sources.home.length)}` : a.cwd;
     const role = a.pane_id === lead?.pane && a.name === lead?.name ? ROLE.LEAD :
       taskId && a.name?.startsWith(`${taskId}-`) && a.name.length > taskId.length + 1 ? ROLE.SIBLING : ROLE.OTHER;
-    return {paneId:a.pane_id, name:a.name, role, repo:cwd.split('/').filter(Boolean).at(-1) ?? '',
+    const result={paneId:a.pane_id, name:a.name, role, repo:cwd.split('/').filter(Boolean).at(-1) ?? '',
       agent:a.agent, status:a.agent_status,
       permission:a.agent_status===STATUS.BLOCKED && ((taskId && ledger.value?.rows.some(row=>row.id===taskId && row.ledgerStateRaw!==STATE.DRAFT)) || a.pane_id===cos.value) ? permissionView(sources.permissionScreens?.[a.pane_id],a.agent) : null,
       permissionSeq:sources.permissionScreens?.[a.pane_id]?.seq??null,
       prompt:a.agent_status === STATUS.BLOCKED ? (sources.prompts?.[a.pane_id]?.ok ? {ok:true,...parsePromptScreen(sources.prompts[a.pane_id].stdout)} : {ok:false,reason:sources.prompts?.[a.pane_id]?.reason ?? '画面未読'}) : null,
       blockedSince:a.agent_status === STATUS.BLOCKED ? sources.blockedSince?.[a.pane_id] ?? null : null, cwd, title:a.terminal_title_stripped};
+    if(result.permission?.readable)result.permissionSend=permissionSendView({enabled:answerEnabled&&permissionSends!==null&&(permissionSends.size<LIMITS.permissionSends||permissionSends.has(permissionToken({paneId:a.pane_id,seq:result.permissionSeq,permission:result.permission}))),paneId:a.pane_id,seq:result.permissionSeq,permission:result.permission,attempt:permissionSends?.get(permissionToken({paneId:a.pane_id,seq:result.permissionSeq,permission:result.permission}))});
+    return result;
   }).sort((a, b) => roleOrder.indexOf(a.role) - roleOrder.indexOf(b.role) || a.paneId.localeCompare(b.paneId, 'en', {numeric:true}));
   const verdicts=[],checkTasks=[];
   for (const row of ledger.value?.rows ?? []) {
@@ -81,6 +85,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     for(const ask of questions.asks){
       const record=taskSources.records?.find(r=>r.number===ask.number);
       if(ask.paneOnly&&['waiting','error'].includes(ask.state))ask.paneSend=paneSendView({enabled:answerEnabled,ledgerReady:paneSends!==null,row,state:state.value,lead,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,attempt:paneSends?.get(`${row.id}:${ask.number}:${ask.openId}`)});
+      const run=workRunView({enabled:answerEnabled,ledgerReady:Boolean(sources.workRuns),row,state:state.value,lead,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,records:sources.workRuns?.entries??[],runner:sources.workRuns?.runner,now:+now});if(run)ask.run=run;
       if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
       const eligibility=answerability({enabled:answerEnabled,row,state:state.value,lead,herdr,
         ask:{...ask,open:record?.open,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number))}});

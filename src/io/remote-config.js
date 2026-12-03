@@ -13,7 +13,7 @@ export function normalizeRemote(value) {
     if(url.protocol!=='https:'||url.pathname!=='/'||url.search||url.hash||url.username||url.password||isIP(hostname)||hostname.toLowerCase()==='localhost')return null;
     if(!Array.isArray(value.logins)||value.logins.length<1||value.logins.length>8||!value.logins.every(login=>typeof login==='string'&&login.length>=1&&login.length<=254&&!/[\s,\p{Cc}]/u.test(login)))return null;
     const mode=value.mode===undefined?'view':value.mode;
-    if(!['view','answer'].includes(mode))return null;
+    if(!['view','answer','operate'].includes(mode))return null;
     return {origin:url.origin,logins:value.logins.map(login=>login.toLowerCase()),mode};
   } catch {return null;}
 }

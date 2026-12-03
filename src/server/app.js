@@ -1,3 +1,5 @@
+import {workRunRequest} from './work-run.js';
+import {permissionSendRequest} from './permission-send.js';
 import {slackSeenRequest} from './slack-seen.js';
 import {paneSendRequest} from './pane-send.js';
 import {answerRequest, tokenMatches} from './answer.js';
@@ -13,7 +15,7 @@ import {BoardResponse,clientError,sendBoardResponse} from './response.js';
 export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
   const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
   const logDenied=createAccessLogger({now,log});
-  const sending=new Set();
+  const sending=new Set(),running=new Set();
   let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
     if (refreshing) return refreshing;
@@ -59,11 +61,13 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
         const [value, skill] = await Promise.all([board(), checkSkill?.()]);
         try { onBoard?.(value); } catch {}
         const messages=[skillWarning(skill),notificationWarning?.()].filter(Boolean);
-        const response={...value,...(messages.length?{alerts:[...(value.alerts??[]),...messages.map(message=>({level:'warn',message}))]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission,via:access.via},canWrite:permissions.write,canPaneSend:permissions.paneSend,canOperateMac:permissions.operateMac};
+        const response={...value,...(messages.length?{alerts:[...(value.alerts??[]),...messages.map(message=>({level:'warn',message}))]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission,via:access.via},canWrite:permissions.write,canPaneSend:permissions.paneSend,canPermissionSend:permissions.permissionSend,canRunWork:permissions.runWork,canOperateMac:permissions.operateMac};
         return sendBoardResponse({req,res,access,value:response,send});
       }
       if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,access,permissions,answers,refresh,invalidate,send,now});
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
+      if(req.method==='POST'&&path==='/api/work-run')return await workRunRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,running});
+      if(req.method==='POST'&&path==='/api/permission-send')return await permissionSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});
       if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
       if(access.via==='remote'&&path.startsWith('/api/'))return send(res,403,remoteForbidden);

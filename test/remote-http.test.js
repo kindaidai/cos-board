@@ -23,7 +23,7 @@ async function fixture(t,overrides={}){
 }
 test('remote 無効とヘッダー無し local GET の互換性、全応答の Referrer-Policy',async t=>{
   const f=await fixture(t,{remote:null});assert.equal((await f.send('/api/board')).status,403);
-  const r=await f.send('/api/board',{via:'local'});assert.equal(r.status,200);assert.equal(r.headers['referrer-policy'],'no-referrer');assert.deepEqual(r.json(),{...f.board,settings:{answers:'on',notify:'herdr',notifyPermission:'on',via:'local'},canWrite:false,canPaneSend:false,canOperateMac:true});
+  const r=await f.send('/api/board',{via:'local'});assert.equal(r.status,200);assert.equal(r.headers['referrer-policy'],'no-referrer');assert.deepEqual(r.json(),{...f.board,settings:{answers:'on',notify:'herdr',notifyPermission:'on',via:'local'},canWrite:false,canPaneSend:false,canPermissionSend:false,canRunWork:false,canOperateMac:true});
   for(const path of ['/','/missing','/api/x'])assert.equal((await f.send(path)).headers['referrer-policy'],'no-referrer');
 });
 test('中継・login・Funnel を厳密に拒否し、拒否理由だけを60秒に一行記録',async t=>{
@@ -125,3 +125,5 @@ test('静的・API・拒否・未検出の全応答を同一originに制限す�
   assert.equal(compressed.headers['cross-origin-resource-policy'],'same-origin');
   assert.equal((await f.admin('/api/pair-revoke')).headers['cross-origin-resource-policy'],'same-origin');
 });
+
+for(const mode of ['answer','operate'])test(`one-tap remote ${mode} の capability と Mac 操作`,async t=>{const f=await fixture(t,{remote:{...remote,mode}}),cookie=await f.pair(),b=(await f.send('/api/board',{headers:{Cookie:cookie}})).json();for(const key of ['canPaneSend','canPermissionSend','canRunWork'])assert.equal(b[key],mode==='operate');for(const path of ['/api/focus','/api/close'])assert.equal((await f.post(path,{}, {Cookie:cookie})).status,403);});

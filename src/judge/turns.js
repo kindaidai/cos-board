@@ -26,7 +26,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     for (const pane of blocked) {
       const summary=pane.prompt?.ok ? pane.prompt.question || '許可や入力を待っています' : '画面を読めません（'+(pane.prompt?.reason ?? '未読')+'）';
       add({...base,key:'pane:'+pane.paneId,kind:TURN.PERMISSION,paneId:pane.paneId,
-        permission:pane.permission??null,permissionSeq:pane.permissionSeq??null,
+        permission:pane.permission??null,permissionSeq:pane.permissionSeq??null,...(pane.permissionSend?{permissionSend:pane.permissionSend}:{}),
         question:pane.prompt?.ok ? pane.prompt.question : '',options:pane.prompt?.ok ? pane.prompt.options : [],
         summary:firstCharacters((card.isCos ? 'CoS が聞いています: ' : '')+summary,LIMITS.summaryChars),
         since:pane.blockedSince,sinceSource:pane.blockedSince ? 'observed' : null});

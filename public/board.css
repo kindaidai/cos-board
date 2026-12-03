@@ -268,3 +268,11 @@ a { color:var(--accent); }
   .slack-actions a, #detail-ticket a { display:inline-flex; align-items:center; min-block-size:44px; max-inline-size:100%; overflow-wrap:anywhere; }
   #detail-ticket a { flex-wrap:wrap; }
 }
+
+.permission-send button { min-height:44px; white-space:normal; overflow-wrap:anywhere; text-align:start; }
+
+#work-run { flex:0 0 auto; min-inline-size:0; max-inline-size:100%; }
+.work-step { margin-block:16px; min-inline-size:0; }
+.work-command, .work-tail { white-space:pre-wrap; overflow-wrap:anywhere; min-inline-size:0; max-inline-size:100%; }
+#work-run button { min-block-size:44px; white-space:normal; overflow-wrap:anywhere; margin:4px; }
+.work-hint, .work-state, .work-reason, .work-status { overflow-wrap:anywhere; }
