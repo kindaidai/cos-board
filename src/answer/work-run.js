@@ -6,8 +6,25 @@ export const commandSha256=command=>createHash('sha256').update(JSON.stringify([
 export function workKey({taskId,ask,openId,step,attempt}){if(typeof taskId!=='string'||taskId==='cos'||!VALID_ID.test(taskId)||!Number.isInteger(ask)||ask<1||ask>9999||typeof openId!=='string'||!VALID_UUID.test(openId)||!Number.isInteger(step)||step<0||step>=LIMITS.workCommands||!Number.isInteger(attempt)||attempt<1||attempt>LIMITS.runAttempts)throw Error('実行の識別子が不正です');return `${taskId}.${ask}.${openId}.s${step}.a${attempt}`;}
 export function parseWorkKey(key){if(typeof key!=='string')return null;const m=/^(.+)\.([1-9]\d{0,3})\.([a-f0-9-]{36})\.s([0-7])\.a([1-5])$/i.exec(key);if(!m)return null;const identity={taskId:m[1],ask:+m[2],openId:m[3],step:+m[4],attempt:+m[5]};try{return workKey(identity)===key?identity:null;}catch{return null;}}
 export function runnerLine({node=process.execPath,script=RUNNER_SCRIPT,directory},key){const paths=[node,script,directory];if(paths.some(p=>typeof p!=='string'||!isAbsolute(p)||!/^[A-Za-z0-9_.\/-]+$/.test(p))||!parseWorkKey(key))return null;return [...paths,key].join(' ');}
-export function isPhoneAwsLogin(command){const logins=command.split(/[`;&|()\r\n]+/).filter(part=>/\baws\s+sso\s+login\b/.test(part));return logins.length>0&&logins.every(part=>{const tokens=part.split(/\s+/);return tokens.includes('--use-device-code')&&tokens.includes('--no-browser');});}
-export function commandCautions(command){const phone=isPhoneAwsLogin(command);return [...(/\b(?:prod|production|prd)\b/i.test(command)?['production']:[]),...(phone?['phone-login']:[]),...(/\b(?:gcloud\s+auth\s+login|gh\s+auth\s+login|az\s+login)\b/.test(command)||!phone&&/\baws\s+sso\s+login\b/.test(command)?['mac-browser']:[]),...(/\b(?:pbpaste|pbcopy)\b/.test(command)?['mac-clipboard']:[])];}
+// シェルの語に分ける。引用符・エスケープの語は印を付け、# から行末のコメントと区切り記号（; & | ( ) ` 改行）で区切りを分ける。
+function shellSegments(command){const segments=[[]];let word=null,quote=null,comment=false;const words=()=>word??=({text:'',quoted:false}),end=()=>{if(word){segments.at(-1).push(word);word=null;}};
+ for(let i=0;i<command.length;i++){const ch=command[i];
+  if(comment){if(ch==='\n'){comment=false;segments.push([]);}continue;}
+  if(quote){if(ch===quote)quote=null;else if(ch==='\\'&&quote==='"'&&i+1<command.length)word.text+=command[++i];else word.text+=ch;continue;}
+  if(ch==='\\'&&i+1<command.length){words().quoted=true;word.text+=command[++i];continue;}
+  if(ch==='"'||ch==="'"){words().quoted=true;quote=ch;continue;}
+  if(/\s/.test(ch)){end();if(ch==='\n')segments.push([]);continue;}
+  if(/[`;&|()]/.test(ch)){end();segments.push([]);continue;}
+  if(ch==='#'&&!word){comment=true;continue;}
+  words().text+=ch;}
+ end();return segments.filter(s=>s.length);}
+const plain=(segment,text)=>segment.some(w=>!w.quoted&&w.text===text);
+const word=(w,text)=>w&&!w.quoted&&w.text===text;
+// aws のあとに、グローバルオプション（--profile x など）を挟んで sso login が続く区切り。
+const awsLogins=command=>shellSegments(command).filter(s=>s.some((w,i)=>word(w,'aws')&&s.slice(i+1).some((v,j)=>word(v,'sso')&&word(s[i+j+2],'login'))));
+export const hasAwsLogin=command=>awsLogins(command).length>0;
+export function isPhoneAwsLogin(command){const logins=awsLogins(command);return logins.length>0&&logins.every(s=>plain(s,'--use-device-code')&&plain(s,'--no-browser'));}
+export function commandCautions(command){const phone=isPhoneAwsLogin(command);return [...(/\b(?:prod|production|prd)\b/i.test(command)?['production']:[]),...(phone?['phone-login']:[]),...(/\b(?:gcloud\s+auth\s+login|gh\s+auth\s+login|az\s+login)\b/.test(command)||!phone&&hasAwsLogin(command)?['mac-browser']:[]),...(/\b(?:pbpaste|pbcopy)\b/.test(command)?['mac-clipboard']:[])];}
 export function workRunState(record,now){if(record.corrupt)return 'unknown';if(record.retired)return record.retiredState;if(record.notStarted)return 'ready';if(record.exit)return record.exit.code===0?'succeeded':'failed';if(record.start)return record.alive?'running':'unknown';return Number.isFinite(Date.parse(record.at))&&now-Date.parse(record.at)<=15000?'starting':'unknown';}
 export function workRunEligibility(args){const {enabled,ledgerReady,row,state,lead,herdr,ask,record,mixedProtocol,runner}=args;const no=code=>({ok:false,code,reason:workRunReasons[code]});
  if(!enabled||!ledgerReady)return no('disabled');if([STATE.DRAFT,STATE.DONE].includes(row.ledgerStateRaw)||!state?.structureTrusted||state.phase===PHASE.CANCEL)return no('task_inactive');

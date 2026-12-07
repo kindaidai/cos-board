@@ -1,4 +1,4 @@
-import {isPhoneAwsLogin} from './work-run.js';
+import {hasAwsLogin,isPhoneAwsLogin} from './work-run.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {unlink,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -65,7 +65,7 @@ export async function openAsk(args) {
     const parsed=parseAskContract(source.text);if(!parsed.ok)return invalid(parsed.reason);
     const request=args.request??parsed.value.request;if(request!==null&&(!Number.isSafeInteger(request)||request<0))return invalid('依頼番号が不正です');
     const result=await save(args,dir,'open',{...base(args,'open',randomUUID()),...parsed.value,request,askSha256:hashAsk(source.text)});
-    const warn=result.code==='ok'&&source.text.split(/\r?\n/).some(line=>/\baws\s+sso\s+login\b/.test(line)&&!isPhoneAwsLogin(line));
+    const warn=result.code==='ok'&&source.text.split(/\r?\n/).some(line=>hasAwsLogin(line)&&!isPhoneAwsLogin(line));
     return {...result,warnings:warn?[`警告: ask/${args.ask}.md の aws sso login に --use-device-code --no-browser が付いていません。付けるとスマホのボードから承認できます`]:[]};
   });
 }

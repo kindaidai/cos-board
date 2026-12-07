@@ -8,7 +8,7 @@ export function macRequired(text){
    if(marker){fence=marker[1];continue;}
    const heading=/^(#{1,2})\s+(.*?)\s*#*\s*$/.exec(line);if(heading){active=heading[1]==='##'&&['作業','手順'].includes(heading[2]);continue;}
   }
-  if(active&&(commandCautions(line).some(c=>['mac-browser','mac-clipboard'].includes(c))||/Chrome|(?<![\w/])\/mcp(?![\w-])|手元のターミナル/.test(line)))return true;
+  if(active&&(commandCautions(line).some(c=>['mac-browser','mac-clipboard'].includes(c))||/Chrome|(?<![\w/])\/mcp(?![\w-])|(?:手元|Mac|ローカル)\s*の\s*(?:ターミナル|端末|ブラウザ)/.test(line)))return true;
  }
  return false;
 }
