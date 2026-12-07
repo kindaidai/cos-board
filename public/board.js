@@ -31,6 +31,18 @@ const modalMedia=window.matchMedia?.('(max-width: 700px)');
 let updateDetailLayout=null;
 modalMedia?.addEventListener('change',()=>{if(dialog.open)updateDetailLayout?.();});
 const state = {data:null, fetchedAt:null, connected:null};
+const reopenState={sending:false,message:''};
+async function reopenBoard() {
+  if(polling.remote||reopenState.sending)return;
+  reopenState.sending=true;reopenState.message='';render(state);
+  try {
+    const response=await fetch('/api/reopen',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    if(!response.ok){const result=await response.json();reopenState.message=typeof result.error==='string'?result.error:`HTTP ${response.status}`;}
+    else reopenState.message='新しいタブで開きました。このタブは閉じてかまいません';
+  } catch {
+    reopenState.message='ブラウザを開けませんでした';
+  } finally {reopenState.sending=false;render(state);}
+}
 const time = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const element = (tag, className, text) => {
   const node = document.createElement(tag);
@@ -312,8 +324,14 @@ function renderTurns(data,connected) {
   const section=document.getElementById('turns');
   const heading=element('div','turn-heading');
   heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
-  if(!polling.remote&&token&&!data.canWrite)heading.append(element('p','alert warn','ボードが起動し直されました。bin/cos-board-up --open で開き直してください'));
-  else if(!polling.remote&&!token&&data.settings?.answers==='on')heading.append(element('p','alert warn','答えるには bin/cos-board-up --open で開き直してください'));
+  if(!polling.remote&&!data.canWrite&&data.settings?.answers==='on') {
+    const warning=element('div','alert warn');
+    warning.append(element('span','',token?'ボードが起動し直されました。':'答えるには開き直してください。'));
+    const button=element('button','','開き直す');button.type='button';button.title='使えないときは bin/cos-board-up --open で開き直してください';button.disabled=reopenState.sending;
+    button.addEventListener('click',reopenBoard);warning.append(button);
+    const status=element('p','',reopenState.sending?'ブラウザを開いています…':reopenState.message);status.setAttribute('role','status');warning.append(status);
+    heading.append(warning);
+  } else if(!polling.remote&&token&&!data.canWrite)heading.append(element('p','alert warn','回答は無効です。回答を有効にして起動してください。'));
   if (data.cos&&data.canOperateMac!==false) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
   section.replaceChildren(heading,...(data.turns.length ? data.turns.map(turnRow) : [element('p','empty','いま、あなたの番はありません')]));
   const staleAsks=[...data.drafts,...data.columns.flatMap(column=>column.cards)]
