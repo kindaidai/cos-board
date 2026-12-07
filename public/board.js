@@ -178,6 +178,7 @@ function openDetail(turn,answer=false) {
     const target=detailAsk&&detailCard?.kind==='task'?askDetailTarget(detailCard,detailAsk):turn;
     const focusTarget=turnView({...turn,...target},Date.now()).focusTarget;
     const guidance=[];
+    if(detailAsk?.needsMac)guidance.push(element('span','badge','Mac が要る'));
     if(detailAsk?.paneOnly){const available=['ready','lead-busy'].includes(paneViewFor(turn).kind);guidance.push(element('p','alert warn',available?`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書くか、下の『この pane へ送る』で打ち込みます。答えの記録は主担当が行います`:`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));}
     if(focusTarget&&state.data.canOperateMac!==false)guidance.push(closeButton('場所 '+(target.workspace.number??target.workspace.id)+' ↗','detail-focus',turn.key,()=>focus(focusTarget)));
     updateDetailLayout=()=>{
@@ -306,6 +307,7 @@ function turnRow(turn) {
   const row=element('div','turn-row');
   const description=element('div','turn-description');
   description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',summaryLines(view.summary).join('\n')));
+  if(turn.needsMac)description.append(element('span','badge','Mac が要る'));
   appendQuestion(description,turn);
   description.append(element('p','turn-meta',turn.title+(turn.taskId && turn.taskId!==COS_TASK_ID ? ' · '+turn.taskId : '')+' · '+view.location),
     elapsedNode(turn,view));
@@ -393,6 +395,7 @@ function card(value) {
     const row = detailButton(turn,label,'card');
     row.className = 'ask-detail'; row.title = label;
     box.append(row);
+    if(ask.needsMac)box.append(element('span','badge','Mac が要る'));
     if (!ask.paneOnly && ask.canAnswer && state.data.canWrite) box.append(answerButton(turn));
     const paneAction=paneActions(turn);if(paneAction)box.append(paneAction);
     if (ask.stale) box.append(element('span','turn-meta','古い問いの可能性'));

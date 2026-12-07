@@ -738,6 +738,8 @@ Mac の有効なトークンに加え、remote の `operate` と登録 cookie �
 確認できたら「済んだ」を押す
 ````
 
+作業の ask で AWS SSO にログインするときは `! aws sso login --profile <p> --use-device-code --no-browser` と書きます。実行中はスマホのボードに承認ページへのリンクと確認コードが出ます。ページのコードが一致することを確かめて許可してください。`## 作業`・`## 手順` に、両フラグのそろわない `aws sso login`、`gcloud auth login`、`gh auth login`、`az login`、`pbpaste`・`pbcopy`、Chrome、`/mcp`、手元のターミナルの案内がある未回答の作業は、カード・一覧・詳細に「Mac が要る」と表示します。両フラグ付きの AWS SSO ログインだけならこの印は付きません。
+
 公開済み（protocol 2）で未回答の作業が対象です。フェンス内は1行だけ、行内コードも1行だけ、各コマンド1000字まで・重複なしで最大8個を取り出します。複数行のコード、制御文字や不可視文字を含むもの、別の節の例は実行対象にしません。公開後にaskを書き換えたもの、古い問い、タスクや主担当を確認できないものは走らせません。
 
 Mac はトークン、remote は `operate` と登録 cookie が必要です。詳細の回答欄の上で全文と注意を読み、「実行する」→「実行する（確定）」の2回押しで実行します。確定は出てから400ms押せません。`prod`・`production`・`prd` の語には本番の札、`aws sso login`・`gcloud auth login`・`gh auth login`・`az login` にはMacのブラウザ承認の札、`pbpaste`・`pbcopy` にはMacのクリップボードの札が付きます。札は注意であり、実行を禁止するものではありません。

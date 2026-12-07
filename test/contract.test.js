@@ -38,9 +38,9 @@ test('paneのroleとrepoを検査し、sessionはotherだけ、重複leadは許�
 
 test('問い・確認画面・あなたの番の整合性を検査する', () => {
   const pane = {paneId:'w1:p1',name:null,role:'other',repo:'',agent:'claude',status:'blocked',cwd:'',title:'',prompt:{ok:false,reason:'未読'},blockedSince:null};
-  const ask = {protocol:1,state:'waiting',openId:null,deadline:null,rewritten:false,choices:[],answer:null,canAnswer:false,answerBlocked:null,file:'01.md',number:1,answered:false,stale:false,title:'題',question:'問い',options:[],request:null,since:null,body:'全文',error:null};
+  const ask = {needsMac:false,protocol:1,state:'waiting',openId:null,deadline:null,rewritten:false,choices:[],answer:null,canAnswer:false,answerBlocked:null,file:'01.md',number:1,answered:false,stale:false,title:'題',question:'問い',options:[],request:null,since:null,body:'全文',error:null};
   const task = {ticket:null,waiter:{alive:false},leadWorking:false,currentRequest:null,diagnostics:[],kind:'task',id:'T1',title:'',area:'',type:'',repos:[],prs:[],nextAction:'',state:'作業中',ledgerState:'作業中',ledgerStateRaw:'作業中',basis:'ask',rule:'11',reason:'',needsCheck:null,badges:[],latestReport:null,latestNote:null,updatedAt:null,updatedSource:null,ledgerUpdatedRaw:'',workspace:null,canFocus:false,canClose:false,asks:[ask],askError:null,panes:[pane]};
-  const turn = {ticket:null,prs:[],deadline:null,canAnswer:false,openId:null,answerBlocked:null,label:null,key:'ask:T1:01.md',kind:'ask',taskId:'T1',title:'題',summary:'問い',question:'',options:[],workspace:null,paneId:null,askFile:'01.md',canFocus:false,direct:false,since:null,sinceSource:null};
+  const turn = {needsMac:false,ticket:null,prs:[],deadline:null,canAnswer:false,openId:null,answerBlocked:null,label:null,key:'ask:T1:01.md',kind:'ask',taskId:'T1',title:'題',summary:'問い',question:'',options:[],workspace:null,paneId:null,askFile:'01.md',canFocus:false,direct:false,since:null,sinceSource:null};
   const board = {generatedAt:'2026-11-27T06:00:00.000Z',refreshSeconds:1,ledger:{ok:true,lastSync:null,limit:null,activeCount:1},herdr:{ok:true},alerts:[],drafts:[task],columns:contract.COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]})),cosAsks:{asks:[],error:null,needsCheck:null,waiter:{alive:false}},turns:[turn],cos:null};
   assert.deepEqual(contract.validateBoard(board),[]);
   for (const change of [
@@ -69,7 +69,7 @@ test('札と現在の依頼は必須で型を検証する', async t => {
     task.currentRequest=value; assert.ok(validate(board).some(e=>e.includes('currentRequest')));
   }
   task.currentRequest=null;
-  const turn={ticket:null,prs:[],deadline:null,canAnswer:false,openId:null,answerBlocked:null,label:null,key:'task:DEMO-101',kind:'manual',taskId:'DEMO-101',title:'',summary:'',question:'',options:[],workspace:null,paneId:null,askFile:null,canFocus:false,direct:false,since:null,sinceSource:null};
+  const turn={needsMac:false,ticket:null,prs:[],deadline:null,canAnswer:false,openId:null,answerBlocked:null,label:null,key:'task:DEMO-101',kind:'manual',taskId:'DEMO-101',title:'',summary:'',question:'',options:[],workspace:null,paneId:null,askFile:null,canFocus:false,direct:false,since:null,sinceSource:null};
   board.turns=[turn]; assert.deepEqual(validate(board),[]);
   for (const value of [undefined,3,{}]) {turn.label=value;assert.ok(validate(board).some(e=>e.includes('label')));}
   function validate(b) {return contract.validateBoard(b);}
