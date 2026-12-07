@@ -31,7 +31,7 @@ async function scenario(t,canAnswer,canWrite,answerResponse=async()=>({status:20
 for(const canAnswer of [false,true])for(const canWrite of [false,true])test(`答えるの表示は canAnswer=${canAnswer}, canWrite=${canWrite}`,async t=>{
  const f=await scenario(t,canAnswer,canWrite);for(const n of [f.nodes.board,f.nodes.turns])assert.equal(!!button(n,'答える'),canAnswer&&canWrite);
  if(!canAnswer)assert.ok(!all(f.nodes.board).some(x=>x.textContent==='CoS の画面で答えてください'));
- if(!canWrite)assert.ok(all(f.nodes.turns).some(x=>x.textContent.includes('--open')));
+ if(!canWrite)assert.ok(button(f.nodes.turns,'開き直す'));
  if(!canAnswer||!canWrite)return;
  button(f.nodes.turns,'答える').listeners.click({stopPropagation(){}});assert.equal(f.nodes.detail.open,true);const form=f.nodes['answer-form'];
  assert.ok(button(form,'1. はい（推奨） ★'));assert.ok(button(form,'2. いいえ'));assert.ok(all(form).some(n=>n.tagName==='textarea'&&n.maxLength===2000));

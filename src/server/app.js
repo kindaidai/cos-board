@@ -11,8 +11,10 @@ import {classifyRequest,capabilities,createAccessLogger,pairRequired,remoteForbi
 import {createRemote} from './remote.js';
 import {pairRequest} from './pair.js';
 import {BoardResponse,clientError,sendBoardResponse} from './response.js';
+import {createReopener} from './reopen.js';
 
-export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log}) {
+export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
+  const reopener=createReopener({directory:stateDir,answers,now,log,...reopen});
   const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
   const logDenied=createAccessLogger({now,log});
   const sending=new Set(),running=new Set();
@@ -54,6 +56,7 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
     try { path = new URL(req.url, `http://${req.headers.host}`).pathname; }
     catch { return send(res,400,{error:'URL が不正です'}); }
     try {
+      if(req.method==='POST'&&path==='/api/reopen')return await reopener.request({req,res,access,port,send});
       if(access.via==='remote'&&!permissions.read&&path.startsWith('/api/')&&path!=='/api/pair')return send(res,401,pairRequired);
       if(req.method==='POST'&&['/api/pair','/api/pair-code','/api/pair-revoke'].includes(path))return await pairRequest({req,res,path,access,permissions,remote:mobile.config,registry:mobile.registry,codes:mobile.codes,send,log,now});
       if (req.method === 'GET' && path === '/api/board') {
@@ -126,6 +129,9 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
   });
   server.requestTimeout = 5000;
   server.on('clientError',clientError);
+  server.on('close',()=>reopener.close());
+  const close=server.close;
+  server.close=function(...args){reopener.close();return close.apply(this,args);};
   server.board=board;
   server.initializeRemote=port=>mobile.initialize(port);
   return server;

@@ -10,7 +10,7 @@ export const slackKey=(feed,{now,canWrite})=>JSON.stringify([feed,canWrite,day(n
 export function slackView(feed,{now,canWrite,via='local',taskId=null}){
   if(!feed)return null;if(!feed.ok)return {error:`Slack の記録を読めません: ${feed.reason}`};
   const writable=canWrite&&feed.canMark;
-  const blocked=feed.markBlocked==='state-dir'?'状態ディレクトリを使えないため、「見た」は押せません。押してあった件も未対応として出ています':feed.markBlocked==='answers-off'?'回答を無効にして起動しているため、「見た」は押せません':!canWrite?(via==='remote'?'閲覧モードのため、「見た」は押せません':'「見た」を押すには bin/cos-board-up --open で開き直してください'):null;
+  const blocked=feed.markBlocked==='state-dir'?'状態ディレクトリを使えないため、「見た」は押せません。押してあった件も未対応として出ています':feed.markBlocked==='answers-off'?'回答を無効にして起動しているため、「見た」は押せません':!canWrite?(via==='remote'?'閲覧モードのため、「見た」は押せません':'「見た」を押すには「あなたの番」の「開き直す」を押してください'):null;
   const rows=feed.items.map(item=>{
     const to={me:'あなた宛て',group:`${item.group} 宛て`,'me-and-group':`あなたと ${item.group} 宛て`,thread:'スレッドの返信（メンション無し）'}[item.to];
     const posted=item.postedUntil?`${time(item.postedAt,now)}〜${time(item.postedUntil,now)} · ${item.count} 件`:time(item.postedAt,now);
