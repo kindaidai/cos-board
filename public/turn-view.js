@@ -45,7 +45,7 @@ export function questionView({question, options, form}) {
 const withLabel = (text, label) => label ? `【${label}】${text}` : text;
 export function askDetailTarget(card, ask) {
   const place=card.workspace?.id.replace(/^w/,'');
-  return {key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,form:ask.form??'question',paneOnly:ask.paneOnly??false,
+  return {key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,
     workspace:card.workspace??null,canFocus:card.canFocus??false,leadPaneId:card.panes?.find(p=>p.role==='lead')?.paneId??null,
     label:place ? `${place}-${ask.number}` : null};
 }

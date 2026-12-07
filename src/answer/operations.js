@@ -1,3 +1,4 @@
+import {isPhoneAwsLogin} from './work-run.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {unlink,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -53,7 +54,7 @@ export async function openAsk(args) {
     const list=await listSafe(args.cosRoot,['tasks',args.id,'ask']);
     if(list.kind!=='list')return invalid('問いの一覧が読めません');
     if(ambiguousNumber(list.names,Number(args.ask)))return invalid('名前があいまいです');
-    const old=await recordFor(args);if(old)return old.error?invalid(old.error):{code:'already',open:old.open,record:old};
+    const old=await recordFor(args);if(old)return old.error?invalid(old.error):{code:'already',open:old.open,record:old,warnings:[]};
     const [brief,state,report]=await Promise.all(['brief.md','state.md','report.log'].map(n=>readSafe(args.cosRoot,['tasks',args.id],n)));
     const parsedState=state.kind==='text'?parseTaskState(state.text).value:null;
     const reports=report.kind==='text'?parseReportLog(report.text).value:[];
@@ -63,7 +64,9 @@ export async function openAsk(args) {
     if(source.kind!=='text')return invalid(source.reason??'問いがありません');
     const parsed=parseAskContract(source.text);if(!parsed.ok)return invalid(parsed.reason);
     const request=args.request??parsed.value.request;if(request!==null&&(!Number.isSafeInteger(request)||request<0))return invalid('依頼番号が不正です');
-    return save(args,dir,'open',{...base(args,'open',randomUUID()),...parsed.value,request,askSha256:hashAsk(source.text)});
+    const result=await save(args,dir,'open',{...base(args,'open',randomUUID()),...parsed.value,request,askSha256:hashAsk(source.text)});
+    const warn=result.code==='ok'&&source.text.split(/\r?\n/).some(line=>/\baws\s+sso\s+login\b/.test(line)&&!isPhoneAwsLogin(line));
+    return {...result,warnings:warn?[`警告: ask/${args.ask}.md の aws sso login に --use-device-code --no-browser が付いていません。付けるとスマホのボードから承認できます`]:[]};
   });
 }
 export async function putAnswer(args) {

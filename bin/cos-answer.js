@@ -58,6 +58,7 @@ async function main(){
   const operation={open:ops.openAsk,put:ops.putAnswer,ack:ops.ackAnswer,applied:ops.markApplied,withdraw:ops.withdrawAsk,abandon:ops.abandonAnswer,cleanup:ops.cleanup}[command];
   const result=await operation(args),code=status[result.code];
   if(!['ok','already'].includes(result.code)){console.error(result.reason==='pane_only'?'pane_only: 本人が主担当の pane で直接答える問いです。CoS とボードからは記録できません':result.reason);return code;}
+  for(const warning of result.warnings??[])console.error(warning);
   const created=result.code==='ok'?'created':'existing';
   if(command==='open')console.log(`open\t${id}\t${ask}\t${result.open.openId}`);
   if(['put','withdraw'].includes(command)){
