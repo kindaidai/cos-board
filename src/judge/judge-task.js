@@ -34,7 +34,7 @@ export function judgePanes({row, state, reports, panes, agentsPartial=false}) {
   return stay('10f', reason, {needsCheck: reason});
 }
 
-export function judgeTask({row, state, reports, lead, herdr, asks = [], now}) {
+export function judgeTask({row, state, reports, lead, leadHerdr = null, herdr, asks = [], now}) {
   const stay = (rule, reason, options) => decision(row, rule, reason, options);
   const aligned = Boolean(state?.structureTrusted && row.workspace === state.workspace);
   const present = herdr.ok && herdr.workspaces.some(w => w.workspace_id === row.workspace);
@@ -50,7 +50,7 @@ export function judgeTask({row, state, reports, lead, herdr, asks = [], now}) {
   else if(herdr.agentsPartial)result=judgePanes({row,state,reports,panes:herdr.agents.filter(a=>a.workspace_id===row.workspace),agentsPartial:true});
   else if (typeof lead !== 'string' || !lead.trim()) result = stay('6', 'lead が読めない', {needsCheck: 'lead が読めない'});
   else {
-    const isLead = leadAgent({row,state,lead,herdr});
+    const isLead = leadAgent({row,state,lead,leadHerdr,herdr});
     if (!isLead) result = stay('6', '記録に一致する主担当が居ない', {state: STATE.LOST, basis: 'herdr'});
     else result = judgePanes({row, state, reports, panes: herdr.agents.filter(a => a.workspace_id === row.workspace)});
   }
