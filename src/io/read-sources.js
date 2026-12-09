@@ -109,7 +109,7 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
   await Promise.all(rows.map(async row => {
     if (!VALID_ID.test(row.id)) return;
     const directory = ['tasks', row.id];
-    const [state, report, lead] = await Promise.all(['state.md','report.log','lead'].map(name => readSafe(cosRoot, directory, name)));
+    const [state, report, lead, leadHerdr] = await Promise.all(['state.md','report.log','lead','lead.herdr'].map(name => readSafe(cosRoot, directory, name)));
     const brief = await readSafe(cosRoot,directory,'brief.md',{maxBytes:LIMITS.briefBytes});
     const {asks,records,heartbeat} = await readQuestions(cosRoot,row.id,{recordCache});
     const latestReport=report.kind==='text'?parseReportLog(report.text).value.findLast(r=>r.state!==REPORT.NOTE):null;
@@ -119,7 +119,7 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
       const name=`${number}.md`,selected=asks?.kind==='list'?asks.files.find(file=>Number.parseInt(file.name)===number):null;
       return selected??{name,source:await readSafe(cosRoot,[...directory,'ask'],name,{maxBytes:LIMITS.askBytes})};
     }));
-    tasks[row.id] = {state, report, lead, brief, asks, records, heartbeat, checkAsks};
+    tasks[row.id] = {state, report, lead, leadHerdr, brief, asks, records, heartbeat, checkAsks};
   }));
   const cos = {...await readQuestions(cosRoot,COS_TASK_ID,{recordCache}),lead:await readSafe(cosRoot,['tasks',COS_TASK_ID],'lead')};
   const [workspaces, agents] = await commands;

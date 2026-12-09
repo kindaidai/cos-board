@@ -76,6 +76,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     associated.add(row.workspace);
     if (state.value?.workspace) associated.add(state.value.workspace);
     const lead = taskSources.lead?.kind === 'text' ? taskSources.lead.text.split(/\r?\n/)[0].replace(/\s/g, '') : null;
+    const leadHerdr = taskSources.leadHerdr?.kind === 'text' ? taskSources.leadHerdr.text.split(/\r?\n/)[0].replace(/\s/g, '') || null : null;
     const current = currentRequest(state.value);
     const currentReport = latestRequestReport(state.value, reports, current);
     const questions = taskAsks({asks:taskSources.asks,brief:taskSources.brief,state:state.value,currentRequest:current,report:currentReport,reports:reports.value,records:taskSources.records});
@@ -84,15 +85,15 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     const legacy=legacyAnswers(taskSources.brief,state.value,reports.value,taskSources.records);
     for(const ask of questions.asks){
       const record=taskSources.records?.find(r=>r.number===ask.number);
-      if(ask.paneOnly&&['waiting','error'].includes(ask.state))ask.paneSend=paneSendView({enabled:answerEnabled,ledgerReady:paneSends!==null,row,state:state.value,lead,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,attempt:paneSends?.get(`${row.id}:${ask.number}:${ask.openId}`)});
-      const run=workRunView({enabled:answerEnabled,ledgerReady:Boolean(sources.workRuns),row,state:state.value,lead,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,records:sources.workRuns?.entries??[],runner:sources.workRuns?.runner,now:+now});if(run)ask.run=run;
+      if(ask.paneOnly&&['waiting','error'].includes(ask.state))ask.paneSend=paneSendView({enabled:answerEnabled,ledgerReady:paneSends!==null,row,state:state.value,lead,leadHerdr,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,attempt:paneSends?.get(`${row.id}:${ask.number}:${ask.openId}`)});
+      const run=workRunView({enabled:answerEnabled,ledgerReady:Boolean(sources.workRuns),row,state:state.value,lead,leadHerdr,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,records:sources.workRuns?.entries??[],runner:sources.workRuns?.runner,now:+now});if(run)ask.run=run;
       if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
-      const eligibility=answerability({enabled:answerEnabled,row,state:state.value,lead,herdr,
+      const eligibility=answerability({enabled:answerEnabled,row,state:state.value,lead,leadHerdr,herdr,
         ask:{...ask,open:record?.open,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number))}});
       ask.canAnswer=eligibility.ok;
       ask.answerBlocked=eligibility.ok?null:{code:eligibility.code,reason:eligibility.reason};
     }
-    const decision = judgeTask({row, state: state.value, reports, lead, herdr, asks:questions.asks, now});
+    const decision = judgeTask({row, state: state.value, reports, lead, leadHerdr, herdr, asks:questions.asks, now});
     const workspace = byWorkspace.get(row.workspace);
     const card = {kind: 'task', ticket:ticketFromBrief(taskSources.brief?.text,row.area,ticketBaseUrl), currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: prsFromSources(row.prs,reports.value.at(-1)?.text,prRepos,{first:marks.filter(m=>m.waiting).sort((a,b)=>a.number-b.number).map(m=>m.url),last:marks.filter(m=>!m.waiting).sort((a,b)=>b.number-a.number).map(m=>m.url)}),
       nextAction: row.nextAction, state: decision.state, ledgerState: Object.values(STATE).includes(row.ledgerStateRaw) ? row.ledgerStateRaw : null,
@@ -102,7 +103,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
       workspace: row.workspace ? {id: row.workspace, number: workspace?.number ?? null, present: herdr.ok ? Boolean(workspace) : null} : null,
       asks:questions.asks,askError:questions.askError, canFocus: decision.canFocus,
       waiter:{alive:heartbeatAlive(taskSources.heartbeat,lead,+now)},
-      leadWorking:leadAgent({row,state:state.value,lead,herdr})?.agent_status===STATUS.WORKING,
+      leadWorking:leadAgent({row,state:state.value,lead,leadHerdr,herdr})?.agent_status===STATUS.WORKING,
       // 台帳または片付け完了（規則 10d）で完了し、記録どおりの workspace が残っているタスクだけ閉じられる
       canClose: (row.ledgerStateRaw === STATE.DONE || decision.rule === '10d') && decision.canFocus, panes: herdr.ok ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
     if(check!==null)checkTasks.push({id:row.id,draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
