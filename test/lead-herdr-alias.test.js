@@ -7,6 +7,8 @@ import {join} from 'node:path';
 import {leadAgent} from '../src/judge/lead-agent.js';
 import {answerability} from '../src/answer/answerability.js';
 import {paneSendEligibility} from '../src/answer/pane-send.js';
+import {workRunView} from '../src/answer/work-run.js';
+import {eligible as workEligible,agent as workAgent} from './work-run-fixture.js';
 import {setup} from './answer-helpers.js';
 import * as ops from '../src/answer/operations.js';
 import {readSources} from '../src/io/read-sources.js';
@@ -36,6 +38,14 @@ test('pane への送信: lead.herdr の会話でも送れる',()=>{
   const args={enabled:true,ledgerReady:true,row,state,lead:'lead-session',leadHerdr:'herdr-session',herdr:herdr('herdr-session'),ask:{number:1,protocol:2,state:'waiting',openId:'11111111-1111-4111-8111-111111111111',paneOnly:true,stale:false,rewritten:false},record:{open:{session:'lead-session'}},mixedProtocol:false,taskId:'DEMO-101'};
   assert.equal(paneSendEligibility(args).ok,true);
   assert.equal(paneSendEligibility({...args,leadHerdr:null}).code,'session_unknown');
+});
+
+test('作業の実行: lead.herdr の会話でも実行できる',()=>{
+  const args={...workEligible(),lead:'lead-session',leadHerdr:'herdr-session',herdr:{ok:true,agents:[{...workAgent,agent_session:'herdr-session'}]},record:{open:{session:'lead-session'}}};
+  const view=workRunView(args);
+  assert.equal(view.runnable,true);
+  assert.ok(view.steps.every(step=>step.canRun));
+  assert.equal(workRunView({...args,leadHerdr:null}).code,'lead_missing');
 });
 
 test('ボード: lead.herdr があれば 迷子 にせず回答のボタンを出す',async t=>{
