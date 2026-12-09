@@ -35,8 +35,10 @@ Copy で続けたなどで、Herdr の `agent_session` と `tasks/<ID>/lead` が
 `lead` は書き換えません（子の `cos-report` と `cos-answer` は `lead` で照らします）。
 ボードは `lead` と `lead.herdr` のどちらでも主担当と認めます。
 
+Herdr の取得に失敗したときや ID を打ち間違えたときに、今の `lead.herdr` を空にしないよう、値を確かめてから書きます。
+
 ```sh
-herdr agent list | jq -r '.result.agents[] | select(.name=="<ID>") | .agent_session.value // .agent_session' > ~/develop/.cos/tasks/<ID>/lead.herdr
+id=<ID>; v=$(herdr agent list | jq -r --arg id "$id" '[.result.agents[] | select(.name==$id) | (.agent_session.value // .agent_session)] | if length==1 then .[0] else empty end') && [ -n "$v" ] && [ "$v" != null ] && printf '%s\n' "$v" > ~/develop/.cos/tasks/$id/lead.herdr || echo "書かなかった: $id の agent_session を 1 つに決められない"
 ```
 
 ## Chrome 拡張
@@ -47,3 +49,8 @@ Chrome 拡張は、Claude Code と同じアカウント・同じ組織でログ�
 - 仕事用と個人用の Chrome プロファイルを作り、それぞれに拡張を入れて、それぞれのアカウントでログインしておく
 - アカウントを替えたら、Claude に「ブラウザを替えて」と頼む。Claude は接続中のブラウザの一覧（`list_connected_browsers`）から選ぶ
 - プロファイルごとに拡張のログインが分かれるかは、まだ確かめていません。初めての切り替えで確かめて、結果をここに書き足します
+
+### 確かめたこと
+
+- 2026-12-09: 2 つめのプロファイルを作り、拡張をもう一方のアカウントでログインした。そのあと、個人のアカウントのセッションから接続中のブラウザの一覧を見ると、Browser 1 の 1 つだけが出た（一覧に出るのは今のアカウントにつながっているブラウザだけ）
+- 次に仕事のアカウントへ替えたとき、一覧に新しいプロファイルのブラウザが出て、Browser 1 が消えるかを確かめる
