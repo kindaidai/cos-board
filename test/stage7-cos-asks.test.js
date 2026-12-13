@@ -25,7 +25,7 @@ test('CoS は open の確認だけを独立した契約と一覧に出し、カ�
 });
 test('台帳の予約 ID は通常のタスクとして残し CoS の確認を止める',async t=>{
  const f=await cosFixture(t);await writeFile(join(f.root,'ledger.md'),ledger+'| cos | 作業中 | 衝突 | wC1 |\n');
- const b=await board(f.root);assert.equal(b.turns.find(t=>t.taskId==='cos').label,'C1-1');assert.equal(b.cosAsks.asks.length,0);assert.match(b.cosAsks.error,/ID cos は CoS の確認用/);assert.equal(b.cosAsks.waiter.alive,false);assert.ok(b.columns.flatMap(c=>c.cards).some(c=>c.id==='cos'));
+ const b=await board(f.root);assert.equal(b.turns.find(t=>t.taskId==='cos').label,'cos-1');assert.equal(b.cosAsks.asks.length,0);assert.match(b.cosAsks.error,/ID cos は CoS の確認用/);assert.equal(b.cosAsks.waiter.alive,false);assert.ok(b.columns.flatMap(c=>c.cards).some(c=>c.id==='cos'));
  assert.equal(b.alerts.filter(a=>a.message.startsWith('CoS の確認:')).length,1);
 });
 test('CoS の要確認は記録エラー、60秒の未受領、書換えの順',async t=>{

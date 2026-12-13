@@ -325,7 +325,7 @@ function turnRow(turn) {
 function renderTurns(data,connected) {
   const section=document.getElementById('turns');
   const heading=element('div','turn-heading');
-  heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
+  heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: my-task-2 1）'));
   if(!polling.remote&&!data.canWrite&&data.settings?.answers==='on') {
     const warning=element('div','alert warn');
     warning.append(element('span','',token?'ボードが起動し直されました。':'答えるには開き直してください。'));

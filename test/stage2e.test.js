@@ -65,14 +65,14 @@ test('未着手の古い問いは補助欄に出し、一部回答後は残り�
   await import('../public/board.js');for(let i=0;i<6;i++)await tick();
   const summary=()=>all(nodes.turns).find(n=>n.className==='stale-asks');
   assert.equal(summary().children[0].textContent,'古い問いの可能性 2 件（数えていません）: ');
-  assert.deepEqual(all(summary()).filter(n=>n.tagName==='button').map(n=>n.textContent),['D201-2','D201-3']);
+  assert.deepEqual(all(summary()).filter(n=>n.tagName==='button').map(n=>n.textContent),['DEMO-201-2','DEMO-201-3']);
   assert.equal(all(nodes.turns).find(n=>n.tagName==='h2').textContent,'あなたの番 0 件');
   const refresh=async()=>{board=buildBoard(input,now);win.listeners.pageshow();for(let i=0;i<6;i++)await tick();};
   input.tasks['DEMO-201'].brief.text='ask/2 への答え: 1';await refresh();
   assert.equal(summary(),undefined);
   assert.equal(all(nodes.turns).find(n=>n.tagName==='h2').textContent,'あなたの番 1 件');
   const row=all(nodes.turns).find(n=>n.className==='turn-row');assert.ok(row);
-  assert.ok(all(row).some(n=>n.textContent?.includes('D201-3')));
+  assert.ok(all(row).some(n=>n.textContent?.includes('DEMO-201-3')));
   input.tasks['DEMO-201'].brief.text+='\nask/3 への答え: 見送り';await refresh();
   assert.equal(summary(),undefined);
   assert.equal(all(nodes.turns).find(n=>n.tagName==='h2').textContent,'あなたの番 0 件');

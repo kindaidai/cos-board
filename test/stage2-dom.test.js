@@ -15,7 +15,7 @@ test('一覧とカードに札を描画し、取得完了の1秒後に次を予�
   const doc={hidden:false,addEventListener(){},createElement:tag=>new Element(tag),getElementById:id=>nodes[id],querySelectorAll:()=>[]};
   const win={addEventListener(){},getSelection:()=>({isCollapsed:true})};
   const ask={file:'2.md',number:2,answered:false,title:'選択',question:'質問',options:[],since:null};
-  const turn={label:'1C8-2',key:'ask:DEMO-101:2.md',kind:'ask',taskId:'DEMO-101',title:'デモ',summary:'選択',question:'質問',options:[],workspace:{id:'w1C8',number:1},paneId:null,askFile:'2.md',canFocus:true,direct:false,since:null,sinceSource:null};
+  const turn={label:'DEMO-101-2',key:'ask:DEMO-101:2.md',kind:'ask',taskId:'DEMO-101',title:'デモ',summary:'選択',question:'質問',options:[],workspace:{id:'w1C8',number:1},paneId:null,askFile:'2.md',canFocus:true,direct:false,since:null,sinceSource:null};
   const card={kind:'task',id:'DEMO-101',title:'デモ',area:'',type:'',workspace:turn.workspace,badges:[],asks:[ask],state:'あなた待ち',ledgerState:'作業中',ledgerStateRaw:'作業中',repos:[],prs:[],panes:[],canFocus:true};
   const board={generatedAt:'2026-11-27T00:00:00.000Z',ledger:{ok:true,activeCount:1,limit:8},alerts:[],drafts:[],columns:[{key:'your-turn',title:'あなたの番',available:true,cards:[card]}],turns:[turn],cos:null};
   const delays=[];
@@ -25,8 +25,8 @@ test('一覧とカードに札を描画し、取得完了の1秒後に次を予�
   globalThis.document=doc;globalThis.window=win;
   t.after(()=>{delete globalThis.document;delete globalThis.window;});
   await import('../public/board.js');for(let i=0;i<6;i++) await tick();
-  assert.ok(all(nodes.turns).some(n=>n.textContent==='【1C8-2】選択'));
-  assert.ok(all(nodes.board).some(n=>n.textContent==='【1C8-2】選択'));
-  assert.ok(all(nodes.turns).some(n=>n.textContent==='答えるのは CoS の画面です（札と番号を書く。例: 1C8-2 1）'));
+  assert.ok(all(nodes.turns).some(n=>n.textContent==='【DEMO-101-2】選択'));
+  assert.ok(all(nodes.board).some(n=>n.textContent==='【DEMO-101-2】選択'));
+  assert.ok(all(nodes.turns).some(n=>n.textContent==='答えるのは CoS の画面です（札と番号を書く。例: my-task-2 1）'));
   assert.deepEqual(delays,[5000,1000]);
 });

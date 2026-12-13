@@ -39,14 +39,14 @@ test('古い問いはカードの行から全文を開き、診断を札に出�
     assert.equal(all(nodes.turns).find(n=>n.tagName==='h2').textContent,'あなたの番 0 件');
     assert.equal(nodes.turns.children.at(-1),summary());
   };
-  checkSummary(1,['D201-1']);
+  checkSummary(1,['DEMO-201-1']);
   all(summary()).find(n=>n.tagName==='button').listeners.click({stopPropagation(){}});
   assert.equal(nodes['detail-body'].textContent,ask.body);
   const other={...ask,file:'4.md',number:4,body:'別の問いの全文'};
   card.asks.push({...ask,file:'2.md',number:2,answered:true},{...ask,file:'3.md',number:3,stale:false});
   board.drafts.push({...card,id:'DEMO-202',workspace:{id:'wD202',number:2},asks:[other]});
   const refresh=async()=>{win.listeners.pageshow();for(let i=0;i<6;i++)await tick();};
-  await refresh();checkSummary(2,['D202-4','D201-1']);
+  await refresh();checkSummary(2,['DEMO-202-4','DEMO-201-1']);
   all(summary()).find(n=>n.tagName==='button').listeners.click({stopPropagation(){}});
   assert.equal(nodes['detail-body'].textContent,other.body);
   ask.answered=true;board.drafts=[];await refresh();

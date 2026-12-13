@@ -61,14 +61,26 @@ test('古いneed-user報告から行を作らず、同じ依頼か現在不明�
   assert.equal(mod.buildTurns([a],now).length,0);
   for (const currentRequest of [1,null]) assert.equal(mod.buildTurns([{...a,currentRequest}],now).length,1);
 });
-test('札は問い・タスクの許可に付き、workspaceなしと独立セッションには付かない',()=>{
-  const a={...task(),workspace:{id:'w1C8',number:2},asks:[{...ask,number:2,file:'2.md'}],panes:[{...pane,paneId:'w1C8:p1'}],nextAction:'あなた: 手作業'};
-  const rows=mod.buildTurns([a],now);
-  assert.equal(rows.find(r=>r.askFile).label,'1C8-2');
-  assert.equal(rows.find(r=>r.paneId).label,'1C8-p1');
-  assert.equal(rows.find(r=>r.kind==='manual').label,null);
-  assert.equal(mod.buildTurns([{...a,workspace:null}],now)[0].label,null);
-  assert.equal(mod.buildTurns([{kind:'session',workspace:{id:'w1C8',number:2,label:''},panes:[pane]}],now)[0].label,null);
+for (const workspace of [task().workspace,null]) {
+  test(`workspace${workspace ? 'あり' : 'なし'}でも問いの札はタスクIDと連番`,()=>{
+    const card={...task(),workspace,asks:[ask],nextAction:'あなた: 手作業'};
+    const rows=mod.buildTurns([card],now);
+    assert.equal(rows.find(r=>r.askFile).label,'T1-1');
+    assert.equal(rows.find(r=>r.kind==='manual').label,null);
+  });
+}
+
+test('許可の札は隣の担当の名前を使い、名前なしならタスクIDを使う',()=>{
+  const card={...task(),panes:[{...pane,name:''},{...pane,paneId:'w1:p2',name:'T1-fe'}]};
+  const rows=mod.buildTurns([card],now);
+  assert.equal(rows.find(r=>r.paneId==='w1:p2').label,'T1-fe-p2');
+  assert.equal(rows.find(r=>r.paneId==='w1:p1').label,'T1-p1');
+});
+
+test('名前のないpaneの許可はCoSならcos、独立セッションなら札なし',()=>{
+  const session={kind:'session',workspace:{id:'w1',number:2,label:'独立'},panes:[pane]};
+  assert.equal(mod.buildTurns([session],now)[0].label,null);
+  assert.equal(mod.buildTurns([{...session,isCos:true}],now)[0].label,'cos-p1');
 });
 
 test('古く一覧にない問いへの参照は残し、答え済みへの参照は抑止する',()=>{

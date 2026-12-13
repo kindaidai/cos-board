@@ -24,7 +24,7 @@ test('台帳とCoSは200行を読み、全文の契約をturnに載せる',async
  const calls=(await readCalls(f.calls)).filter(c=>c[1]==='read');assert.equal(calls.length,4);assert.ok(calls.every(c=>c[6]==='200'));
  const board=buildBoard(sources,new Date(0));assert.deepEqual(validateBoard(board),[]);
  for(const turn of board.turns.filter(t=>t.kind==='permission')){assert.equal(turn.permission.readable,true);assert.equal(turn.permission.command.length,2);}
- const cos=board.turns.find(t=>t.paneId==='w1BA:p1');assert.ok(cos.permission.readable);assert.equal(cos.label,'1BA-p1');
+ const cos=board.turns.find(t=>t.paneId==='w1BA:p1');assert.ok(cos.permission.readable);assert.equal(cos.label,'cos-p1');
  await f.read(4999);assert.equal((await readCalls(f.calls)).filter(c=>c[1]==='read').length,4);
  await f.read(5000);assert.equal((await readCalls(f.calls)).filter(c=>c[1]==='read').length,8);
 });
