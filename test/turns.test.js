@@ -80,7 +80,17 @@ test('許可の札は隣の担当の名前を使い、名前なしならタス�
 test('名前のないpaneの許可はCoSならcos、独立セッションなら札なし',()=>{
   const session={kind:'session',workspace:{id:'w1',number:2,label:'独立'},panes:[pane]};
   assert.equal(mod.buildTurns([session],now)[0].label,null);
-  assert.equal(mod.buildTurns([{...session,isCos:true}],now)[0].label,'cos-p1');
+  assert.equal(mod.buildTurns([{...session,isCos:true}],now,{cos:{paneId:'w1:p1'}})[0].label,'cos-p1');
+});
+test('CoSと同じworkspaceの名前のないほかのpaneにはcosを付けない',()=>{
+  const session={kind:'session',workspace:{id:'w1',number:2,label:'CoS'},isCos:true,panes:[pane,{...pane,paneId:'w1:p2'}]};
+  const rows=mod.buildTurns([session],now,{cos:{paneId:'w1:p1'}});
+  assert.equal(rows.find(r=>r.paneId==='w1:p1').label,'cos-p1');
+  assert.equal(rows.find(r=>r.paneId==='w1:p2').label,null);
+});
+test('pane番号を読めない許可には札を付けない',()=>{
+  const card={...task(),panes:[{...pane,paneId:'bad',name:'review'}]};
+  assert.equal(mod.buildTurns([card],now)[0].label,null);
 });
 
 test('古く一覧にない問いへの参照は残し、答え済みへの参照は抑止する',()=>{
