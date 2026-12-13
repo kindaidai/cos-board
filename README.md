@@ -797,13 +797,13 @@ Mac はトークン、remote は `operate` と登録 cookie が必要です。�
 | --- | --- | --- |
 | `group` / `from` / `thread` | 文字列80 / 120 / 120字、または null | null |
 | `channel` | 文字列80字 | 必須 |
-| `external` | 真偽値。true なら `thread`・`assessment`・`summary` は null | 必須 |
+| `external` | 真偽値。社外共有なら true。社外共有の件も本文を読んで `thread`・`assessment`・`summary` を書く | 必須 |
 | `postedAt` / `postedUntil` | 実在する UTC 日時（秒、またはミリ秒3桁）。`postedUntil` は `postedAt` 以降、または null | `postedAt` は必須、`postedUntil` は null |
 | `count` | 1〜999 の整数 | 1 |
 | `assessment` / `summary` | 文字列200 / 1000字、または null | null |
 | `related` | タスクIDの配列、5件まで。`[]` は関係なし、null は未判定 | null |
 | `needs` | `me` / `group` / `other` / `fyi` / `unknown`、または null。本人 / 本人が入るグループ / ほかの人 / 共有のみ / 判定不能。null は未判定 | null |
-| `needsReason` | 判定の理由。文字列200字、または null。社外共有では本文に触れず、チャンネル・人・宛先から言えることだけを書く | null |
+| `needsReason` | 判定の理由。文字列200字、または null | null |
 | `replied` / `reacted` | 本人が返信済み / リアクション済みの真偽値 | false |
 | `url` | 下記の規則に合う文字列500字 | 必須 |
 
@@ -817,7 +817,7 @@ Mac はトークン、remote は `operate` と登録 cookie が必要です。�
 
 カードには未対応があれば「Slack 未対応 N 件」を目立つ色で、未対応がなく参考があれば「Slack 参考 N 件」、それ以外は「Slack 済み N 件」を表示します。押すと「Slack の件」のモーダルが開き、そのタスクの件を表示します。ほかのタスクにも関係するときだけ「ほかの関係: <ID>」を出します。開いている間の定期更新で中身を更新し、対象の件が無くなると「このタスクの Slack の件はありません」と表示します。
 
-参考と済みは別々の初め閉じた折りたたみに入り、定期更新でもそれぞれの開閉を保ちます。参考の件は薄い色にせず、「見た」ボタンで済みに移せます。`/api/board` の `slack.items` は `needs`・`needsReason` と、参考のときだけ true となる `reference` を含みます。社外共有の件は本文の代わりに「社外共有のため本文は読んでいません」と表示します。読めない行とファイルがあれば、ボード上部に「Slack の記録: 読めない行 N 件」と最初の理由を警告として出します。記録の置き場を読めないときも上部に理由を出します。理由の詳細は最新ファイルの行と読めないファイルについて5件までを `slack.problems` に入れ、モーダルにも表示します。`kind:'task'` のカードは表示中の関連件の数を `slack:{open,reference,handled}` に持ち、0件なら null です。
+参考と済みは別々の初め閉じた折りたたみに入り、定期更新でもそれぞれの開閉を保ちます。参考の件は薄い色にせず、「見た」ボタンで済みに移せます。`/api/board` の `slack.items` は `needs`・`needsReason` と、参考のときだけ true となる `reference` を含みます。社外共有の件も、ほかの件と同じく見立てと要約を表示します。読めない行とファイルがあれば、ボード上部に「Slack の記録: 読めない行 N 件」と最初の理由を警告として出します。記録の置き場を読めないときも上部に理由を出します。理由の詳細は最新ファイルの行と読めないファイルについて5件までを `slack.problems` に入れ、モーダルにも表示します。`kind:'task'` のカードは表示中の関連件の数を `slack:{open,reference,handled}` に持ち、0件なら null です。
 
 「見た」は `<状態ディレクトリ>/slack-seen.json` に保存します。状態ディレクトリは `COS_BOARD_STATE_DIR`、既定は `~/.local/state/cos-board` です。`{"version":1,"seen":{"<id>":"<UTC日時>"}}` を0600の一時ファイルから置き換え、ディレクトリが無ければ最初の保存時に0700で作ります。2000件を超えると押した時刻の古いものから外します。cos-root には書き込みません。
 
