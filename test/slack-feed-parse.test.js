@@ -11,14 +11,14 @@ test('Slack applies written order within and across files rather than sorting at
  const result=parse(first,update({at:'2026-11-30T23:00:00Z',summary:'後'})+'\n');assert.equal(result.value[0].summary,'後');assert.equal(result.value[0].updatedAt,'2026-11-30T23:00:00Z');
 });
 test('Slack rejects invalid merged update atomically and later repairs clear prior errors',()=>{
- const bad=update({at:'2026-12-01T02:00:00Z',external:true,summary:'非公開'});
- const before=parse(line({summary:'前'})+'\n'+bad+'\n');assert.equal(before.value[0].summary,'前');assert.equal(before.value[0].external,false);assert.equal(before.value[0].updatedAt,at);assert.equal(before.errors.length,1);
+ const bad=update({at:'2026-12-01T02:00:00Z',count:0,summary:'不正'});
+ const before=parse(line({summary:'前'})+'\n'+bad+'\n');assert.equal(before.value[0].summary,'前');assert.equal(before.value[0].count,1);assert.equal(before.value[0].updatedAt,at);assert.equal(before.errors.length,1);
  const after=parse(line({summary:'前'})+'\n'+bad+'\n'+update({reacted:true})+'\n');assert.equal(after.value[0].reacted,true);assert.deepEqual(after.errors,[]);
 });
 test('Slack silently skips orphan partial updates but reports incomplete first records',()=>{
  assert.deepEqual(parse(update({replied:true})+'\n'),{value:[],errors:[]});const result=parse(update({to:'me'})+'\n');assert.equal(result.value.length,0);assert.equal(result.errors.length,1);
 });
-for(const [name,extra] of Object.entries({version:{v:2},id:{id:'../bad'},timestamp:{at:'2026-02-30T00:00:00Z'},posted:{postedAt:'2026-02-30T00:00:00Z'},until:{postedUntil:'2026-11-30T00:00:00Z'},count:{count:0},group:{to:'group'},unexpectedGroup:{group:'demo'},external:{external:true,thread:'本文'},controls:{summary:'a\nb'},related:{related:['bad/id']},url:{url:'https://example.slack.com:443/a'},long:{summary:'😀'.repeat(1001)}}))test(`Slack rejects ${name} without exposing row text`,()=>{const result=parse(line(extra)+'\n');assert.equal(result.value.length,0);assert.equal(result.errors.length,1);assert.equal(result.errors[0].line,1);assert.ok(!result.errors[0].message.includes('本文'));});
+for(const [name,extra] of Object.entries({version:{v:2},id:{id:'../bad'},timestamp:{at:'2026-02-30T00:00:00Z'},posted:{postedAt:'2026-02-30T00:00:00Z'},until:{postedUntil:'2026-11-30T00:00:00Z'},count:{count:0},group:{to:'group'},unexpectedGroup:{group:'demo'},controls:{summary:'a\nb'},related:{related:['bad/id']},url:{url:'https://example.slack.com:443/a'},long:{summary:'😀'.repeat(1001)}}))test(`Slack rejects ${name} without exposing row text`,()=>{const result=parse(line(extra)+'\n');assert.equal(result.value.length,0);assert.equal(result.errors.length,1);assert.equal(result.errors[0].line,1);assert.ok(!result.errors[0].message.includes('本文'));});
 test('Slack counts Unicode code points but limits UTF-8 bytes, ignores unfinished final line',()=>{
  assert.equal(parse(line({summary:'😀'.repeat(1000)})+'\n').value.length,1);assert.equal(parse(line({unknown:'😀'.repeat(2200)})+'\n').errors.length,1);assert.deepEqual(parse('\n{unfinished'),{value:[],errors:[]});assert.equal(parse('null\n[]\n{bad}\n').errors.length,3);
 });
@@ -37,3 +37,5 @@ for(const [name,extra] of Object.entries({needsUnknown:{needs:'somebody'},needsT
  assert.equal(parse(line(extra)+'\n').value.length,0);const result=parse(line({needs:'me',needsReason:'あなた宛て'})+'\n'+update({at:'2026-12-01T02:00:00Z',summary:'変えない',...extra})+'\n');assert.equal(result.errors.length,1);assert.equal(result.value[0].needs,'me');assert.equal(result.value[0].needsReason,'あなた宛て');assert.equal(result.value[0].summary,null);assert.equal(result.value[0].updatedAt,at);
 });
 test('Slack needsReason accepts 200 Unicode code points',()=>{const result=parse(line({needsReason:'😀'.repeat(200)})+'\n');assert.deepEqual(result.errors,[]);assert.equal(result.value[0].needsReason,'😀'.repeat(200));});
+
+test('Slack accepts external records with thread and summary',()=>{const result=parse(line({external:true,thread:'1796368434.998239',summary:'本文の要約'})+'\n');assert.deepEqual(result.errors,[]);assert.equal(result.value[0].summary,'本文の要約');});

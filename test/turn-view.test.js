@@ -46,6 +46,13 @@ test('問いの表示モデルは空欄と推奨の強調を扱い、元デー�
 });
 
 test('札を一覧の見出しの先頭に安全な文字列として組む',()=>{
-  assert.equal(mod.turnView({...turn,label:'1C8-2'},now).summary,'【1C8-2】質問');
+  assert.equal(mod.turnView({...turn,label:'T1-2'},now).summary,'【T1-2】質問');
   assert.equal(mod.turnView({...turn,label:null},now).summary,'質問');
+});
+
+test('問いの詳細もworkspaceの有無によらずタスクIDと連番を札にする',()=>{
+  for (const workspace of [turn.workspace,null]) {
+    const target=mod.askDetailTarget({id:'T1',workspace},{file:'2.md',number:2});
+    assert.equal(target.label,'T1-2');
+  }
 });

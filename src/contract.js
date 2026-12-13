@@ -234,7 +234,7 @@ export function validateSlackRecord(value,{publicItem=false}={}){
   const v=value;nullable(array(publicItem?object({id:relatedId,title:nullable(string)}):relatedId))(v.related,'slack.item.related',errors);
   if(Array.isArray(v.related)&&v.related.length>5)errors.push('related: 5 件まで');
   if(['group','me-and-group'].includes(v.to)?typeof v.group!=='string'||!v.group.trim():v.group!==null)errors.push('group: to と不整合');
-  if(v.external&&[v.thread,v.assessment,v.summary].some(x=>x!==null))errors.push('external: thread・assessment・summary は null');
+  // 社外共有の件も本文で見立てる（2026-12-04 ユーザー指定。本文を読まずに URL だけ出して依頼を取りこぼした）
   if(isTimestamp(v.postedUntil)&&isTimestamp(v.postedAt)&&Date.parse(v.postedUntil)<Date.parse(v.postedAt))errors.push('postedUntil: postedAt より前');
   if(publicItem){boolean(v.seen,'slack.item.seen',errors);boolean(v.handled,'slack.item.handled',errors);boolean(v.reference,'slack.item.reference',errors);if(v.reference!==(!v.handled&&(v.needs==='other'||v.needs==='fyi')))errors.push('reference: needs・handled と不整合');if(v.handled!==(v.replied||v.reacted||v.seen))errors.push('handled: 状態と不整合');}
   return errors;

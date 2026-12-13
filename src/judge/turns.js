@@ -8,9 +8,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
   const turns=new Map();
   // 見出しと同じ問いの文は、同じ行に 2 回出さない。
   const add=turn=>{
-    const place=turn.workspace?.id.replace(/^w/,'');
-    turn={needsMac:false,form:null,paneOnly:false,leadPaneId:null,...turn,label:turn.label??(place && turn.askFile ? `${place}-${Number.parseInt(turn.askFile)}` :
-      place && (turn.taskId || turn.permission) && turn.kind===TURN.PERMISSION ? `${place}-p${turn.paneId.split(':p')[1]}` : null)};
+    turn={needsMac:false,form:null,paneOnly:false,leadPaneId:null,label:null,...turn};
     if (!turns.has(turn.key)) turns.set(turn.key,turn.question===turn.summary ? {...turn,question:''} : turn);};
   for (const card of cards) {
     const isTask=card.kind==='task';
@@ -20,12 +18,17 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     const asks=isTask ? card.asks ?? [] : [];
     const pending=asks.filter(a=>!a.answered && !a.stale);
     for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:card.panes.find(p=>p.role===ROLE.LEAD)?.paneId??null,askFile:ask.file,question:ask.question,options:ask.options,
+      label:`${card.id}-${ask.number}`,
       deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
       summary:firstCharacters(ask.title || ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null});
     const blocked=card.panes.filter(p=>p.status===STATUS.BLOCKED);
     for (const pane of blocked) {
+      // 札は agents タブの名前から作る。名前の無い pane は、タスクならタスク ID、CoS 本人の pane なら cos。pane 番号を読めなければ札を付けない。
+      const agentName=pane.name || base.taskId || (cos?.paneId && pane.paneId===cos.paneId ? COS_TASK_ID : null);
+      const paneNumber=/:p([A-Za-z0-9]+)$/.exec(pane.paneId)?.[1];
       const summary=pane.prompt?.ok ? pane.prompt.question || '許可や入力を待っています' : '画面を読めません（'+(pane.prompt?.reason ?? '未読')+'）';
       add({...base,key:'pane:'+pane.paneId,kind:TURN.PERMISSION,paneId:pane.paneId,
+        label:agentName && paneNumber ? `${agentName}-p${paneNumber}` : null,
         permission:pane.permission??null,permissionSeq:pane.permissionSeq??null,...(pane.permissionSend?{permissionSend:pane.permissionSend}:{}),
         question:pane.prompt?.ok ? pane.prompt.question : '',options:pane.prompt?.ok ? pane.prompt.options : [],
         summary:firstCharacters((card.isCos ? 'CoS が聞いています: ' : '')+summary,LIMITS.summaryChars),
