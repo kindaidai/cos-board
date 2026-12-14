@@ -47,6 +47,22 @@ test('CoS 回答可否は共通ガードの順を保ち混在を見ない',()=>{
  for(const [code,change] of [['disabled',{enabled:false}],['not_open',{ask:{protocol:1}}],['record_error',{ask:{...eligibility.ask,state:'error',error:'破損'}}],['open_stale',{ask:{...eligibility.ask,open:{session:'old'}}}],['ask_changed',{ask:{...eligibility.ask,rewritten:true}}],['already_answered',{ask:{...eligibility.ask,state:'answered'}}]])assert.equal(cosAnswerability({...eligibility,...change}).code,code);
  assert.equal(cosAnswerability({...eligibility,heartbeat:null,deliveryInProgress:true}).ok,true);
 });
+// 2026-12-13 に Herdr で CoS の pane の名前が消え、cos-157 以降のボタンが出なくなった。CoS は cos.state の pane と会話の ID で特定する。
+test('CoS 回答可否は agents タブの名前が空でも pane と会話の ID が合えば答えられる',()=>{
+ assert.deepEqual(cosAnswerability({...eligibility,herdr:{...herdr,agents:[{...agent,name:null}]}}),{ok:true});
+ assert.deepEqual(cosAnswerability({...eligibility,herdr:{...herdr,agents:[{...agent,name:null},{...agent,name:'other-task',pane_id:'wC2:p1',workspace_id:'wC2',agent_session:'other'}]}}),{ok:true});
+});
+for(const [name,agents] of [
+ ['pane に別の名前',[{...agent,name:'other-task'}]],
+ ['別の pane にも cos',[{...agent,name:null},{...agent,pane_id:'wC2:p1',workspace_id:'wC2',agent_session:'other'}]],
+ ['同じ pane に 2 つ',[{...agent,name:null},{...agent,name:null}]],
+])test('CoS 回答可否 lead_missing: '+name,()=>assert.equal(cosAnswerability({...eligibility,herdr:{...herdr,agents}}).code,'lead_missing'));
+test('名前の無い CoS の pane でもボードの cos の確認にボタンが出る',async t=>{
+ const f=await cosFixture(t);
+ const unnamed={list:async kind=>kind==='agent'?{ok:true,stdout:JSON.stringify({result:{agents:[{...agent,name:null}]}})}:fakeHerdr.list(kind)};
+ const b=buildBoard(await readSources({cosRoot:f.root,herdr:unnamed}),now,{answerEnabled:true});
+ assert.equal(b.cosAsks.asks[0].canAnswer,true);assert.equal(b.turns.find(t=>t.taskId==='cos').canAnswer,true);
+});
 for(const [age,state,allowed] of [[0,'answered',true],[600000,'acked',true],[600001,'answered',false],[-1,'answered',false],[0,'applied',false]])test(`CoS 配達中 ${state} ${age}ms`,async t=>{
  const f=await cosFixture(t);await writeFile(join(f.dir,'2.md'),question);await ops.openAsk({...f.args,ask:2});await ops.putAnswer({...f.args,choice:1,now:new Date(+now-age)});
  if(['acked','applied'].includes(state))await ops.ackAnswer(f.args);if(state==='applied')await ops.markApplied(f.args);await rm(join(f.dir,'wait.json'));
