@@ -22,8 +22,11 @@ function questionAnswerability({ask,lead,cos=false}) {
 
 export function cosAnswerability({enabled,cos,lead,herdr,ask}) {
   if(enabled!==true)return no('disabled','ボードからの回答はまだ有効になっていません');
-  const agents=herdr?.ok?herdr.agents.filter(a=>a.name===COS_TASK_ID):[];
+  // CoS は cos.state の pane と会話の ID で特定する。agents タブの名前は Herdr 側で消えることがある（2026-12-13 に消え、cos-157 以降のボタンが出なかった）ので、空でも認める。
+  // 別の名前が付いた pane（ほかのタスク）と、別の pane に cos が居る（CoS が 2 つ）ときは答えさせない。
+  const agents=herdr?.ok?herdr.agents.filter(a=>a.pane_id===cos?.pane):[];
   const agent=agents[0];
-  if(!herdr?.ok||!lead||cos?.session!==lead||agents.length!==1||agent.pane_id!==cos?.pane||agent.agent!=='claude'||(agent.agent_session&&agent.agent_session!==lead))return no('lead_missing','CoS のセッションが見つかりません。CoS の画面で答えてください');
+  const otherCos=herdr?.ok&&herdr.agents.some(a=>a.name===COS_TASK_ID&&a.pane_id!==cos?.pane);
+  if(!herdr?.ok||!lead||cos?.session!==lead||agents.length!==1||otherCos||(agent.name!==null&&agent.name!==COS_TASK_ID)||agent.agent!=='claude'||(agent.agent_session&&agent.agent_session!==lead))return no('lead_missing','CoS のセッションが見つかりません。CoS の画面で答えてください');
   return questionAnswerability({ask,lead,cos:true});
 }
