@@ -43,7 +43,11 @@ function elapsed(now,updated){
 }
 
 function latest({latestReport:report,latestNote:note,nextAction}){
-  const item=note&&(!report||Date.parse(note.at)>Date.parse(report.at))?note:report;
+  let item=report??note;
+  if(note&&report){
+    const diff=Date.parse(note.at)-Date.parse(report.at);
+    if(diff>0||(diff===0&&note.seq>report.seq))item=note;
+  }
   if(!item&&!nextAction)return null;
   const label=item?(item===report?'報告 ':'メモ ')+time.format(new Date(item.at)):'次の一手';
   return {label,text:(item?item.text:nextAction).replace(/\s+/g,' ').trim()};

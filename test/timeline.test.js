@@ -33,10 +33,18 @@ test('重複・同時開閉・取り下げ後はその時点の報告に戻る',
   const records=[ask(10,30),ask(20,40),withdrawn,ask(55,55),ask(65,60)];
   assert.deepEqual(task([line(-5),line(25,'need-external')],records).segments,
     [seg(0,10,'claude'),seg(10,50),seg(50,720,'external')]);
-  assert.deepEqual(task([line(25,'need-user')],records).segments,[seg(10,720)]);
+  assert.deepEqual(task([line(25,'need-user')],records).segments,[seg(10,50),seg(50,720,'claude')]);
   assert.deepEqual(task([line(-2)],[ask(-1)]).segments,[seg(0,720)]);
   assert.deepEqual(task([line(-2)],[ask(-1,0)]).segments,[seg(0,720,'claude')]);
   assert.deepEqual(task([],[ask(5,10),ask(6)]).segments,[seg(5,720)]);
+});
+
+test('最後の回答で過去の need-user を解除し、メモを飛ばして次の報告に従う',()=>{
+  const lines=[line(12,'need-user'),line(30,'note',2),line(50,'need-external',3)];
+  assert.deepEqual(task(lines,[ask(10,20),ask(15,30)]).segments,
+    [seg(10,30),seg(30,50,'claude'),seg(50,720,'external')]);
+  assert.deepEqual(task([line(-5,'need-user')],[ask(-6,-1)]).segments,[seg(0,720,'claude')]);
+  assert.deepEqual(task([line(20,'need-user')],[ask(10,20)]).segments,[seg(10,720)]);
 });
 
 test('秒とミリ秒を数値で比較する',()=>{

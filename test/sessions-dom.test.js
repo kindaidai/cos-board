@@ -178,6 +178,19 @@ test('同一・時間・隣の更新で行を外さず、帯と内訳が変わ�
   assert.doesNotMatch(first.textContent,/理由/);
 });
 
+test('報告を読めなくても問いの帯と警告を一緒に表示する',async t=>{
+  const {row,timeline,poll}=await fixture(t);
+  Object.assign(timeline.tasks[0],{reports:'unreadable',marks:[],events:[],
+    segments:[{from:recent,to:timeline.generatedAt,state:'you'}]});
+  await poll(historyPath);
+  const strip=byClass(row(),'band');
+  assert.equal(find(strip,'rect')?.class,'band-you');
+  assert.equal(strip.children[0].textContent,'報告の記録を読めません');
+  assert.equal(strip.children[0].className,'warning');
+  find(row(),'button').listeners.click();
+  assert.equal(byClass(row(),'events').textContent,'報告の記録を読めません');
+});
+
 test('消えた行は開いた状態を忘れる',async t=>{
   const {b,row,poll}=await fixture(t);
   find(row(),'button').listeners.click();

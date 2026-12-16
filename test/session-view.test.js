@@ -126,11 +126,12 @@ test('経過の境界と未来・不明',()=>{
   for(const updatedAt of [null,'invalid'])assert.equal(one({updatedAt}).time,'');
 });
 
-test('題と報告は空値を補い、同時刻は報告優先、日本時間',()=>{
-  const latestReport={at:at(1),text:' 報告\n  全文 '};
-  const latestNote={at:at(0),text:'メモ'};
+test('題と報告は空値を補い、同時刻は seq が大きい方を日本時間で表示',()=>{
+  const latestReport={at:at(1),seq:2,text:' 報告\n  全文 '};
+  const latestNote={at:at(0),seq:1,text:'メモ'};
   assert.deepEqual(one({latestReport,latestNote}).now,{label:'メモ 09:00',text:'メモ'});
   assert.deepEqual(one({latestReport,latestNote:{...latestNote,at:at(1)}}).now,{label:'報告 08:59',text:'報告 全文'});
+  assert.deepEqual(one({latestReport,latestNote:{...latestNote,at:at(1),seq:3}}).now,{label:'メモ 08:59',text:'メモ'});
   assert.deepEqual(one({nextAction:'次'}).now,{label:'次の一手',text:'次'});
   assert.equal(one({title:''}).title,'A');
   assert.equal(one({}).now,null);

@@ -35,13 +35,20 @@ function sweep(changes,start,end){
   for(let i=0;i<changes.length;){
     const at=changes[i].at;
     if(at>end)break;
+    const previousOpen=open;
+    let reported=false;
     do {
       const {report,delta}=changes[i++];
       if(report){
         if(at>=start)inside.push(report);
-        if(report.state!==REPORT.NOTE)last=states[report.state];
+        if(report.state!==REPORT.NOTE){
+          last=states[report.state];
+          reported=true;
+        }
       }else open+=delta;
     }while(changes[i]?.at===at);
+    // 最後の回答と同時刻の状態報告はそのまま採用する。
+    if(previousOpen>0&&open===0&&!reported&&last==='you')last='claude';
     const next=open?'you':last;
     if(next===state)continue;
     if(state&&at>from)segments.push({from:iso(from),to:iso(at),state});

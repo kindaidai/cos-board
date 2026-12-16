@@ -61,7 +61,7 @@ function bandNodes(band){
   for(const {x,kind} of ticks){
     svg.append(svgElement('line',{x1:x,x2:x,y1:0,y2:4,class:kind==='report'?'tick':'tick-'+kind}));
   }
-  return [svg,...nodes];
+  return [...nodes,svg];
 }
 
 function breakdown({shares,totals}){

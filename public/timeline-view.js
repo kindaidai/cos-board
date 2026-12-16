@@ -60,7 +60,7 @@ function intervals(segments,{start,end,position,minutes}){
 }
 
 function status(task,rects,ticks){
-  if(task.reports==='unreadable')return 'unreadable';
+  if(task.reports==='unreadable'&&!rects.length)return 'unreadable';
   if(task.reports==='none'&&!rects.length)return 'empty';
   return rects.length||ticks.length?'ok':'blank';
 }
@@ -78,6 +78,7 @@ export function bandView(task,window){
   const ticks=task.marks.filter(inside).map(({at,kind})=>({x:position(Date.parse(at)),kind}));
   const state=status(task,rects,ticks);
   const notes=[];
+  if(task.reports==='unreadable'&&rects.length)notes.push(messages.unreadable);
   if(task.unreadable)notes.push('読めない行 '+task.unreadable);
   if(task.asksPartial)notes.push('問いの記録の一部を読めません');
   const today=date.format(end);
@@ -86,7 +87,7 @@ export function bandView(task,window){
     const prefix=day===today?'':day.slice(day.indexOf('/')+1)+' ';
     return {time:prefix+time.format(ms),state,stateLabel:events[state],text};
   });
-  const eventsMessage=state==='unreadable'?messages[state]:'この時間の報告はありません';
+  const eventsMessage=task.reports==='unreadable'?messages.unreadable:'この時間の報告はありません';
   return {state,message:messages[state],minutes,rects,ticks,hourLines:hours.map(position),
     shares,totals,events:items,eventsMessage,notes};
 }

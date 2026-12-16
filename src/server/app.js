@@ -18,6 +18,22 @@ export function createApp({readBoard, readTimeline, onBoard, herdr, terminal, as
   const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
   const logDenied=createAccessLogger({now,log});
   const sending=new Set(),running=new Set();
+  const timelines=new WeakMap();
+  function timelineFor(board,hours){
+    let byHours=timelines.get(board);
+    if(!byHours){
+      byHours=new Map();
+      timelines.set(board,byHours);
+    }
+    if(!byHours.has(hours)){
+      const result=Promise.resolve(readTimeline({board,hours})).catch(error=>{
+        byHours.delete(hours);
+        throw error;
+      });
+      byHours.set(hours,result);
+    }
+    return byHours.get(hours);
+  }
   let pending = null, refreshing = null, cached = null, completedAt = -Infinity, generation = 0;
   function board() {
     if (refreshing) return refreshing;
@@ -74,7 +90,7 @@ export function createApp({readBoard, readTimeline, onBoard, herdr, terminal, as
         if(values.length>1||(values.length&&!/^[1-9]\d?$/.test(values[0]))||hours>LIMITS.timelineHoursMax)
           return send(res,400,{error:'hours は 1〜72 の整数です'});
         const value=await board();
-        const timeline=await readTimeline({board:value,hours});
+        const timeline=await timelineFor(value,hours);
         return sendBoardResponse({req,res,access,value:timeline,send});
       }
       if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,access,permissions,answers,refresh,invalidate,send,now});

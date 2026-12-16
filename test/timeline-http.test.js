@@ -49,6 +49,18 @@ test('同じ board の世代を渡し、既定と数値の hours を返す',asyn
   assert.equal(f.reads(),1);
 });
 
+test('履歴を同じ board・hours ごとに一度だけ計算し、世代が変われば作り直す',async t=>{
+  let time=0;
+  const f=await fixture(t,{now:()=>time,readBoard:async()=>({generatedAt:new Date(time).toISOString()})});
+  const responses=await Promise.all([f.send(path),f.send(path+'?hours=12')]);
+  time=999;
+  responses.push(await f.send(path+'?hours=6'),await f.send(path));
+  time=1000;
+  responses.push(await f.send(path));
+  assert.deepEqual(responses.map(r=>JSON.parse(r.bytes).hours),[12,12,6,12,12]);
+  assert.deepEqual(f.calls.map(c=>[Date.parse(c.board.generatedAt),c.hours]),[[0,12],[0,6],[1000,12]]);
+});
+
 test('未解決のボードから履歴を作らない',async t=>{
   const started=Promise.withResolvers(),held=Promise.withResolvers();
   const f=await fixture(t,{readBoard:()=>{started.resolve();return held.promise;}});
