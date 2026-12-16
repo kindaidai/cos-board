@@ -17,11 +17,20 @@
   <main id="main">
     <div id="offline" class="alert error" role="status"></div>
     <div id="alerts"></div>
-    <div id="tiles"></div>
-    <p id="totals"></p>
-    <nav id="map" aria-label="場所の地図"></nav>
-    <div id="groups"></div>
+    <p id="summary-line"></p>
+    <div id="legend">
+      <span><span class="key band-claude"></span>Claude の番</span>
+      <span><span class="key band-you"></span>あなた待ち</span>
+      <span><span class="key band-external"></span>外部待ち</span>
+      <span><span class="key band-done"></span>完了</span>
+      <span><span class="key mark-report"></span>報告</span>
+      <span><span class="key mark-done"></span>依頼が済んだ</span>
+    </div>
+    <p id="timeline-status" role="status"></p>
+    <div id="axis"></div>
+    <div id="rows"></div>
+    <section id="extra"></section>
   </main>
-  <footer>見るだけのページです · 時刻は日本時間</footer>
+  <footer>見るだけのページです · 時刻は日本時間 · 帯の緑は報告のうえでの Claude の番です</footer>
 </body>
 </html>

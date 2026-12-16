@@ -4,7 +4,7 @@ import {slackSeenRequest} from './slack-seen.js';
 import {paneSendRequest} from './pane-send.js';
 import {answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
-import { VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
+import { LIMITS, VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
 import {stateDirectory} from '../io/token.js';
 import {classifyRequest,capabilities,createAccessLogger,pairRequired,remoteForbidden} from './access.js';
@@ -13,7 +13,7 @@ import {pairRequest} from './pair.js';
 import {BoardResponse,clientError,sendBoardResponse} from './response.js';
 import {createReopener} from './reopen.js';
 
-export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
+export function createApp({readBoard, readTimeline, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
   const reopener=createReopener({directory:stateDir,answers,now,log,...reopen});
   const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
   const logDenied=createAccessLogger({now,log});
@@ -52,8 +52,8 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
     const permissions=capabilities({via:access.via,mode:mobile.config?.mode,answersEnabled:answers?.enabled,
       localToken:access.via==='local'&&tokenMatches(req.headers['x-cos-board-token'],answers?.token),
       registered:access.via==='remote'&&mobile.registry.matches(req.headers.cookie)});
-    let path;
-    try { path = new URL(req.url, `http://${req.headers.host}`).pathname; }
+    let path,searchParams;
+    try { ({pathname:path,searchParams} = new URL(req.url, `http://${req.headers.host}`)); }
     catch { return send(res,400,{error:'URL が不正です'}); }
     try {
       if(req.method==='POST'&&path==='/api/reopen')return await reopener.request({req,res,access,port,send});
@@ -66,6 +66,16 @@ export function createApp({readBoard, onBoard, herdr, terminal, assets = {}, now
         const messages=[skillWarning(skill),notificationWarning?.()].filter(Boolean);
         const response={...value,...(messages.length?{alerts:[...(value.alerts??[]),...messages.map(message=>({level:'warn',message}))]}:{}),settings:{answers:answers?.enabled?'on':'off',notify,notifyPermission,via:access.via},canWrite:permissions.write,canPaneSend:permissions.paneSend,canPermissionSend:permissions.permissionSend,canRunWork:permissions.runWork,canOperateMac:permissions.operateMac};
         return sendBoardResponse({req,res,access,value:response,send});
+      }
+      if(req.method==='GET'&&path==='/api/timeline'){
+        if(!readTimeline)return send(res,404,{error:'見つかりません'});
+        const values=searchParams.getAll('hours');
+        const hours=values.length?Number(values[0]):LIMITS.timelineHoursDefault;
+        if(values.length>1||(values.length&&!/^[1-9]\d?$/.test(values[0]))||hours>LIMITS.timelineHoursMax)
+          return send(res,400,{error:'hours は 1〜72 の整数です'});
+        const value=await board();
+        const timeline=await readTimeline({board:value,hours});
+        return sendBoardResponse({req,res,access,value:timeline,send});
       }
       if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,access,permissions,answers,refresh,invalidate,send,now});
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});

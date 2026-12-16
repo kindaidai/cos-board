@@ -1,20 +1,20 @@
 import {prStageView} from './pr-view.js';
 
 /** @typedef {'running'|'quiet'|'working-unknown'|'your-turn'|'external'|'lost'|'unlisted'} Motion */
-/** @typedef {{key:Motion,label:string,count:number,anchor:string|null}} Tile */
-/** @typedef {{anchor:string,label:string,motion:Motion,check:boolean,title:string}} Chip */
 /** @typedef {{dot:'working'|'blocked'|'stopped'|'unknown',label:string,title:string}} PaneDot */
 /** @typedef {{label:string,url:string|null,stage:string}} PrItem */
 /** @typedef {{text:string,tone:'plain'|'warn',link:boolean}} StopLine */
-/** @typedef {{anchor:string,kind:'task'|'session',id:string,motion:Motion,motionLabel:string,check:boolean,place:string,title:string,elapsed:string,now:{label:string,text:string}|null,stops:StopLine[],reason:string,panes:PaneDot[]|null,prs:{unmerged:PrItem[],merged:number},meta:string}} SessionCardView */
-/** @typedef {{key:Motion,label:string,anchor:string,cards:SessionCardView[]}} Group */
-/** @typedef {{state:'ok'|'ledger-error',message:string,tiles:Tile[],totals:string,chips:Chip[],groups:Group[],alerts:{level:string,message:string}[]}} SessionsView */
+/** @typedef {{tone:'you'|'claude'|'claude-quiet'|'unknown'|'external'|'lost'|'none',label:string,check:boolean}} TurnChip */
+/** @typedef {{pips:('merged'|'mergeable'|'open'|'closed')[],merged:number,total:number,unmerged:PrItem[]}} PrProgress */
+/** @typedef {{anchor:string,kind:'task'|'session',id:string,place:string,title:string,motion:Motion,chip:TurnChip,time:string,
+ *   now:{label:string,text:string}|null,prs:PrProgress,stops:StopLine[],reason:string,panes:PaneDot[]|null,meta:string}} RowView */
+/** @typedef {{state:'ok'|'ledger-error',message:string,summary:string,rows:RowView[],sessions:RowView[],alerts:{level:string,message:string}[]}} SessionsView */
 
-const labels={
-  running:'動いている',quiet:'止まっている','working-unknown':'作業中（動きは不明）',
-  'your-turn':'あなた待ち',external:'外部待ち',lost:'迷子',unlisted:'台帳に無いセッション',
+const chips={
+  running:['claude','Claude 作業中'],quiet:['claude-quiet','Claude の番 · 停止'],
+  'working-unknown':['unknown','Claude の番（動きは不明）'],'your-turn':['you','あなた'],
+  external:['external','外部待ち'],lost:['lost','迷子'],unlisted:['none','台帳に無い'],
 };
-export const motionOrder=Object.freeze(Object.keys(labels));
 const time=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hour12:false});
 const timestamp=value=>Number.isFinite(Date.parse(value))?Date.parse(value):null;
 const placeOrder=label=>label==='?'?Infinity:label==='閉'?Number.MAX_VALUE:Number(label);
@@ -37,9 +37,9 @@ function placeOf(workspace,herdr){
 function elapsed(now,updated){
   if(updated===null)return '';
   const minutes=Math.max(0,Math.floor((now-updated)/60000));
-  if(minutes<60)return minutes+' 分前';
-  if(minutes>=1440)return Math.floor(minutes/1440)+' 日前';
-  return Math.floor(minutes/60)+' 時間'+(minutes%60?' '+minutes%60+' 分':'')+'前';
+  if(minutes<60)return minutes+' 分';
+  if(minutes>=1440)return Math.floor(minutes/1440)+' 日';
+  return Math.floor(minutes/60)+' 時間'+(minutes%60?' '+minutes%60+' 分':'');
 }
 
 function latest({latestReport:report,latestNote:note,nextAction}){
@@ -84,16 +84,22 @@ function paneDot(p,names){
 }
 
 function pullRequests(prs,names,stages){
-  const unmerged=[];
+  const unmerged=[],pips=[];
   let merged=0;
   for(const {label,url} of prs){
     const stage=stages.get(url);
-    if(stage?.stage==='merged'){merged++;continue;}
+    if(stage?.stage==='merged'){
+      pips.push('merged');
+      merged++;
+      continue;
+    }
+    const ready=stage?.stage==='mergeable'&&stage.read==='ok';
+    pips.push(ready?'mergeable':stage?.stage==='closed'?'closed':'open');
     const repo=label.split('#')[0];
     unmerged.push({label:names.get(repo)+label.slice(repo.length),
       url:url.startsWith('https://github.com/')?url:null,stage:prStageView(stage)?.headline??''});
   }
-  return {unmerged,merged};
+  return {unmerged,merged,pips,total:prs.length};
 }
 
 function waiting(card,turns){
@@ -103,7 +109,7 @@ function waiting(card,turns){
   const first=matches[0];
   const target=task?null:first?.label||first?.paneId;
   const text=first?'あなたの番 '+matches.length+' 件: '+(target?'【'+target+'】':'')+first.summary:'あなたの返事を待っています';
-  return {since:timestamp(first?.since),line:{text:text+(task?'':'。この pane で直接答えます'),tone:'plain',link:task}};
+  return {count:matches.length,since:timestamp(first?.since),line:{text:text+(task?'':'。この pane で直接答えます'),tone:'plain',link:task}};
 }
 
 function cardView(card,motion,{board,names,stages}){
@@ -113,62 +119,56 @@ function cardView(card,motion,{board,names,stages}){
   const messages=task?new Set([card.needsCheck,card.askError,
     ...(board.checks??[]).filter(row=>row.id===id).map(row=>row.message)].filter(m=>m?.trim())):new Set();
   const stops=[];
-  let order=updated;
+  const [tone,label]=chips[motion];
+  const chip={tone,label,check:messages.size>0};
+  const now=Date.parse(board.generatedAt);
+  let time='';
   if(motion==='your-turn'){
-    const {since,line}=waiting(card,board.turns);
-    order=since??updated;
+    const {since,count,line}=waiting(card,board.turns);
+    if(count)chip.label+=' '+count+' 件';
+    if(since!==null)time='待ち '+elapsed(now,since);
     stops.push(line);
-  }
-  if(motion==='unlisted')order=card.workspace.number;
+  }else if(updated!==null)time='更新 '+elapsed(now,updated)+'前';
   if(motion==='quiet')stops.push({text:'pane は全部止まっています。裏の処理か、次のきっかけを待っています',tone:'plain',link:false});
   if(motion==='working-unknown')stops.push({text:'pane の動きを確かめられません',tone:'plain',link:false});
   for(const text of messages)stops.push({text,tone:'warn',link:false});
-  const view={
-    anchor:'s-'+card.kind+'-'+id,kind:card.kind,id,motion,motionLabel:labels[motion],
-    check:messages.size>0,place:placeOf(card.workspace,board.herdr),
+  return {
+    anchor:'s-'+card.kind+'-'+id,kind:card.kind,id,motion,chip,time,
+    place:placeOf(card.workspace,board.herdr),
     title:task?card.title||id:card.isCos?'CoS':card.workspace.label,
-    elapsed:elapsed(Date.parse(board.generatedAt),updated),now:task?latest(card):null,
+    now:task?latest(card):null,
     stops,reason:task?card.reason:'',
     panes:board.herdr.ok?card.panes.map(p=>paneDot(p,names)):null,
     prs:pullRequests(task?card.prs:[],names,stages),
     meta:task?[id,card.type,card.area].filter(Boolean).join(' · '):card.workspace.label,
   };
-  return {view,order:order==null?Infinity:motion==='running'?-order:order};
 }
 
-function totalsFor(cards,stages){
-  const tasks=cards.filter(c=>c.kind==='task');
-  const checked=tasks.filter(c=>c.check).length;
-  const urls=new Set(tasks.flatMap(c=>c.prs.unmerged.map(pr=>pr.url)));
-  const mergeable=stages.filter(s=>urls.has(s.url)&&s.stage==='mergeable'&&s.read==='ok').length;
-  const sessions=cards.length-tasks.length;
-  return ['進行中 '+tasks.length+' 件',checked&&'要確認 '+checked+' 件',
-    mergeable&&'マージできる PR '+mergeable+' 本',sessions&&'台帳に無いセッション '+sessions].filter(Boolean).join(' · ');
+function summary(rows,sessions,herdr){
+  const count=motion=>rows.filter(row=>row.motion===motion).length;
+  const moving=count('running'),lost=count('lost');
+  const claude=moving+count('quiet')+count('working-unknown');
+  const activity=herdr.ok?'動いている '+moving:'動きは不明';
+  return ['進行中 '+rows.length+' 件','あなたの番 '+count('your-turn'),
+    'Claude の番 '+claude+'（'+activity+'）· 外部待ち '+count('external'),
+    lost&&'迷子 '+lost,sessions.length&&'台帳に無いセッション '+sessions.length].filter(Boolean).join(' · ');
 }
+
+const byPlace=(a,b)=>placeOrder(a.place)-placeOrder(b.place)||a.id.localeCompare(b.id,'en');
 
 /** @param {import('../src/contract.js').Board} board @returns {SessionsView} */
-export function sessionsView(board) {
+export function sessionsView(board){
   if(!board.ledger.ok)return {state:'ledger-error',message:'台帳を読めません（'+board.ledger.reason+'）',
-    tiles:[],totals:'',chips:[],groups:[],alerts:[]};
+    summary:'',rows:[],sessions:[],alerts:[]};
   const columns=board.columns.filter(c=>['working','your-turn','external','lost','unlisted'].includes(c.key));
   const names=shortNames(columns.flatMap(c=>c.cards));
   const stages=new Map(board.prStages.map(s=>[s.url,s]));
-  const buckets=new Map(motionOrder.map(key=>[key,[]]));
+  const rows=[],sessions=[];
   for(const column of columns)for(const card of column.cards){
     const motion=motionOf(column.key,card.panes,board.herdr);
-    buckets.get(motion).push(cardView(card,motion,{board,names,stages}));
+    const target=card.kind==='task'?rows:sessions;
+    target.push(cardView(card,motion,{board,names,stages}));
   }
-  const groups=[],tiles=[];
-  const fixed=board.herdr.ok?['running','quiet']:['working-unknown'];
-  for(const [key,rows] of buckets){
-    const label=labels[key],anchor='g-'+key,count=rows.length;
-    if(count)groups.push({key,label,anchor,cards:rows.sort((a,b)=>a.order-b.order).map(r=>r.view)});
-    if(key!=='unlisted'&&(count||fixed.includes(key)||['your-turn','external'].includes(key))){
-      tiles.push({key,label,count,anchor:count?anchor:null});
-    }
-  }
-  const cards=groups.flatMap(g=>g.cards);
-  const chips=cards.map(({anchor,place:label,motion,check,title})=>({anchor,label,motion,check,title}))
-    .sort((a,b)=>placeOrder(a.label)-placeOrder(b.label));
-  return {state:'ok',message:'',tiles,totals:totalsFor(cards,board.prStages),chips,groups,alerts:board.alerts};
+  return {state:'ok',message:'',summary:summary(rows,sessions,board.herdr),
+    rows:rows.sort(byPlace),sessions:sessions.sort(byPlace),alerts:board.alerts};
 }

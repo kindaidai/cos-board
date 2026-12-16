@@ -31,7 +31,7 @@ export const VALID_WORKSPACE = /^[A-Za-z0-9]+$/;
 export const VALID_PANE = /^[A-Za-z0-9]+:p[A-Za-z0-9]+$/;
 export const TURN = Object.freeze({ASK:'ask', PERMISSION:'permission', MERGE:'merge', MANUAL:'manual'});
 export const VALID_ASK_FILE = /^\d{1,4}\.md$/;
-export const LIMITS = Object.freeze({permissionSends:200, workCommands:8, commandChars:1000, runTailLines:30, runTailReads:4, runAttempts:5, slackFeedFiles:14, slackFeedBytes:1048576, slackLineBytes:8192, slackItems:50, slackProblems:5, slackSeen:2000, askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
+export const LIMITS = Object.freeze({timelineHoursDefault:12, timelineHoursMax:72, timelineEvents:40, timelineMarks:1000, timelineTextChars:1000, permissionSends:200, workCommands:8, commandChars:1000, runTailLines:30, runTailReads:4, runAttempts:5, slackFeedFiles:14, slackFeedBytes:1048576, slackLineBytes:8192, slackItems:50, slackProblems:5, slackSeen:2000, askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
 /** @typedef {{form:'question'|'work',paneOnly:boolean,needsMac:boolean,file:string,number:number,answered:boolean,stale:boolean,title:string,question:string,options:string[],request:number|null,since:string|null,body:string|null,error:string|null,protocol:1|2,state:'waiting'|'answered'|'acked'|'applied'|'withdrawn'|'legacy-answered'|'error',openId:string|null,deadline:string|null,rewritten:boolean,choices:{id:number,text:string,recommended:boolean}[],answer:{answerId:string,by:string,at:string,choice:number|null,choiceText:string,note:string,withdrawn:boolean}|null,canAnswer:boolean,answerBlocked:{code:string,reason:string}|null}} Ask */
 /** @typedef {{ok:true,question:string,context:string[],options:string[],text:string}|{ok:false,reason:string}} Prompt */
 /** @typedef {'ask'|'permission'|'merge'|'manual'} TurnKind */
@@ -51,6 +51,12 @@ export function skillWarning(result) {
 /** @typedef {'下書き'|'作業中'|'あなた待ち'|'外部待ち'|'完了'|'迷子'} LedgerState */
 /** @typedef {'your-turn'|'working'|'external'|'done'|'lost'|'unlisted'} ColumnKey */
 /** @typedef {{seq:number, at:string, request:number, state:'working'|'need-user'|'need-external'|'done'|'note', pane:string, text:string}} Report */
+/** @typedef {'claude'|'you'|'external'|'done'} TimelineState */
+/** @typedef {{from:string,to:string,state:TimelineState}} TimelineSegment */
+/** @typedef {{at:string,kind:'report'|'note'|'done'}} TimelineMark */
+/** @typedef {{at:string,request:number,state:'working'|'need-user'|'need-external'|'done'|'note',text:string}} TimelineEvent */
+/** @typedef {{id:string,reports:'ok'|'none'|'unreadable',segments:TimelineSegment[],marks:TimelineMark[],events:TimelineEvent[],unreadable:number,asksPartial:boolean}} TaskTimeline */
+/** @typedef {{generatedAt:string,windowStart:string,hours:number,tasks:TaskTimeline[]}} Timeline */
 /** @typedef {'lead'|'sibling'|'other'} PaneRole */
 /** @typedef {{permission?:Permission|null,permissionSeq?:number|null,paneId:string, name:string|null, role:PaneRole, repo:string, agent:string, status:'idle'|'working'|'blocked'|'done'|'unknown', cwd:string, title:string,prompt:Prompt|null,blockedSince:string|null}} Pane */
 /** @typedef {{workspaceId:string, paneId?:string}} FocusTarget */

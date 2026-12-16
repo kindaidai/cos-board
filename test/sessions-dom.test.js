@@ -5,6 +5,7 @@ import {setImmediate as tick} from 'node:timers/promises';
 class Element {
   constructor(tag){
     this.tagName=tag;
+    this.style={setProperty:(name,value)=>{this.style[name]=value;}};
     this.children=[];
     this.listeners={};
     this.detached=0;
@@ -32,7 +33,7 @@ class Element {
     this.value='';
     this.append(...nodes);
   }
-  setAttribute(name,value){this[name]=String(value);}
+  setAttribute(name,value){this[name==='style'?'styleAttribute':name]=String(value);}
   addEventListener(name,fn){this.listeners[name]=fn;}
 }
 const all=n=>[n,...n.children.flatMap(all)];
@@ -43,181 +44,252 @@ const task=id=>({kind:'task',id,title:'題'+id,workspace:{id:'w1',number:1,prese
 const data=()=>({generatedAt:'2026-01-01T00:59:00Z',ledger:{ok:true},herdr:{ok:true},prStages:[],turns:[],
   alerts:[{level:'warn',message:'警告'}],columns:[{key:'working',cards:[task('A'),task('B')]}]});
 let serial=0;
-async function fixture(t,initial=200,remote=false){
-  const nodes=Object.fromEntries('main connection groups tiles totals map alerts offline'.split(' ').map(id=>[id,new Element('div')]));
-  const doc=new Element('document'),win=new Element('window'),timers=new Set(),requests=[];
-  const b=data();
-  let selection=null,status=initial,hold;
-  globalThis.document=Object.assign(doc,{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),hidden:false});
-  globalThis.window=Object.assign(win,{location:{hostname:remote?'example.ts.net':'localhost'},getSelection:()=>selection});
+const boardPath='/api/board',historyPath='/api/timeline?hours=12';
+const recent='2026-01-01T00:30:00Z',older='2025-12-31T16:00:00Z';
+const history=()=>({generatedAt:'2026-01-01T00:59:00Z',hours:12,tasks:[
+  {id:'A',reports:'ok',segments:[{from:older,to:recent,state:'claude'}],marks:[{at:recent,kind:'done'}],
+    events:[{at:recent,state:'done',text:attack},{at:older,state:'note',text:'旧報'}]},
+]});
+const byClass=(root,cls)=>all(root).find(n=>n.className?.split(' ').includes(cls));
+const success=value=>({ok:true,status:200,json:async()=>structuredClone(value)});
+
+async function fixture(t,{remote=false,boardStatus=200,timelineStatus=200}={}){
+  const nodes=Object.fromEntries('main connection rows extra summary-line legend axis timeline-status alerts offline'.split(' ').map(id=>[id,new Element('div')]));
+  const doc=new Element('document'),win=new Element('window'),media=new Element('media');
+  const timers=new Set(),requests=[],holds=new Map(),b=data(),timeline=history();
+  b.columns[0].cards[0].prs=[{label:'demo#1',url:'https://github.com/example/demo/pull/1'}];
+  b.columns.push({key:'unlisted',cards:[{kind:'session',workspace:{id:'w',number:2,label:'台帳外'},panes:task('X').panes}]});
+  const status={[boardPath]:boardStatus,[historyPath]:timelineStatus};
+  let selection=null;
+  media.matches=false;
+  globalThis.document=Object.assign(doc,{
+    getElementById(id){assert.ok(nodes[id],id);return nodes[id];},
+    createElement:tag=>new Element(tag),hidden:false,
+    createElementNS:(namespace,tag)=>Object.assign(new Element(tag),{namespace}),
+  });
+  globalThis.window=Object.assign(win,{location:{hostname:remote?'example.ts.net':'localhost'},
+    getSelection:()=>selection,matchMedia:()=>media});
   t.after(()=>{delete globalThis.document;delete globalThis.window;});
   t.mock.method(globalThis,'setTimeout',(fn,ms)=>{const timer={fn,ms};timers.add(timer);return timer;});
   t.mock.method(globalThis,'clearTimeout',timer=>timers.delete(timer));
   t.mock.method(globalThis,'fetch',async(path,options)=>{
     requests.push({path,options});
-    if(hold){const pending=hold;hold=null;return pending;}
-    return {ok:status===200,status,json:async()=>status===401?{code:'pair_required'}:structuredClone(b)};
+    if(holds.has(path)){
+      const pending=holds.get(path);
+      holds.delete(path);
+      return pending;
+    }
+    if(status[path]===200)return success(path===boardPath?b:timeline);
+    return {ok:false,status:status[path],json:async()=>({code:'pair_required'})};
   });
   await import('../public/sessions.js?test='+(++serial));
   await tick();
-  return {nodes,b,requests,timers,doc,win,card:(id='A')=>all(nodes.groups).find(n=>n.id==='s-task-'+id),
-    async poll(code=200){
-      status=code;
-      const timer=[...timers].find(timer=>timer.ms===(remote?10000:1000));
-      assert.ok(timer,'次の取得が予約されている');
+  return {nodes,b,timeline,requests,timers,doc,win,row:(id='A')=>all(nodes.rows).find(n=>n.id==='s-task-'+id),
+    async poll(path=boardPath,code=200){
+      status[path]=code;
+      const interval=path===boardPath?(remote?10000:1000):(remote?30000:15000);
+      const timer=[...timers].find(timer=>timer.ms===interval);
+      assert.ok(timer,'次の取得が予約されている '+path);
       timers.delete(timer);
       timer.fn();
       await tick();
     },
-    select(node){
-      selection=node?{anchorNode:node,isCollapsed:false,toString:()=> '選択'}:null;
+    select(anchorNode,focusNode=anchorNode){
+      selection=anchorNode?{anchorNode,focusNode,isCollapsed:false,toString:()=> '選択'}:null;
       doc.listeners.selectionchange();
     },
-    delay(){let resolve;hold=new Promise(r=>{resolve=r;});return resolve;},
+    resize(matches){media.matches=matches;media.listeners.change(media);},
+    delay(path){
+      const {promise,resolve}=Promise.withResolvers();
+      holds.set(path,promise);
+      return resolve;
+    },
   };
 }
 
-test('タイル・地図・カードを文字として描き、空なら地図とリンクを消す',async t=>{
-  const {nodes,b,requests,poll,card}=await fixture(t);
-  assert.equal(find(nodes.tiles,'a').href,'#g-running');
-  assert.equal(all(nodes.tiles).filter(n=>n.tagName==='a').length,1);
-  assert.equal(find(nodes.map,'a').href,'#s-task-A');
-  assert.ok(card().textContent.includes(attack));
-  assert.equal(find(card(),'img'),undefined);
-  b.columns=[];
-  await poll();
-  assert.equal(nodes.groups.textContent,'進行中のタスクはありません');
-  assert.equal(nodes.map.textContent,'');
-  assert.equal(find(nodes.tiles,'a'),undefined);
-  assert.match(nodes.tiles.textContent,/動いている/);
-  assert.equal(requests.length,2);
-  for(const {path,options} of requests){
-    assert.equal(path,'/api/board');
+for(const remote of [false,true])test('2本の読み取り間隔と配布された行・帯 remote='+remote,async t=>{
+  const {nodes,requests,timers,row}=await fixture(t,{remote});
+  assert.deepEqual(requests.map(r=>r.path).sort(),[boardPath,historyPath]);
+  assert.deepEqual([...timers].map(timer=>timer.ms).sort((a,b)=>a-b),remote?[10000,30000]:[1000,15000]);
+  for(const {options} of requests){
     assert.equal(options.method??'GET','GET');
     assert.equal(options.cache,'no-store');
     assert.equal(new Headers(options.headers).has('X-CoS-Board-Token'),false);
   }
+  assert.match(nodes['summary-line'].textContent,/進行中 2 件/);
+  assert.match(row().textContent,/Claude 作業中/);
+  assert.ok(byClass(row(),'pip'));
+  assert.match(nodes.extra.textContent,/台帳外/);
+  assert.ok(!find(nodes.extra,'button'));
+  assert.match(nodes.axis.textContent,/08:00/);
+  const svg=find(row(),'svg');
+  assert.equal(svg.namespace,'http://www.w3.org/2000/svg');
+  assert.equal(svg.viewBox,'0 0 720 16');
+  assert.equal(svg.role,'img');
+  assert.match(svg['aria-label'],/Claude の番/);
+  assert.equal(svg.children[0].class,'band-claude');
+  assert.equal(svg.children[1].class,'hour');
+  assert.equal(svg.children.at(-1).class,'tick-done');
+  for(const n of svg.children){
+    assert.ok(n.class);
+    assert.equal(n.fill,undefined);
+    assert.equal(n.styleAttribute,undefined);
+  }
+  find(row(),'button').listeners.click();
+  assert.ok(byClass(row(),'events').textContent.includes(attack));
+  assert.equal(find(row(),'img'),undefined);
+  assert.match(row().textContent,/マージ済み以外の PR/);
 });
 
-test('同一応答・経過だけ・隣だけの更新では開いたカードを外さない',async t=>{
-  const {nodes,b,poll,card}=await fixture(t);
-  const first=card(),other=card('B'),button=find(first,'button');
+test('同一・時間・隣の更新で行を外さず、帯と内訳が変わっても本文を保つ',async t=>{
+  const {nodes,row,poll,b,timeline}=await fixture(t);
+  const first=row(),button=find(first,'button'),svg=find(first,'svg');
   button.listeners.click();
-  assert.equal(button['aria-expanded'],'true');
-  assert.match(first.textContent,/理由/);
-  const counts=all(nodes.groups).map(n=>n.replacements);
+  const events=byClass(first,'events').children[0];
+  const counts=all(nodes.rows).map(n=>n.replacements);
   await poll();
-  assert.deepEqual(all(nodes.groups).map(n=>n.replacements),counts);
-  assert.match(first.textContent,/59 分前/);
+  await poll(historyPath);
+  assert.deepEqual(all(nodes.rows).map(n=>n.replacements),counts);
+  assert.match(first.textContent,/更新 59 分前/);
   b.generatedAt='2026-01-01T01:00:00Z';
   await poll();
-  assert.match(first.textContent,/1 時間前/);
-  assert.equal(card(),first);
+  assert.match(first.textContent,/更新 1 時間前/);
   b.columns[0].cards[1].title='別の題';
   await poll();
-  assert.notEqual(card('B'),other);
-  assert.equal(card(),first);
+  assert.equal(find(first,'svg'),svg);
+  timeline.tasks[0].marks=[];
+  await poll(historyPath);
+  assert.notEqual(find(first,'svg'),svg);
+  assert.equal(byClass(first,'events').children[0],events);
+  timeline.tasks[0].segments[0].to=b.generatedAt;
+  await poll(historyPath);
+  assert.equal(byClass(first,'events').children[0],events);
+  assert.equal(find(first,'button'),button);
   assert.equal(first.detached,0);
-  assert.equal(button['aria-expanded'],'true');
-});
-
-test('隣の区分が増減しても既存のカードを外さない',async t=>{
-  const {card,b,poll}=await fixture(t);
-  const first=card();
-  b.columns.push({key:'lost',cards:[task('C')]});
-  await poll();
-  assert.ok(card('C'));
-  b.columns.pop();
-  await poll();
-  assert.equal(card('C'),undefined);
-  assert.equal(card(),first);
-  assert.equal(first.detached,0);
-});
-
-test('区分移動と本文変更後も全文の開閉を維持',async t=>{
-  const {b,card,poll}=await fixture(t);
-  find(card(),'button').listeners.click();
-  b.columns[0].cards[0].panes[0].status='idle';
-  await poll();
-  assert.match(card().textContent,/止まっている/);
-  assert.equal(find(card(),'button')['aria-expanded'],'true');
+  assert.equal(row(),first);
   b.columns[0].key='your-turn';
   await poll();
-  assert.equal(find(card(),'a').href,'/');
-  assert.equal(find(card(),'a').textContent,'ボードで確認');
-  const button=find(card(),'button');
-  assert.equal(button['aria-expanded'],'true');
-  button.listeners.click();
-  assert.equal(button['aria-expanded'],'false');
-  assert.doesNotMatch(card().textContent,/理由/);
+  assert.equal(row(),first);
+  assert.equal(first.detached,0);
+  assert.equal(find(first,'button')['aria-expanded'],'true');
+  assert.equal(find(first,'a').href,'/');
+  assert.match(first.textContent,/ボードで答える/);
+  find(first,'button').listeners.click();
+  assert.doesNotMatch(first.textContent,/理由/);
 });
 
-test('報告のない台帳外でも pane の題を開ける',async t=>{
-  const {b,nodes,poll}=await fixture(t);
-  b.columns=[{key:'unlisted',cards:[{kind:'session',workspace:{id:'w',label:'場所'},panes:task('X').panes}]}];
+test('消えた行は開いた状態を忘れる',async t=>{
+  const {b,row,poll}=await fixture(t);
+  find(row(),'button').listeners.click();
+  const card=b.columns[0].cards.shift();
   await poll();
-  find(nodes.groups,'button').listeners.click();
-  assert.match(nodes.groups.textContent,/端末/);
-  assert.equal(nodes.totals.textContent,'進行中 0 件 · 台帳に無いセッション 1');
+  assert.equal(row(),undefined);
+  b.columns[0].cards.push(card);
+  await poll();
+  assert.equal(find(row(),'button')['aria-expanded'],'false');
 });
 
-test('選択中は最新の変更だけ保留し、解除で反映',async t=>{
-  const {b,card,select,poll}=await fixture(t);
-  select(card());
-  for(const title of ['変更','最新']){
+for(const target of ['rows','focus','extra'])test('61秒選択しても描かず解除時に最新の窓・履歴・題を一度だけ描く '+target,async t=>{
+  let time=0;
+  t.mock.method(Date,'now',()=>time);
+  const {b,row,poll,timeline,resize,select,nodes}=await fixture(t);
+  find(row(),'button').listeners.click();
+  const svg=find(row(),'svg'),events=byClass(row(),'events');
+  assert.match(events.textContent,/旧報/);
+  const count=events.replacements;
+  if(target==='focus')select(nodes.main,row());
+  else select(nodes[target]);
+  for(const title of ['途中','最新']){
     b.columns[0].cards[0].title=title;
+    timeline.tasks[0].events[0].text=title+'の報告';
     await poll();
-    assert.match(card().textContent,/題A/);
+    await poll(historyPath);
+    resize(title==='最新');
+    time+=61000;
+    assert.match(row().textContent,/題A/);
+    assert.equal(find(row(),'svg'),svg);
+    assert.equal(events.replacements,count);
   }
   select(null);
-  assert.match(card().textContent,/最新/);
+  select(null);
+  assert.equal(find(row(),'svg').viewBox,'0 0 360 16');
+  assert.match(row().textContent,/最新の報告/);
+  assert.doesNotMatch(row().textContent,/旧報/);
+  assert.equal(events.replacements,count+1);
+  assert.equal(find(row(),'button')['aria-expanded'],'true');
 });
 
-for(const [status,message] of [[401,'登録されていません'],[403,'このページを見る権限がありません']]){
-  test(status+' は選択中も内容と保留を消し、再開しない',async t=>{
-    const {b,card,select,poll,nodes,requests,doc,win,timers}=await fixture(t,200,true);
-    select(card());
+test('履歴が初回失敗・復帰・再失敗した場合の時点表示と保持',async t=>{
+  const {nodes,row,poll}=await fixture(t,{timelineStatus:503});
+  assert.match(row().textContent,/履歴を取れません/);
+  assert.notEqual(nodes.main.className,'stale');
+  find(row(),'button').listeners.click();
+  await poll(historyPath);
+  const svg=find(row(),'svg'),axis=nodes.axis.children[0];
+  assert.ok(svg);
+  assert.match(row().textContent,/旧報/);
+  for(let i=0;i<2;i++)await poll(historyPath,500);
+  assert.equal(find(row(),'svg'),svg);
+  assert.equal(nodes.axis.children[0],axis);
+  assert.equal(nodes['timeline-status'].textContent,'履歴は 09:59:00 時点（更新できていません）');
+  assert.notEqual(nodes.main.className,'stale');
+  await poll(historyPath);
+  assert.equal(nodes['timeline-status'].textContent,'');
+});
+
+for(const path of [boardPath,historyPath]){
+  for(const code of [401,403])test(path+' '+code+' は選択中も即座に消し、遅延200・幅変更・再表示で復活しない',async t=>{
+    const {row,select,poll,delay,resize,nodes,requests,doc,win,timers,b,timeline}=await fixture(t,{remote:true});
+    select(row());
     b.columns[0].cards[0].title='保留';
     await poll();
-    assert.match(card().textContent,/題A/);
-    await poll(status);
-    assert.equal(nodes.groups.textContent,'');
+    const other=path===boardPath?historyPath:boardPath;
+    const resolve=delay(other);
+    await poll(other);
+    await poll(path,code);
+    assert.equal(nodes.rows.textContent,'');
+    const count=requests.length;
+    resize(true);
+    resolve(success(other===boardPath?b:timeline));
+    await tick();
     select(null);
-    for(const id of ['groups','alerts','connection','map','tiles','totals'])assert.equal(nodes[id].textContent,'');
-    assert.ok(nodes.offline.textContent.includes(message));
-    assert.equal(find(nodes.offline,'a').href,'/');
     win.listeners.pageshow();
     doc.listeners.visibilitychange();
     await tick();
-    assert.equal(requests.length,3);
+    for(const id of ['rows','extra','alerts','connection','axis','summary-line','timeline-status'])assert.equal(nodes[id].textContent,'');
+    assert.match(nodes.offline.textContent,code===401?/登録されていません/:/権限がありません/);
+    assert.equal(find(nodes.offline,'a').href,'/');
+    assert.equal(requests.length,count);
     assert.equal(timers.size,0);
+  });
+
+  test(path+' 非表示前の401の JSON が遅れても拒否しない',async t=>{
+    const {delay,poll,doc,row,requests}=await fixture(t);
+    const body=Promise.withResolvers(),resolve=delay(path);
+    await poll(path);
+    resolve({status:401,ok:false,json:()=>body.promise});
+    await tick();
+    doc.hidden=true;
+    doc.listeners.visibilitychange();
+    assert.ok(requests.at(-1).options.signal.aborted);
+    doc.hidden=false;
+    doc.listeners.visibilitychange();
+    await tick();
+    body.resolve({code:'pair_required'});
+    await tick();
+    assert.ok(row());
+    await poll(path);
   });
 }
 
-test('非表示中は停止し、中断済みの古い401は復帰後の画面を消さない',async t=>{
-  const {delay,poll,doc,card,requests}=await fixture(t);
-  const resolve=delay();
-  await poll();
-  doc.hidden=true;
-  doc.listeners.visibilitychange();
-  assert.ok(requests[1].options.signal.aborted);
-  doc.hidden=false;
-  doc.listeners.visibilitychange();
-  await tick();
-  resolve({status:401,ok:false,json:async()=>({code:'pair_required'})});
-  await tick();
-  assert.ok(card());
-  await poll();
-});
-
-test('接続失敗、復帰、再失敗時の保持と再復帰',async t=>{
-  const {nodes,poll,card}=await fixture(t,503);
+test('board の初回失敗、復帰、再失敗時の保持と再復帰',async t=>{
+  const {nodes,poll,row}=await fixture(t,{boardStatus:503});
   assert.equal(nodes.offline.textContent,'ボードに接続できません');
   await poll();
-  const first=card();
+  const first=row();
   assert.match(nodes.connection.textContent,/\d\d:\d\d:\d\d に取得/);
-  await poll(500);
-  assert.equal(card(),first);
+  await poll(boardPath,500);
+  assert.equal(row(),first);
   assert.match(nodes.main.className,/stale/);
   assert.ok(nodes.offline.textContent.includes('最後に取れたのは '+nodes.connection.textContent.slice(0,8)));
   await poll();
@@ -225,15 +297,17 @@ test('接続失敗、復帰、再失敗時の保持と再復帰',async t=>{
   assert.doesNotMatch(nodes.main.className,/stale/);
 });
 
-test('台帳エラーで案内以外を消し復帰する',async t=>{
-  const {nodes,b,poll,card}=await fixture(t);
-  assert.ok(card());
+test('台帳エラー時に案内以外を消し、復帰と0件を描く',async t=>{
+  const {nodes,b,poll,row}=await fixture(t);
   b.ledger={ok:false,reason:'欠損'};
   await poll();
-  assert.equal(nodes.groups.textContent,'台帳を読めません（欠損）');
-  for(const id of ['tiles','map','alerts','totals'])assert.equal(nodes[id].textContent,'');
+  assert.equal(nodes.rows.textContent,'台帳を読めません（欠損）');
+  for(const id of ['alerts','summary-line','axis','timeline-status','extra'])assert.equal(nodes[id].textContent,'');
   b.ledger={ok:true};
   await poll();
-  assert.ok(card());
-  assert.equal(nodes.alerts.textContent,'警告');
+  assert.ok(row());
+  assert.match(nodes.alerts.textContent,/警告/);
+  b.columns=[];
+  await poll();
+  assert.equal(nodes.rows.textContent,'進行中のタスクはありません');
 });
