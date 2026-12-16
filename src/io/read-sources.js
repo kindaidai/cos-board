@@ -45,7 +45,7 @@ export async function listSafe(root, directories, {throwIOErrors = false} = {}) 
     return failure(error);
   }
 }
-export async function readSafe(root, directories, filename, {maxBytes = Infinity, throwIOErrors = false} = {}) {
+export async function readSafe(root, directories, filename, {maxBytes = Infinity, throwIOErrors = false, raw = false} = {}) {
   try {
     const {directory,checked:checkedDirectories} = await checkDirectories(root,directories);
     const path = resolve(directory, filename);
@@ -72,8 +72,11 @@ export async function readSafe(root, directories, filename, {maxBytes = Infinity
         }
         const extra=Buffer.alloc(1);
         if ((await file.read(extra,0,1,null)).bytesRead) return {kind:'error',reason:path+': 大きすぎて読めません'};
-        text=buffer.subarray(0,total).toString('utf8');
-      } else text=await file.readFile('utf8');
+        const bytes=buffer.subarray(0,total);
+        if(raw)return {kind:'bytes',bytes};
+        text=bytes.toString('utf8');
+      } else if(raw)return {kind:'bytes',bytes:await file.readFile()};
+      else text=await file.readFile('utf8');
       return {kind:'text',text,mtime:opened.mtime.toISOString()};
     } finally { await file.close(); }
   } catch (error) {

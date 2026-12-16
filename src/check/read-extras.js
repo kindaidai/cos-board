@@ -2,6 +2,7 @@ import {lstat} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {dirname,basename,join} from 'node:path';
+import {readInbox} from '../io/inbox.js';
 import {readSafe,listSafe} from '../io/read-sources.js';
 import {createEventStore,eventDirectory} from '../watch/store.js';
 import {CHECK,SLACK_HEARTBEAT,isTimestamp} from '../contract.js';
@@ -25,7 +26,7 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,command
   return /(?:^|[\s/])cos-(?:events|watch)(?:\.js)?(?:\s|$)/.test(entry.command);
  }
  async function load(){
-  const [watch,events,slackWatch,lastCheck,archive]=await Promise.all([
+  const [watch,events,slackWatch,lastCheck,archive,inbox]=await Promise.all([
    attempt(async()=>{
     const source=sourceError(await readSafe(cosRoot,[],'watch.pid'));
     if(source.kind==='missing')return {pid:null,alive:false,startedAt:null};
@@ -64,8 +65,9 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,command
    attempt(async()=>{
     const list=sourceError(await listSafe(cosRoot,['archive','tasks']));return {ids:list.kind==='missing'?[]:list.names};
    }),
+   attempt(()=>readInbox(cosRoot)),
   ]);
-  return {watch,events,slackWatch,lastCheck,archive};
+  return {watch,events,slackWatch,lastCheck,archive,inbox};
  }
  return async()=>{
   if(cached&&now()-cachedAt<cacheMs)return cached;
