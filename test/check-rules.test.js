@@ -52,6 +52,12 @@ test('検査の例外を空の結果にせずcheck-errorとerrorの帯にする'
  const e=extras();Object.defineProperty(e,'watch',{get(){throw Error('検査失敗');}});const board=buildBoard(sources(),now,{check:{extras:e}});
  assert.equal(board.checks?.[0].kind,'check-error');assert.ok(board.alerts.some(a=>a.level==='error'&&a.message.startsWith('見落としの検査: ')));
 });
+test('buildBoard は受け箱の unreadable を checks と警告帯の両方に出す',()=>{
+ const e=extras();e.inbox={ok:true,unreadable:true,items:[]};
+ const board=buildBoard(sources(),now,{check:{extras:e}});
+ assert.ok(board.checks.some(row=>row.kind==='unreadable'&&row.id==='inbox'));
+ assert.ok(board.alerts.some(a=>a.level==='warn'&&/inbox .*受け箱.*読めません/.test(a.message)));
+});
 test('unreadableを帯に重複させず、帯は上限で残りの件数をまとめる',()=>{
  const s=sources();s.tasks={};const e=extras();e.archive.ids=['DEMO-101','cos-board-261127-init'];e.events.used=true;
  const board=buildBoard(s,now,{check:{extras:e,limits:{bandLines:2}}});assert.equal(board.checks.filter(c=>c.kind==='unreadable').length,2);

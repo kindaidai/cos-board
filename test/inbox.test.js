@@ -5,6 +5,7 @@ import {mkdtemp,readFile,readdir,rm,stat,symlink,writeFile,mkdir} from 'node:fs/
 import {basename,join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fakeHerdr} from './helpers.js';
+import {putInbox} from '../src/io/inbox.js';
 
 const body='- 種類: pr-created\n- 題: 日本側の更新\n- 日本側: 秘密\n';
 async function setup(t){
@@ -54,6 +55,46 @@ test('put は同じ key・元名・内容の未処理分だけ重複を抑える
   inbox('done','jp',basename(put()));
   assert.equal(await readFile(join(dirname(first),'done',basename(first)),'utf8'),body);
   assert.equal((await readdir(join(dirname(first),'done'))).length,2);
+});
+
+test('put は大文字小文字だけ違う既存の写しを上書きしない',async t=>{
+  const {root,file}=await setup(t);
+  const dir=join(root,'inbox','jp');
+  await mkdir(dir,{recursive:true});
+  const first=join(dir,'20261216T000000Z-Request.md');
+  await writeFile(first,'先着');
+  // 最初の候補だけ既存の写しと同じ秒にする。
+  t.mock.method(Date.prototype,'toISOString',()=> '2026-12-16T00:00:00.000Z',{times:1});
+  const next=await putInbox(root,'jp',file);
+  assert.equal(await readFile(first,'utf8'),'先着');
+  assert.equal(await readFile(next,'utf8'),body);
+  assert.equal((await readdir(dir)).length,2);
+});
+
+test('done は大文字小文字だけ違う処理済みの写しを上書きしない',async t=>{
+  const {root,inbox}=await setup(t);
+  const dir=join(root,'inbox','jp'),done=join(dir,'done');
+  await mkdir(done,{recursive:true});
+  const first=join(done,'20261216T000000Z-Request.md');
+  const name='20261216T000000Z-request.md';
+  await writeFile(first,'先着');
+  await writeFile(join(dir,name),body);
+  inbox('done','jp',name);
+  assert.equal(await readFile(first,'utf8'),'先着');
+  const files=await readdir(done);
+  assert.equal(files.length,2);
+  assert.equal(await readFile(join(done,files.find(f=>f!==basename(first))),'utf8'),body);
+  assert.deepEqual(await readdir(dir),['done']);
+});
+
+test('put は同じ元名の読めない写しを重複判定から外し、警告を残す',async t=>{
+  const {root,file,inbox,check}=await setup(t);
+  const dir=join(root,'inbox','jp');
+  await mkdir(dir,{recursive:true});
+  await symlink(file,join(dir,'20261201T000000Z-request.md'));
+  const path=inbox('put','jp',file).trim();
+  assert.equal(await readFile(path,'utf8'),body);
+  assert.match(check(1),/^unreadable\tinbox\t[^\n]+\ninbox-pending\tjp\t/);
 });
 
 test('put は key と 1 MiB の境界を検査し、欠損・リンク・ディレクトリを拒否する',async t=>{

@@ -18,4 +18,6 @@ bin/cos-inbox put minigame-jp-sync /path/to/requests/pr-created.md
 bin/cos-inbox done minigame-jp-sync 20261216T000000Z-pr-created.md
 ```
 
+`done/` の写しは自動では削除されません。古い写しは必要に応じて手動で削除できます。
+
 置き場の既定は `~/develop/.cos` です。変更する場合は両コマンドに `--cos-root PATH` を指定します（`cos-inbox` ではサブコマンドの前）。

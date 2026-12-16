@@ -156,7 +156,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
   if(check!==null){
     try{board.checks=runChecks({now,limits:check.limits,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
     catch(error){board.checks=[checkError('検査を処理できません: '+error.message)];}
-    const lines=board.checks.filter(row=>row.kind!=='unreadable'),limit=check.limits?.bandLines??CHECK.bandLines,visible=lines.length>limit?Math.max(0,limit-1):limit;
+    const lines=board.checks.filter(row=>row.kind!=='unreadable'||row.id==='inbox'),limit=check.limits?.bandLines??CHECK.bandLines,visible=lines.length>limit?Math.max(0,limit-1):limit;
     for(const row of lines.slice(0,visible))board.alerts.push({level:['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind)?'error':'warn',message:`見落としの検査: ${row.id} ${row.message}`});
     if(lines.length>limit)board.alerts.push({level:lines.slice(visible).some(row=>['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind))?'error':'warn',message:`見落としの検査: ほか ${lines.length-visible} 件`});
   }

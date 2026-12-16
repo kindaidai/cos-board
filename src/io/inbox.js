@@ -1,4 +1,4 @@
-import {lstat,mkdir,open,rename,unlink} from 'node:fs/promises';
+import {link,lstat,mkdir,open,unlink} from 'node:fs/promises';
 import {basename,dirname,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {listSafe,readSafe} from './read-sources.js';
@@ -53,43 +53,55 @@ async function directory(root,parts){
   return path;
 }
 
-async function bytes(root,parts,name){
-  const source=await readSafe(root,parts,name,{...limit,raw:true});
+function readBytes(root,parts,name){
+  return readSafe(root,parts,name,{...limit,raw:true});
+}
+
+async function requireBytes(root,parts,name){
+  const source=await readBytes(root,parts,name);
   if(source.kind!=='bytes')throw Error(source.reason??'ファイルがありません');
   return source.bytes;
+}
+
+function timestamp(ms){
+  return new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g,'');
+}
+
+async function linkIfAbsent(source,target){
+  try{await link(source,target);return true;}
+  catch(error){if(error.code==='EEXIST')return false;throw error;}
 }
 
 export async function putInbox(root,key,path){
   checkKey(key);
   const original=basename(path);
   if(!original||/[\x00-\x1f\x7f-\x9f\u2028\u2029]/u.test(original))throw Error('ファイル名が不正です');
-  const data=await bytes(dirname(path),[],original);
+  const data=await requireBytes(dirname(path),[],original);
   const parts=['inbox',key],dir=await directory(root,parts);
   for(;;){
-    const stamp=new Date().toISOString().replace(/[-:]|\.\d{3}/g,'');
+    const stamp=timestamp(Date.now());
     const name=stamp+'-'+original;
     // 同じ秒の書き込みは一時ファイルの排他作成で直列化する。
     const temp=join(dir,'.put-'+stamp);
-    let file,published=false;
+    let file;
     try{file=await open(temp,'wx',0o600);}
     catch(error){if(error.code!=='EEXIST')throw error;await delay(50);continue;}
     try{
       const pending=await names(root,parts);
       for(const existing of pending){
         if(copyName.exec(existing)?.[1]!==original)continue;
-        if(data.equals(await bytes(root,parts,existing)))return join(dir,existing);
+        const source=await readBytes(root,parts,existing);
+        if(source.kind==='bytes'&&data.equals(source.bytes))return join(dir,existing);
       }
       // 同秒の別内容や処理済みの写しを上書きしない。
-      if(!pending.includes(name)&&!(await names(root,[...parts,'done'])).includes(name)){
+      if(!(await names(root,[...parts,'done'])).includes(name)){
         await file.writeFile(data);
         await file.sync();
-        await rename(temp,join(dir,name));
-        published=true;
-        return join(dir,name);
+        const target=join(dir,name);
+        if(await linkIfAbsent(temp,target))return target;
       }
     }finally{
-      await file.close();
-      if(!published)await unlink(temp);
+      try{await file.close();}finally{await unlink(temp);}
     }
     await delay(1000-Date.now()%1000);
   }
@@ -97,10 +109,16 @@ export async function putInbox(root,key,path){
 
 export async function doneInbox(root,key,name){
   checkKey(key);
-  if(!copyName.test(name))throw Error('写しの名前が不正です');
+  const original=copyName.exec(name)?.[1];
+  if(!original)throw Error('写しの名前が不正です');
   const parts=['inbox',key];
-  await bytes(root,parts,name);
+  await requireBytes(root,parts,name);
   const done=await directory(root,[...parts,'done']);
-  if((await names(root,[...parts,'done'])).includes(name))throw Error('処理済みの写しが既にあります');
-  await rename(join(root,...parts,name),join(done,name));
+  const source=join(root,...parts,name);
+  let candidate=name,ms=Date.now();
+  while(!await linkIfAbsent(source,join(done,candidate))){
+    candidate=timestamp(ms)+'-'+original;
+    ms+=1000;
+  }
+  await unlink(source);
 }
