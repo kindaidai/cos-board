@@ -9,7 +9,7 @@ const clock=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit
 const opened=new Set();
 const cards=new Map(),sections=new Map();
 const groupSlots=new Map(motionOrder.map(key=>[key,element('div')]));
-let previous=null,lastTime='',required=false;
+let previous=null,lastTime='',accessDenied=false;
 
 function element(tag,className='',text=''){
   const node=document.createElement(tag);
@@ -77,7 +77,7 @@ function buildCard(c){
   appendReport(article,c);
   for(const line of c.stops){
     const row=element('p',line.tone==='warn'?'warning':'stop',line.text);
-    if(line.link)row.append(link('/','ボードで答える'));
+    if(line.link)row.append(link('/','ボードで確認'));
     article.append(row);
   }
   if(c.panes?.length){
@@ -166,20 +166,20 @@ function render(view){
 
 const gate=createRenderGate({render,selected:()=>{
   const selection=window.getSelection();
-  return !required&&nonemptySelection(selection)&&groups.contains(selection.anchorNode);
+  return !accessDenied&&nonemptySelection(selection)&&groups.contains(selection.anchorNode);
 }});
 document.addEventListener('selectionchange',()=>gate.flush());
 
-function requirePair(){
-  required=true;
+function denyAccess(message){
+  accessDenied=true;
   poller.pause();
   // 保留中の描画も空の表示で置き換える。
-  gate.update({tiles:[],chips:[],groups:[],alerts:[],totals:'',message:'',state:'pair-required'});
+  gate.update({tiles:[],chips:[],groups:[],alerts:[],totals:'',message:'',state:'access-denied'});
   previous=null;
   lastTime='';
   byId('main').className='';
   connection.textContent='';
-  offline.textContent='このブラウザは登録されていません。ボードで登録してください';
+  offline.textContent=message;
   offline.append(link('/','ボードへ戻る'));
 }
 
@@ -187,9 +187,11 @@ const poller=createPoller({
   ...pollSettings(window.location.hostname),
   async fetchBoard(signal){
     const response=await fetch('/api/board',{signal,cache:'no-store'});
-    if(response.status===401){
+    if(response.status===403&&!signal.aborted){
+      denyAccess('このページを見る権限がありません');
+    }else if(response.status===401){
       const body=await response.json();
-      if(!signal.aborted&&body.code==='pair_required')requirePair();
+      if(!signal.aborted&&body.code==='pair_required')denyAccess('このブラウザは登録されていません。ボードで登録してください');
     }
     if(!response.ok)throw Error('HTTP '+response.status);
     return response.json();
@@ -207,7 +209,7 @@ const poller=createPoller({
   },
 });
 function resume(){
-  if(!document.hidden&&!required)void poller.resume();
+  if(!document.hidden&&!accessDenied)void poller.resume();
 }
 document.addEventListener('visibilitychange',()=>document.hidden?poller.pause():resume());
 window.addEventListener('pagehide',poller.pause);

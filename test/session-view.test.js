@@ -80,6 +80,19 @@ test('台帳外の番は workspace ごとに分けて直接回答を案内',()=>
   assert.deepEqual(mixed.chips.map(c=>c.anchor),['s-session-w1','s-task-ws-w1']);
 });
 
+test('台帳外の直接回答は最古の番の札、札がなければ pane ID を示す',()=>{
+  const card=session('w1',1,true);
+  card.panes.push({...pane('blocked'),paneId:'w1:p2'});
+  const turns=[
+    {taskId:null,workspace:card.workspace,since:at(1),summary:'新',label:'beta-p2',paneId:'w1:p2'},
+    {taskId:null,workspace:card.workspace,since:at(5),summary:'古',label:'alpha-p1',paneId:'w1:p1'},
+  ];
+  const line=()=>sessionsView(board({'your-turn':[card]},{turns})).groups[0].cards[0].stops[0].text;
+  assert.equal(line(),'あなたの番 2 件: 【alpha-p1】古。この pane で直接答えます');
+  turns[1].label=null;
+  assert.equal(line(),'あなたの番 2 件: 【w1:p1】古。この pane で直接答えます');
+});
+
 test('要確認の文を重複なく表示しカード単位で集計',()=>{
   const checks=['ledger','herdr','inbox','-','C','C'].map(id=>({id,message:id}));
   const v=sessionsView(board({working:[task('A',{needsCheck:'警告'}),task('B',{askError:'問い'}),
@@ -91,12 +104,18 @@ test('要確認の文を重複なく表示しカード単位で集計',()=>{
 });
 
 test('場所は 0 も含め番号順、閉、不明の順',()=>{
-  const v=sessionsView(board({unlisted:[session('a',null),session('b',10),session('c',2),session('d',0)],lost:[task('X')]}));
+  const workspace={id:'wA1',present:false,number:null};
+  const v=sessionsView(board({unlisted:[session('a',null),session('b',10),session('c',2),session('d',0)],lost:[task('X',{workspace})]}));
   assert.deepEqual(v.chips.map(c=>c.label),['0','2','10','閉','?']);
   assert.deepEqual(v.groups[1].cards.map(c=>c.id),['d','c','b','a']);
-  const workspace={present:false,number:null};
   assert.equal(one({workspace}).place,'閉');
   assert.equal(one({workspace},{herdr:{ok:true,workspacesPartial:true}}).place,'?');
+  assert.equal(one({workspace},{herdr:{ok:false}}).place,'?');
+});
+
+test('workspace が未記録・未作成・無効なら閉と表示しない',()=>{
+  const workspaces=[null,{id:'（未作成）',present:false,number:null},{id:'w-1',present:true,number:1}];
+  assert.deepEqual(workspaces.map(workspace=>one({workspace}).place),['?','?','?']);
 });
 
 test('経過の境界と未来・不明',()=>{

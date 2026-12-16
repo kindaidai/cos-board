@@ -28,7 +28,8 @@ function motionOf(key,panes,herdr){
 }
 
 function placeOf(workspace,herdr){
-  if(!workspace)return '閉';
+  // src/contract.js の VALID_WORKSPACE と同じ英数字の ID に限る。
+  if(typeof workspace?.id!=='string'||!/^[A-Za-z0-9]+$/.test(workspace.id)||!herdr.ok)return '?';
   if(workspace.present===false)return herdr.workspacesPartial?'?':'閉';
   return Number.isInteger(workspace.number)?String(workspace.number):'?';
 }
@@ -100,7 +101,8 @@ function waiting(card,turns){
   const matches=turns.filter(t=>task?t.taskId===card.id:t.taskId===null&&t.workspace?.id===card.workspace.id);
   matches.sort((a,b)=>(timestamp(a.since)??Infinity)-(timestamp(b.since)??Infinity));
   const first=matches[0];
-  const text=first?'あなたの番 '+matches.length+' 件: '+first.summary:'あなたの返事を待っています';
+  const target=task?null:first?.label||first?.paneId;
+  const text=first?'あなたの番 '+matches.length+' 件: '+(target?'【'+target+'】':'')+first.summary:'あなたの返事を待っています';
   return {since:timestamp(first?.since),line:{text:text+(task?'':'。この pane で直接答えます'),tone:'plain',link:task}};
 }
 

@@ -38,7 +38,7 @@ class Element {
 const all=n=>[n,...n.children.flatMap(all)];
 const find=(n,tag)=>all(n).find(c=>c.tagName===tag);
 const attack='<img src=x onerror=alert(1)>';
-const task=id=>({kind:'task',id,title:'題'+id,workspace:{number:1},updatedAt:'2026-01-01T00:00:00Z',
+const task=id=>({kind:'task',id,title:'題'+id,workspace:{id:'w1',number:1,present:true},updatedAt:'2026-01-01T00:00:00Z',
   nextAction:attack,reason:'理由',prs:[],panes:[{status:'working',agent:'claude',repo:'demo',title:'端末'}]});
 const data=()=>({generatedAt:'2026-01-01T00:59:00Z',ledger:{ok:true},herdr:{ok:true},prStages:[],turns:[],
   alerts:[{level:'warn',message:'警告'}],columns:[{key:'working',cards:[task('A'),task('B')]}]});
@@ -144,6 +144,7 @@ test('区分移動と本文変更後も全文の開閉を維持',async t=>{
   b.columns[0].key='your-turn';
   await poll();
   assert.equal(find(card(),'a').href,'/');
+  assert.equal(find(card(),'a').textContent,'ボードで確認');
   const button=find(card(),'button');
   assert.equal(button['aria-expanded'],'true');
   button.listeners.click();
@@ -172,22 +173,26 @@ test('選択中は最新の変更だけ保留し、解除で反映',async t=>{
   assert.match(card().textContent,/最新/);
 });
 
-test('登録解除は選択中も内容と保留を消し、再開しない',async t=>{
-  const {b,card,select,poll,nodes,requests,doc,win,timers}=await fixture(t,200,true);
-  select(card());
-  b.columns[0].cards[0].title='保留';
-  await poll();
-  await poll(401);
-  select(null);
-  for(const id of ['groups','alerts','connection','map','tiles','totals'])assert.equal(nodes[id].textContent,'');
-  assert.match(nodes.offline.textContent,/登録されていません/);
-  assert.equal(find(nodes.offline,'a').href,'/');
-  win.listeners.pageshow();
-  doc.listeners.visibilitychange();
-  await tick();
-  assert.equal(requests.length,3);
-  assert.equal(timers.size,0);
-});
+for(const [status,message] of [[401,'登録されていません'],[403,'このページを見る権限がありません']]){
+  test(status+' は選択中も内容と保留を消し、再開しない',async t=>{
+    const {b,card,select,poll,nodes,requests,doc,win,timers}=await fixture(t,200,true);
+    select(card());
+    b.columns[0].cards[0].title='保留';
+    await poll();
+    assert.match(card().textContent,/題A/);
+    await poll(status);
+    assert.equal(nodes.groups.textContent,'');
+    select(null);
+    for(const id of ['groups','alerts','connection','map','tiles','totals'])assert.equal(nodes[id].textContent,'');
+    assert.ok(nodes.offline.textContent.includes(message));
+    assert.equal(find(nodes.offline,'a').href,'/');
+    win.listeners.pageshow();
+    doc.listeners.visibilitychange();
+    await tick();
+    assert.equal(requests.length,3);
+    assert.equal(timers.size,0);
+  });
+}
 
 test('非表示中は停止し、中断済みの古い401は復帰後の画面を消さない',async t=>{
   const {delay,poll,doc,card,requests}=await fixture(t);
