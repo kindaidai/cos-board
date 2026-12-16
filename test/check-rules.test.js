@@ -138,3 +138,10 @@ test('fix1-3: incomplete extras name missing fields without throwing',()=>{
 test('fix1-3: unexpected check exception retains its reason in row and error band',()=>{
  const e=extras();Object.defineProperty(e,'watch',{get(){throw Error('検査固有の原因\n次行');}});const b=buildBoard(sources(),now,{check:{extras:e}});assert.match(b.checks[0].message,/検査固有の原因 次行/);assert.ok(b.alerts.some(a=>a.level==='error'&&a.message.includes('検査固有の原因 次行')));
 });
+
+test('inbox-pending は ack-not-applied の直前に並ぶ',()=>{
+ const s=input();
+ s.cosRecords=[acked(900001)];
+ s.extras.inbox={ok:true,unreadable:false,items:[{key:'jp',name:'20261201T010000Z-request.md',title:'確認',kind:'failed'}]};
+ assert.deepEqual(kinds(s),[['inbox-pending','jp'],['ack-not-applied','cos']]);
+});

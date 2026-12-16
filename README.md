@@ -148,6 +148,7 @@ bin/cos-check [--cos-root PATH] [--herdr PATH] [--slack-heartbeat PATH]
 | `ledger-not-done` | タスク ID | 最終規則10dの done 報告から2分超。台帳を完了にする |
 | `workspace-missing` | タスク ID | 下書き以外の有効な workspace が Herdr に無い。片付けて台帳から外すか、記録を直す。一覧に読めない行がある回は出さない |
 | `stalled` | タスク ID | 最終規則14の working 報告から30分超。主担当が進み具合か待っている理由を報告し直す |
+| `inbox-pending` | ジョブの key | [受け箱](docs/inbox.md)に未処理の知らせがある。対応後に `cos-inbox done` で印を付ける |
 | `ack-not-applied` | タスク ID / `cos` | 答えの受領（ack）から15分超、適用が未完了。主担当が applied / abandon するか、片付けて台帳から外す |
 | `slack-unreported` | Slack の件 ID | 投稿から2分超でも状態報告に無い、または該当報告が10分超未確認。下記の方法で報告・確認する |
 | `slack-unrouted` | タスク ID | 投稿から5分超でも関係タスクの依頼・報告に無い。依頼に書く |

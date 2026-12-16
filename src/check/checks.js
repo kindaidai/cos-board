@@ -12,10 +12,10 @@ export const checkError=reason=>({kind:'check-error',id:'-',message:cleanCheck(r
 export function runChecks({now,limits={},ledger,herdr,tasks=[],cosRecords=[],slack=null,extras}) {
  const threshold={...CHECK,...limits},result=[],age=at=>Number(now)-Date.parse(at);
  const add=(kind,id,message)=>result.push({kind,id,message});
- for(const [name,value] of Object.entries(extras??{}))if(value?.ok===false)result.push(checkError(`${name}: ${value.reason}`));
+ for(const [name,value] of Object.entries(extras??{}))if(name!=='inbox'&&value?.ok===false)result.push(checkError(`${name}: ${value.reason}`));
  const missing=['watch','events','slackWatch','lastCheck','archive'].filter(name=>extras?.[name]==null);
  if(missing.length)return [...result,checkError('追加の記録が欠けています: '+missing.join('、'))];
- const {watch,events,slackWatch,lastCheck,archive}=extras;
+ const {watch,events,slackWatch,lastCheck,archive,inbox}=extras;
  if(watch.ok&&events.ok) {
   const last=Math.max(Date.parse(watch.startedAt)||0,Date.parse(events.latestEmittedAt)||0,...events.batches.map(b=>Date.parse(b.emittedAt)));
   if(watch.pid===null?events.used:!watch.alive&&Number(now)-last>threshold.watchDeadMs)add('watch-dead','-','見張りが停止しています。cos-events を走らせ直してください');
@@ -41,6 +41,10 @@ export function runChecks({now,limits={},ledger,herdr,tasks=[],cosRecords=[],sla
    ['stalled','14',REPORT.WORKING,threshold.stalledMs,'pane が止まったまま working の報告が古くなっています'],
   ])if(task.rule===rule&&report?.state===state&&age(report.at)>ms)add(kind,task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、${message}`);
   if(!task.draft&&VALID_WORKSPACE.test(task.workspace??'')&&herdr.ok&&!herdr.workspacesPartial&&task.workspacePresent===false)add('workspace-missing',task.id,'記録された workspace が Herdr にありません');
+ }
+ if(inbox&&(!inbox.ok||inbox.unreadable))add('unreadable','inbox','受け箱の一覧または写しを読めません');
+ if(inbox?.ok)for(const {key,kind,title,name} of inbox.items){
+  add('inbox-pending',key,`${kind} 「${title}」が受け箱にあります（${name}）。cos-inbox done で印を付けるまで出ます`);
  }
  const ackRecords=new Map(tasks.map(task=>[task.id,task.records??[]]));
  if(!ackRecords.has(COS_TASK_ID))ackRecords.set(COS_TASK_ID,cosRecords);
