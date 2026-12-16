@@ -19,6 +19,7 @@ import {createGh,resolveGh} from '../src/io/gh-cli.js';
 import {createPrWatch} from '../src/io/pr-watch.js';
 import { createHerdr } from '../src/io/herdr-cli.js';
 import { createSlackFeedCache, readSources, readAssets } from '../src/io/read-sources.js';
+import {buildTimeline,timelineTaskIds} from '../src/judge/timeline.js';
 import { buildBoard } from '../src/judge/build-board.js';
 import { createApp } from '../src/server/app.js';
 import { createSkillMonitor } from '../src/io/skill-monitor.js';
@@ -45,9 +46,15 @@ try {
   const readExtras=createCheckExtrasReader({cosRoot:options.cosRoot,stateDir:stateDirectory(),slackHeartbeat:options.slackHeartbeat});
   const assets = await readAssets();
   const checkSkill = createSkillMonitor({path:options.skillPath});
-  const server = createApp({remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
+  const timelineSources=new WeakMap();
+  const readTimeline=({board,hours})=>buildTimeline({
+    tasks:timelineSources.get(board)??null,ids:timelineTaskIds(board),now:new Date(board.generatedAt),hours,
+  });
+  const server = createApp({readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
     const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache,workRuns:answers.workRuns}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
-    return buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+    const board=buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+    timelineSources.set(board,sources.tasks);
+    return board;
   }});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
