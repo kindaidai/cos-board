@@ -36,7 +36,7 @@ export function items(snapshot,now,seen=new Set()) {
    for(const agent of snapshot.herdr.agents)if(agent.agent_status==='blocked'&&row.workspace&&agent.workspace_id===row.workspace)add('blocked',`blocked:${id}:${agent.pane_id}:${agent.state_change_seq}`,[id,row.workspace,agent.pane_id,agent.state_change_seq]);
    if(!snapshot.herdr.workspacesPartial&&row.workspace&&!snapshot.herdr.workspaces.some(w=>w.workspace_id===row.workspace))add('closed',`closed:${id}:${row.workspace}`,[id,row.workspace]);
   }
-  const working=snapshot.herdr?.agents.some(a=>a.agent_status==='working'&&a.workspace_id===row.workspace&&(task.leadPane?a.pane_id===task.leadPane:a.name===id));
+  const working=row.workspace&&snapshot.herdr?.agents.some(a=>a.agent_status==='working'&&a.workspace_id===row.workspace&&(task.leadPane?a.pane_id===task.leadPane:a.name===id));
   for(const record of task.records??[])if(!working&&askState(record)==='answered'&&Number(now)-Date.parse(record.answer.at)>=45000)add('answer',`answer:${id}:${record.number}:${record.answer.answerId}`,[id,record.number,record.answer.answerId,heartbeatAlive(task.heartbeat,task.lead,now)?'alive':'none']);
  }
  if(snapshot.cos) {

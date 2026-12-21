@@ -2,14 +2,14 @@ import {workRunView} from '../answer/work-run.js';
 import {permissionToken,permissionSendView} from '../answer/permission-send.js';
 import {askUsable} from '../parse/ask.js';
 import {runChecks,checkError} from '../check/checks.js';
-import {CHECK} from '../contract.js';
+import {CHECK,PHASE} from '../contract.js';
 import {buildSlackFeed} from './slack-feed.js';
 import {mergeVerdicts, settledUrls} from './pr-marks.js';
 import {prStage} from './pr-stage.js';
 import {paneSendView} from '../answer/pane-send.js';
 import {permissionView} from './permission-view.js';
 import {ticketFromBrief} from '../parse/ticket.js';
-import {prsFromSources} from '../parse/pr.js';
+import {collectPrSources,prsFromSources} from '../parse/pr.js';
 import { buildCosAsks } from './cos-asks.js';
 import { answerability } from '../answer/answerability.js';
 import { askState, heartbeatAlive } from '../answer/state.js';
@@ -73,7 +73,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     const state = parseFile(taskSources.state, parseTaskState, 'state.md');
     const reports = taskSources.report?.kind === 'missing' ? {value: [], errors: []} : parseFile(taskSources.report, parseReportLog, 'report.log');
     reports.value ??= [];
-    associated.add(row.workspace);
+    if (row.workspace) associated.add(row.workspace);
     if (state.value?.workspace) associated.add(state.value.workspace);
     const lead = taskSources.lead?.kind === 'text' ? taskSources.lead.text.split(/\r?\n/)[0].replace(/\s/g, '') : null;
     const leadHerdr = taskSources.leadHerdr?.kind === 'text' ? taskSources.leadHerdr.text.split(/\r?\n/)[0].replace(/\s/g, '') || null : null;
@@ -94,8 +94,14 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
       ask.answerBlocked=eligibility.ok?null:{code:eligibility.code,reason:eligibility.reason};
     }
     const decision = judgeTask({row, state: state.value, reports, lead, leadHerdr, herdr, asks:questions.asks, now});
-    const workspace = byWorkspace.get(row.workspace);
-    const card = {kind: 'task', ticket:ticketFromBrief(taskSources.brief?.text,row.area,ticketBaseUrl), currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs: prsFromSources(row.prs,reports.value.at(-1)?.text,prRepos,{first:marks.filter(m=>m.waiting).sort((a,b)=>a.number-b.number).map(m=>m.url),last:marks.filter(m=>!m.waiting).sort((a,b)=>b.number-a.number).map(m=>m.url)}),
+    const workspace = row.workspace ? byWorkspace.get(row.workspace) : null;
+    const prMarks = {
+      first: marks.filter(m=>m.waiting).sort((a,b)=>a.number-b.number).map(m=>m.url),
+      last: marks.filter(m=>!m.waiting).sort((a,b)=>b.number-a.number).map(m=>m.url),
+    };
+    const latest = reports.value.at(-1);
+    const prs = prsFromSources(row.prs, [latest?.text,currentReport?.text].join('\n'), prRepos, prMarks);
+    const card = {kind: 'task', ticket:ticketFromBrief(taskSources.brief?.text,row.area,ticketBaseUrl), currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs,
       nextAction: row.nextAction, state: decision.state, ledgerState: Object.values(STATE).includes(row.ledgerStateRaw) ? row.ledgerStateRaw : null,
       ledgerStateRaw: row.ledgerStateRaw, basis: decision.basis, rule: decision.rule, reason: decision.reason, needsCheck: decision.needsCheck, badges: decision.badges,
       latestReport: reports.value.findLast(r => r.state !== REPORT.NOTE) ?? null, latestNote: reports.value.findLast(r => r.state === REPORT.NOTE) ?? null,
@@ -105,10 +111,20 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
       waiter:{alive:heartbeatAlive(taskSources.heartbeat,lead,+now)},
       leadWorking:leadAgent({row,state:state.value,lead,leadHerdr,herdr})?.agent_status===STATUS.WORKING,
       // 台帳または片付け完了（規則 10d）で完了し、記録どおりの workspace が残っているタスクだけ閉じられる
-      canClose: (row.ledgerStateRaw === STATE.DONE || decision.rule === '10d') && decision.canFocus, panes: herdr.ok ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
-    if(check!==null)checkTasks.push({id:row.id,draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
-      stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),reportsReadable:reports.errors.length===0,currentRequest:current,currentReport,latestReport:card.latestReport,reports:reports.value,
-      asks:questions.asks,askFiles:(taskSources.checkAsks??(taskSources.asks?.kind==='list'?taskSources.asks.files:[])).map(file=>({number:Number.parseInt(file.name),readable:askUsable(file.source)})),records:taskSources.records??[],reportText:taskSources.report?.text??null,stateText:taskSources.state?.text??null,briefText:taskSources.brief?.text??null});
+      canClose: (row.ledgerStateRaw === STATE.DONE || decision.rule === '10d') && decision.canFocus, panes: herdr.ok && row.workspace ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
+    if(check!==null){
+      // 表示の5件制限を適用せず、現在の依頼の状態報告をすべて含める。
+      const inspectPrs = check.prFacts && decision.rule === '10c';
+      const texts = inspectPrs ? reports.value
+        .filter(r=>r.request===current && (r.state!==REPORT.NOTE || r===latest))
+        .reverse().map(r=>r.text) : [];
+      const refs = inspectPrs ? collectPrSources(row.prs,texts.join('\n'),prRepos,prMarks)
+        : {prUrls:[],unresolvedPr:false};
+      checkTasks.push({id:row.id,...refs,cancel:state.value?.phase===PHASE.CANCEL,
+        draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
+        stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),reportsReadable:reports.errors.length===0,currentRequest:current,currentReport,latestReport:card.latestReport,reports:reports.value,
+        asks:questions.asks,askFiles:(taskSources.checkAsks??(taskSources.asks?.kind==='list'?taskSources.asks.files:[])).map(file=>({number:Number.parseInt(file.name),readable:askUsable(file.source)})),records:taskSources.records??[],reportText:taskSources.report?.text??null,stateText:taskSources.state?.text??null,briefText:taskSources.brief?.text??null});
+    }
     if (decision.column === COLUMN.DRAFTS) board.drafts.push(card);
     else board.columns.find(c => c.key === decision.column).cards.push(card);
   }
@@ -154,8 +170,12 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
   }
   if(board.slack?.ok===false)board.alerts.push({level:'warn',message:'Slack の記録を読めません: '+board.slack.reason});
   if(check!==null){
-    try{board.checks=runChecks({now,limits:check.limits,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
+    try{board.checks=runChecks({now,limits:check.limits,prFacts:check.prFacts,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
     catch(error){board.checks=[checkError('検査を処理できません: '+error.message)];}
+    if(check.onWaitIdleUrls){
+      const candidates=new Set(board.checks.filter(row=>row.kind==='wait-idle').map(row=>row.id));
+      check.onWaitIdleUrls([...new Set(checkTasks.filter(task=>candidates.has(task.id)).flatMap(task=>task.prUrls))]);
+    }
     const lines=board.checks.filter(row=>row.kind!=='unreadable'||row.id==='inbox'),limit=check.limits?.bandLines??CHECK.bandLines,visible=lines.length>limit?Math.max(0,limit-1):limit;
     for(const row of lines.slice(0,visible))board.alerts.push({level:['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind)?'error':'warn',message:`見落としの検査: ${row.id} ${row.message}`});
     if(lines.length>limit)board.alerts.push({level:lines.slice(visible).some(row=>['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind))?'error':'warn',message:`見落としの検査: ほか ${lines.length-visible} 件`});

@@ -1,6 +1,6 @@
 import {prParts} from './pr.js';
 
-export function buildPrQuery(urls) {
+function queryFields(urls) {
   const variables={}, declarations=[], fields=[];
   urls.forEach((url,i)=>{
     const parts=prParts(url);
@@ -9,6 +9,17 @@ export function buildPrQuery(urls) {
     declarations.push(`$o${i}:String!,$r${i}:String!,$n${i}:Int!`);
     fields.push(`p${i}:repository(owner:$o${i},name:$r${i}){pullRequest(number:$n${i}){...f}}`);
   });
+  return {variables,declarations,fields};
+}
+
+export function buildPrFactsQuery(urls) {
+  const {variables,declarations,fields}=queryFields(urls);
+  return {variables,query:`query(${declarations.join(',')}){rateLimit{cost remaining resetAt} ${fields.join(' ')}}
+fragment f on PullRequest{state viewerDidAuthor}`};
+}
+
+export function buildPrQuery(urls) {
+  const {variables,declarations,fields}=queryFields(urls);
   return {variables,query:`query(${declarations.join(',')}){rateLimit{cost remaining resetAt} ${fields.join(' ')}}
 fragment f on PullRequest{
  state isDraft mergeable
@@ -41,7 +52,20 @@ function normalize(pr) {
   }
   return {state,draft:pr.isDraft,coderabbit,copilot,ci,conflict,botThreads,humanThreads,threadsTruncated:pr.reviewThreads.totalCount>threads.length};
 }
-export function parsePrResponse({stdout='',stderr='',exitCode},urls) {
+export function parsePrResponse(raw,urls) {
+  return parseResponse(raw,urls,normalize);
+}
+
+export function parsePrFactsResponse(raw,urls) {
+  const {results,problem}=parseResponse(raw,urls,pr=>{
+    if(typeof pr.viewerDidAuthor!=='boolean'||typeof pr.state!=='string')throw new Error(interpret);
+    return {state:enumValue(pr.state,{OPEN:'open',MERGED:'merged',CLOSED:'closed'}),mine:pr.viewerDidAuthor};
+  });
+  if(problem && ![...results.values()].some(result=>result.status))return null;
+  return new Map(urls.map(url=>[url,results.get(url).status??null]));
+}
+
+function parseResponse({stdout='',stderr='',exitCode},urls,decode) {
   const results=new Map();let body,parsed=false;
   try{body=JSON.parse(stdout);parsed=true;}catch{}
   if(body?.data&&typeof body.data==='object'&&!Array.isArray(body.data)){
@@ -49,7 +73,7 @@ export function parsePrResponse({stdout='',stderr='',exitCode},urls) {
     urls.forEach((url,i)=>{
       const alias='p'+i, pr=body.data[alias]?.pullRequest;
       if(!pr||errors.some(e=>e.path?.[0]===alias)){results.set(url,{error:'PR が見つからないか、権限がありません'});return;}
-      try{results.set(url,{status:normalize(pr)});}catch{results.set(url,{error:interpret});}
+      try{results.set(url,{status:decode(pr)});}catch{results.set(url,{error:interpret});}
     });
     const global=errors.filter(e=>!Array.isArray(e.path)||!e.path.length);
     const rate=body.data.rateLimit;

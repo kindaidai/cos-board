@@ -1,7 +1,7 @@
 import {COLUMN,LIMITS,REPORT} from '../contract.js';
 import {parseReportLog} from '../parse/report-log.js';
 
-const visible=new Set([COLUMN.WORKING,COLUMN.USER,COLUMN.EXTERNAL,COLUMN.LOST]);
+const visible=new Set([COLUMN.WORKING,COLUMN.USER,COLUMN.EXTERNAL,COLUMN.RESIDENT,COLUMN.LOST]);
 const states={working:'claude','need-user':'you','need-external':'external',done:'done'};
 const iso=ms=>new Date(ms).toISOString();
 

@@ -9,7 +9,7 @@ function applyOverlay(original, {state, reports, asks, currentRequest, now}) {
   const references = referencedAsks(report);
   const live = report?.state === REPORT.USER && (!references.length ||
     references.some(n => !asks.some(a => a.number === n && a.answered)));
-  if ([COLUMN.WORKING, COLUMN.EXTERNAL].includes(original.column) && pending.length) {
+  if ([COLUMN.WORKING, COLUMN.EXTERNAL, COLUMN.RESIDENT].includes(original.column) && pending.length) {
     return {...original, state:STATE.USER, column:COLUMN.USER, basis:'ask', rule:'11',
       reason:`未回答の問いがある（${pending.map(a=>'ask/'+a.number).join('、')}）。もとの判定: 規則 ${original.rule}（${original.reason}）`};
   }

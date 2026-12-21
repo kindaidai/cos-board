@@ -9,7 +9,7 @@ export const checkError=reason=>({kind:'check-error',id:'-',message:cleanCheck(r
  * @param {import('../contract.js').CheckInput} input
  * @returns {import('../contract.js').CheckRow[]}
  */
-export function runChecks({now,limits={},ledger,herdr,tasks=[],cosRecords=[],slack=null,extras}) {
+export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecords=[],slack=null,extras}) {
  const threshold={...CHECK,...limits},result=[],age=at=>Number(now)-Date.parse(at);
  const add=(kind,id,message)=>result.push({kind,id,message});
  for(const [name,value] of Object.entries(extras??{}))if(name!=='inbox'&&value?.ok===false)result.push(checkError(`${name}: ${value.reason}`));
@@ -40,6 +40,15 @@ export function runChecks({now,limits={},ledger,herdr,tasks=[],cosRecords=[],sla
    ['ledger-not-done','10d',REPORT.DONE,threshold.ledgerNotDoneMs,'片付け完了後も台帳が完了になっていません'],
    ['stalled','14',REPORT.WORKING,threshold.stalledMs,'pane が止まったまま working の報告が古くなっています'],
   ])if(task.rule===rule&&report?.state===state&&age(report.at)>ms)add(kind,task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、${message}`);
+  if(prFacts && task.rule==='10c' && !task.cancel && report?.state===REPORT.EXTERNAL && age(report.at)>threshold.waitIdleMs){
+   const facts=task.prUrls.map(url=>prFacts.get(url));
+   if(!facts.some(fact=>fact?.state==='open' && fact.mine)){
+    const action=task.unresolvedPr || facts.includes(undefined)
+     ? 'PR の状態を読めないものがあるので、open の自分の PR が無いことを確かめてから閉じます'
+     : '閉じる前の片付けがまだなら送り、済んでいれば残りを台帳に控えて閉じます';
+    add('wait-idle',task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、待つだけになっています。${action}`);
+   }
+  }
   if(!task.draft&&VALID_WORKSPACE.test(task.workspace??'')&&herdr.ok&&!herdr.workspacesPartial&&task.workspacePresent===false)add('workspace-missing',task.id,'記録された workspace が Herdr にありません');
  }
  if(inbox&&(!inbox.ok||inbox.unreadable))add('unreadable','inbox','受け箱の一覧または写しを読めません');

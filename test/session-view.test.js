@@ -26,6 +26,7 @@ test('手動確認用データはサーバーの契約を満たし、行と台�
   assert.ok(rows.some(c=>c.chip.check));
   assert.ok(rows.some(c=>c.motion==='running'));
   assert.ok(rows.some(c=>c.motion==='quiet'));
+  assert.ok(rows.some(c=>c.motion==='resident'));
 });
 
 test('札・集計・対象外と入力の保持',()=>{
@@ -186,4 +187,17 @@ test('見た目の確認用に濃い帯、窓外、未報告、短い待ちと�
   const waits=tasks.flatMap(task=>task.segments).filter(s=>s.state==='you');
   assert.ok(waits.some(s=>Date.parse(s.to)-Date.parse(s.from)===1000));
   assert.ok(waits.some(s=>Date.parse(s.to)-Date.parse(s.from)>3600000));
+});
+
+test('常駐の札と件数を外部待ちから分け、0件なら省く',()=>{
+  const v=sessionsView(board({external:[task('E')],resident:[task('A')]}));
+  assert.match(v.summary,/外部待ち 1 · 常駐 1/);
+  const row=v.rows.find(r=>r.id==='A');
+  assert.deepEqual([row.motion,row.chip.tone,row.chip.label],['resident','resident','常駐 · 見張り中']);
+  assert.doesNotMatch(sessionsView(board({external:[task('E')]})).summary,/常駐/);
+});
+
+test('5bは場所を閉、札を常駐 · 眠り中とする',()=>{
+  const [row]=sessionsView(board({resident:[task('S',{rule:'5b'})]})).rows;
+  assert.deepEqual([row.place,row.chip.label],['閉','常駐 · 眠り中']);
 });

@@ -8,17 +8,23 @@ export function prFromUrl(url) {
   const match=typeof url==='string' && urlPattern.exec(url);
   return match ? {label:`${match[2]}#${match[3]}`,url} : null;
 }
-/** @returns {{label:string,url:string}[]} */
-export function prsFromSources(refs=[],text='',repos={}, {first=[],last=[]}={}) {
+export function collectPrSources(refs=[],text='',repos={}, {first=[],last=[]}={}) {
   const urls=new Set(first.filter(url=>prFromUrl(url)));
+  let unresolvedPr=false;
   for(const ref of refs) {
     const match=/^([^#\s]+)#([1-9]\d{0,6})$/.exec(ref);
     const base=match && Object.hasOwn(repos,match[1]) && repos[match[1]];
     if(validPrBase(base))urls.add(base+match[2]);
+    else if(match)unresolvedPr=true;
   }
   for(const match of (text??'').matchAll(reportPattern))urls.add(match[1]);
   for(const url of last)if(prFromUrl(url))urls.add(url);
-  return [...urls].slice(0,5).map(prFromUrl);
+  return {prUrls:[...urls],unresolvedPr};
+}
+
+/** @returns {{label:string,url:string}[]} */
+export function prsFromSources(refs,text,repos,marks) {
+  return collectPrSources(refs,text,repos,marks).prUrls.slice(0,5).map(prFromUrl);
 }
 
 export function prParts(url) {
