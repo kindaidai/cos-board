@@ -6,7 +6,7 @@ const validDelivery = value => Object.values(DELIVERY).includes(value) || cancel
 
 export function parseTaskState(text) {
   const errors = [];
-  const workspaceText = /^- workspace:\s*(.+)$/m.exec(text)?.[1];
+  const workspaceText = /^- workspace:\s*(.+)$/m.exec(text)?.[1]?.trim();
   const closed = workspaceText === '（閉じた）';
   const workspace = closed || workspaceText === '（未作成）' ? '' : /^([A-Za-z0-9]+)(?:（|\s|$)/.exec(workspaceText ?? '')?.[1];
   const leadText = /^- 主担当:\s*(.+)$/m.exec(text)?.[1];

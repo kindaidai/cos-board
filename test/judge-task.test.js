@@ -317,10 +317,23 @@ test('常駐の値は同じ行の空白だけを読み飛ばす',()=>{
   }
 });
 
-test('記録の同じ列数・送達の別表を除き、空行後の追記だけを拾う',()=>{
-  const {value}=parseTaskState(fixture('state.md')+'## 記録\n| ID | 内容 | 状態 | 日時 |\n'+
-    '| :--- | --- | ---: | --- |\n| 9 | 他 | 送信済み | 昨日 |\n| 10 | 他 | 受領済み | 今日 |\n\n| 2 | 次 | 送信済み | 今日 |');
-  assert.deepEqual(value.requests.map(r=>r.number),[1,2]);
+for(const divider of ['| :--- | --- | ---: | --- |','| - | - | - | - |','-- | :-- | --: | --','--- | --- | --- | ---']){
+  test('記録の別表を除き、空行後の追記だけを拾う '+divider,()=>{
+    const {value}=parseTaskState(fixture('state.md')+'## 記録\n| ID | 内容 | 状態 | 日時 |\n'+
+      divider+'\n| 9 | 他 | 送信済み | 昨日 |\n| 10 | 他 | 受領済み | 今日 |\n\n| 2 | 次 | 送信済み | 今日 |');
+    assert.deepEqual(value.requests.map(r=>r.number),[1,2]);
+  });
+}
+
+test('依頼の表では短い区切り行を認めない',()=>{
+  assert.equal(parseTaskState('## 依頼\n| 番号 | 送達 |\n| -- | -- |\n| 1 | 送信済み |').value.requestsTrusted,false);
+});
+
+test('workspaceの行末に空白が2個あっても閉じた・未作成・IDを判定する',()=>{
+  for(const [raw,id,closed] of [['（閉じた）','',true],['（未作成）','',false],['w1AV','w1AV',false]]){
+    const {value}=parseTaskState(fixture('state.md').replace(/^- workspace:.+$/m,'- workspace: '+raw+'  '));
+    assert.deepEqual([value.workspace,value.closed,value.structureTrusted],[id,closed,true],raw);
+  }
 });
 
 function sleeping(){

@@ -40,7 +40,9 @@ export function readTable(text, heading, required, {allowInterleavedText = false
       if (!lines[i].trimStart().startsWith('|')) continue;
       const values = cells(lines[i]);
       // 別の表は見出しから連続する最終行まで読み飛ばす。
-      if (lines[i + 1]?.trimStart().startsWith('|') && separator(cells(lines[i + 1]))) {
+      const next = lines[i + 1];
+      if (next?.includes('|') && cells(next).every(s => /^:?-+:?$/.test(s))) {
+        i++;
         while (lines[i + 1]?.trimStart().startsWith('|')) i++;
         continue;
       }

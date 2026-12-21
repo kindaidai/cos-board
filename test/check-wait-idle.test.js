@@ -42,6 +42,7 @@ test('CLIは台帳の略記を解決し、候補だけを1回取得して0600で
  await writeFile(f.log,report('','working'));
  assert.doesNotMatch(f.cli().stdout,/wait-idle|check-error/);
  assert.deepEqual(await readCalls(f.calls),[]);
+ await assert.rejects(stat(f.cache),{code:'ENOENT'});
  await writeFile(f.log,report());
  for(let i=0;i<2;i++){
   const result=f.cli();assert.equal(result.status,0,result.stdout);
@@ -105,6 +106,31 @@ test('表外の新しい依頼への報告がなければ古い報告で常駐�
  assert.equal((await f.run()).stdout,'');
 });
 
+test('Bだけが候補の回を挟んでも、gh失敗時にAの控えでwait-idleを抑える',async t=>{
+ const f=await setup(t),other=base+'43';
+ await writeFile(f.log,report(url+' '+other));
+ await f.run({gh:async()=>response(mine,mine)});
+ assert.deepEqual(Object.keys(JSON.parse(await readFile(f.cache)).facts),[url,other]);
+ await writeFile(f.log,report(other));
+ assert.equal((await f.run({gh:async()=>response(mine)})).code,0);
+ await writeFile(f.log,report(url));
+ let query;
+ const result=await f.run({now:()=>now+600001,gh:async body=>{query=body;throw Error('offline');}});
+ assert.equal(query.variables.n0,42);
+ assert.doesNotMatch(result.stdout,/wait-idle|check-error/);
+});
+
+test('PR控えは取得から7日ちょうどまで保存し、1ms超えたら除く',async t=>{
+ const f=await setup(t);
+ await writeFile(f.log,report(url));
+ await f.run({gh:async()=>response(mine)});
+ const week=7*86400000;
+ for(const offset of [week,week+1]){
+  await f.run({now:()=>now+offset,gh:async()=>({kind:'timeout'})});
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(f.cache)).facts),offset===week?[url]:[]);
+ }
+});
+
 test('10分超で再取得し、全体失敗では古い値を維持し部分失敗だけ消す',async t=>{
  const f=await setup(t);await writeFile(f.log,report(url+' '+base+'43'));
  const merged={state:'MERGED',viewerDidAuthor:false};
@@ -156,7 +182,9 @@ test('一度の問い合わせは50件までで、個別エラーと不正な形
  assert.equal(query.variables.n49,50);
  assert.equal(query.variables.n50,undefined);
  assert.deepEqual([...values.keys()],urls.slice(2,50));
- assert.deepEqual(facts.snapshot([urls[2]]).facts,{[urls[2]]:{state:'open',mine:true,at:new Date(now).toISOString()}});
+ const saved=facts.snapshot(now).facts;
+ assert.deepEqual(Object.keys(saved),urls.slice(2,50));
+ assert.deepEqual(saved[urls[2]],{state:'open',mine:true,at:new Date(now).toISOString()});
 });
 
 test('閉じた常駐はworkspaceやpaneに結び付けず検査行を出さない',async t=>{
@@ -241,4 +269,13 @@ test('全体のエラーが添えられた終了1でも読めたPRを残す',asy
  const body={data:{p0:{pullRequest:mine}},errors:[{message:'partial'}]};
  const r=await f.run({gh:async()=>({exitCode:1,stdout:JSON.stringify(body)})});
  assert.equal(r.code,0,r.stdout);
+});
+test('GitHubを読めない間の古い控えは6時間まで使い、それを超えたopenとclosedは状態不明にする',async()=>{
+ const {createPrFacts}=await import('../src/check/pr-facts.js');
+ const base=Date.parse('2026-12-01T00:00:00Z'),at=new Date(base).toISOString();
+ const urls=['open','closed','merged'].map((_,i)=>`https://github.com/example/demo/pull/${i+1}`);
+ const facts=new Map(urls.map((url,i)=>[url,{state:['open','closed','merged'][i],mine:true,at}]));
+ const read=async ms=>[...(await createPrFacts(facts,async()=>{throw Error('timeout');}).read(urls,new Date(base+ms))).keys()];
+ assert.deepEqual(await read(6*3600000),urls);
+ assert.deepEqual(await read(6*3600000+1),[urls[2]]);
 });

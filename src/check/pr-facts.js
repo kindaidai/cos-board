@@ -38,8 +38,14 @@ export function createPrFacts(facts,gh){
      else facts.delete(url);
     }
    }
-   return new Map(selected(urls).map(([url,{state,mine}])=>[url,{state,mine}]));
+   // 読めない間に古くなりすぎた控えは、状態不明として扱う。マージ済みは変わらないので使い続ける。
+   return new Map(selected(urls)
+    .filter(([,fact])=>fact.state==='merged' || Number(now)-Date.parse(fact.at)<=CHECK.prFactsMaxAgeMs)
+    .map(([url,{state,mine}])=>[url,{state,mine}]));
   },
-  snapshot:urls=>({version:1,facts:Object.fromEntries(selected(urls))}),
+  snapshot(now){
+   const cutoff=Number(now)-CHECK.prFactsRetentionMs;
+   return {version:1,facts:Object.fromEntries([...facts].filter(([,fact])=>Date.parse(fact.at)>=cutoff))};
+  },
  };
 }

@@ -60,7 +60,7 @@ export async function runCheck(options,{
   await createEventStore(stateDir,{cosRoot:options.cosRoot});
   const root=await eventDirectory(stateDir,options.cosRoot);
   if(cache && urls.length){
-   try{await writeCache(root,'check-pr',cache.snapshot(urls));}
+   try{await writeCache(root,'check-pr',cache.snapshot(now()));}
    catch{} // 控えが書けなくても検査は有効。次回取り直す。
   }
   await writeJson(root,'check-last',{version:1,at:new Date(now()).toISOString(),lines:rows.length});

@@ -1,7 +1,7 @@
 /** @typedef {{entries:()=>Map<string,string>,save:(keys:Map<string,string>)=>Promise<void>}} NotifiedStore */
 import {prFromUrl} from './parse/pr.js';
 import {VALID_TICKET_KEY,validTicketBase} from './parse/ticket.js';
-export const CHECK=Object.freeze({watchDeadMs:300000,slackWatchStaleMs:300000,checkGapMs:180000,cleanupUnsentMs:600000,ledgerNotDoneMs:120000,stalledMs:1800000,waitIdleMs:3600000,prFactsTtlMs:600000,prFactsTimeoutMs:5000,ackNotAppliedMs:900000,slackUnreportedMs:120000,slackUnroutedMs:300000,slackWindowMs:86400000,batchPendingMs:600000,bandLines:6,extrasCacheMs:10000});
+export const CHECK=Object.freeze({watchDeadMs:300000,slackWatchStaleMs:300000,checkGapMs:180000,cleanupUnsentMs:600000,ledgerNotDoneMs:120000,stalledMs:1800000,waitIdleMs:3600000,prFactsTtlMs:600000,prFactsMaxAgeMs:6*3600000,prFactsRetentionMs:7*86400000,prFactsTimeoutMs:5000,ackNotAppliedMs:900000,slackUnreportedMs:120000,slackUnroutedMs:300000,slackWindowMs:86400000,batchPendingMs:600000,bandLines:6,extrasCacheMs:10000});
 export const CHECK_KINDS=Object.freeze(['check-error','watch-dead','slack-watch-stale','check-gap','unreadable','batch-pending','id-reused','need-user-no-ask','cleanup-unsent','ledger-not-done','workspace-missing','stalled','wait-idle','inbox-pending','ack-not-applied','slack-unreported','slack-unrouted']);
 export const SLACK_HEARTBEAT=Object.freeze(['tasks','slack-mention-watch','watch','last_checked.txt']);
 /** @typedef {{kind:'check-error'|'watch-dead'|'slack-watch-stale'|'check-gap'|'unreadable'|'batch-pending'|'id-reused'|'need-user-no-ask'|'cleanup-unsent'|'ledger-not-done'|'workspace-missing'|'stalled'|'wait-idle'|'inbox-pending'|'ack-not-applied'|'slack-unreported'|'slack-unrouted',id:string,message:string}} CheckRow */
