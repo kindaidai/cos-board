@@ -151,3 +151,27 @@ test('inbox-pending は ack-not-applied の直前に並ぶ',()=>{
  s.extras.inbox={ok:true,unreadable:false,items:[{key:'jp',name:'20261201T010000Z-request.md',title:'確認',kind:'failed'}]};
  assert.deepEqual(kinds(s),[['inbox-pending','jp'],['ack-not-applied','cos']]);
 });
+
+test('wait-idleはPR判定ありで中止予定を除く10cの60分超だけ',()=>{
+ const t=task({rule:'10c',currentReport:report('need-external',3600001),prUrls:[],cancel:false});
+ const s=withTask(t);
+ assert.deepEqual(run(s),[]);
+ assert.deepEqual(run({...s,prFacts:null}),[]);
+ s.prFacts=new Map();
+ assert.deepEqual(kinds(s),[['wait-idle','DEMO-101']]);
+ for(const patch of [{cancel:true},{rule:'11'},{rule:'10i'},{currentReport:report('need-external',3600000)},{currentReport:report('done',3600001)},{currentReport:null},{rule:'10i',currentReport:report('done',3600001)}]){
+  assert.deepEqual(run({...s,tasks:[{...t,...patch}]}),[]);
+ }
+});
+
+test('自分のopenを優先し、他人・merged・closedと未取得を区別する',()=>{
+ const s=withTask(task({rule:'10c',currentReport:report('need-external',3660000),prUrls:['a','b']}));
+ s.prFacts=new Map([['b',{state:'open',mine:true}]]);
+ assert.deepEqual(run(s),[]);
+ s.prFacts.set('b',{state:'merged',mine:true});
+ assert.match(run(s)[0].message,/PR の状態を読めない/);
+ for(const fact of [{state:'open',mine:false},{state:'merged',mine:true},{state:'closed',mine:true}]){
+  s.prFacts.set('a',fact);
+  assert.equal(run(s)[0].message,'依頼 1 の報告から 61 分、待つだけになっています。閉じる前の片付けがまだなら送り、済んでいれば残りを台帳に控えて閉じます');
+ }
+});

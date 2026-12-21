@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseLedger } from '../src/parse/ledger.js';
 import { parseTaskState } from '../src/parse/task-state.js';
+import { currentRequest } from '../src/judge/current-request.js';
 import { parseReportLog } from '../src/parse/report-log.js';
 import { parseHerdr } from '../src/parse/herdr.js';
 const judge = await import('../src/judge/judge-task.js').catch(() => null);
@@ -232,4 +233,149 @@ test('中止予定でも未送信の依頼があれば10e、片付けの依頼�
   assert.equal(run(d).rule, '10e');
   const c = input(); c.state.phase = '中止予定'; cleanup(c);
   assert.equal(run(c).rule, '10d');
+});
+
+test('常駐の印は「はい」とその注記だけを受け付ける',()=>{
+  for(const value of ['', 'いいえ','yes','はいです','はい','はい（夜間）','はい 注記']){
+    const parsed=parseTaskState((value?'- 常駐: '+value+'\n':'')+fixture('state.md'));
+    assert.deepEqual(parsed.errors,[]);
+    assert.equal(parsed.value.resident,['はい','はい（夜間）','はい 注記'].includes(value));
+  }
+});
+
+test('記録の後ろの依頼52〜55を読み、現在の依頼を55にする',()=>{
+  const base=fixture('state.md').replace('| 1 |','| 51 |');
+  const {value,errors}=parseTaskState(base+'## 記録\n作業の履歴\n'+
+    '| 52 | 調査 | 送信済み | 16:00 |\n| 53 | 確認 | 受領済み | 16:10 |\n'+
+    '| 54 | 再調査 | 取り消し（不要） | 16:20 |\n| 55 | 修正 | 送信済み | 16:30 |');
+  assert.equal(currentRequest(value),55);
+  assert.deepEqual(value.requests.map(r=>r.number),[51,52,53,54,55]);
+  assert.equal(value.requests[3].reason,'不要');
+  assert.deepEqual(errors,[]);
+});
+
+test('依頼表の中外で重複した番号は両方の行でエラーにする',()=>{
+  const base=fixture('state.md'),line=base.trimEnd().split('\n').length;
+  const {value,errors}=parseTaskState(base+'## 記録\n| 1 | 再送 | 送信済み | 16:00 |\n| 2 | 次 | 受領済み | 16:10 |');
+  assert.deepEqual(errors.map(e=>[e.scope,e.line]),[['requests',line],['requests',line+2]]);
+  assert.deepEqual(value.requests.map(r=>r.number),[2]);
+  assert.equal(value.requestsTrusted,false);
+  assert.equal(run({...input(),state:value}).rule,'10a');
+});
+
+test('表外の受領済み依頼より古い不明な送達は警告にとどめる',()=>{
+  const {value,errors}=parseTaskState(fixture('state.md')+'| 2 | 古い | 不明 | |\n## 記録\n| 3 | 次 | 受領済み | |');
+  assert.deepEqual(errors.map(e=>e.scope),['request-warning']);
+  assert.equal(value.requestWarnings,1);
+  assert.equal(currentRequest(value),3);
+});
+
+test('記録の別表や番号の不正な行は警告なしで無視し、台帳は節内だけを読む',()=>{
+  const base=fixture('state.md');
+  assert.deepEqual(parseTaskState(base+'## 記録\n| 2 | 送信済み |\n| 3 | a | 記録 | b |\n| 0 | a | 受領済み | b |\n'),parseTaskState(base));
+  const ledger='## 進行中\n| ID | 状態 |\n| --- | --- |\n| DEMO-1 | 作業中 |\n';
+  assert.deepEqual(parseLedger(ledger+'## 記録\n| DEMO-2 | 完了 |'),parseLedger(ledger));
+});
+
+test('節外の依頼も各送達とエスケープした区切りを表内と同じに読む',()=>{
+  const base=fixture('state.md');
+  for(const delivery of ['送信済み','受領済み','送信中','未送信','取り消し','取り消し（不要）']){
+    const row='| 2 | a\\|b | '+delivery+' | c |';
+    assert.deepEqual(parseTaskState(base+'# 記録\n'+row),parseTaskState(base+row));
+  }
+});
+
+test('常駐の見張りは10i、未回答なら11で常駐の札を付ける',()=>{
+  for(const state of ['need-external','done']){
+    const d=input();d.state.resident=true;d.reports.value[0].state=state;
+    const r=run(d);
+    assert.deepEqual([r.rule,r.column,r.state,r.basis,r.badges],['10i','resident','外部待ち','report',[]]);
+    d.asks=[{number:1,answered:false}];
+    const pending=run(d);
+    assert.deepEqual([pending.rule,pending.column,pending.badges],['11','your-turn',['常駐']]);
+  }
+});
+
+test('常駐でも片付け・中止・未送信・paneと作業報告の規則を優先する',()=>{
+  for(const [rule,change] of [
+    ['10d',cleanup],['10h',d=>d.state.phase='中止予定'],
+    ['10e',d=>d.state.requests.push({number:2,delivery:'未送信'})],
+    ['10c',d=>{cleanup(d);d.reports.value[0].state='need-external';}],
+    ['10c',d=>{d.state.phase='中止予定';d.reports.value[0].state='need-external';}],
+    ['9',d=>d.herdr.agents[0].agent_status='working'],['8',d=>d.herdr.agents[0].agent_status='blocked'],
+    ['14',d=>d.reports.value[0].state='working'],['10b',d=>d.reports.value[0].state='need-user'],
+    ['10f',d=>d.reports.value=[]],
+  ]){
+    const d=input();d.state.resident=true;change(d);
+    const r=run(d);assert.equal(r.rule,rule);assert.equal(r.badges.filter(b=>b==='常駐').length,1);
+  }
+});
+
+test('常駐の値は同じ行の空白だけを読み飛ばす',()=>{
+  for(const gap of ['\n',' \r\n','\t　']){
+    assert.equal(parseTaskState('- 常駐:'+gap+'はい\n'+fixture('state.md')).value.resident,gap==='\t　');
+  }
+});
+
+for(const divider of ['| :--- | --- | ---: | --- |','| - | - | - | - |','-- | :-- | --: | --','--- | --- | --- | ---']){
+  test('記録の別表を除き、空行後の追記だけを拾う '+divider,()=>{
+    const {value}=parseTaskState(fixture('state.md')+'## 記録\n| ID | 内容 | 状態 | 日時 |\n'+
+      divider+'\n| 9 | 他 | 送信済み | 昨日 |\n| 10 | 他 | 受領済み | 今日 |\n\n| 2 | 次 | 送信済み | 今日 |');
+    assert.deepEqual(value.requests.map(r=>r.number),[1,2]);
+  });
+}
+
+test('依頼の表では短い区切り行を認めない',()=>{
+  assert.equal(parseTaskState('## 依頼\n| 番号 | 送達 |\n| -- | -- |\n| 1 | 送信済み |').value.requestsTrusted,false);
+});
+
+test('workspaceの行末に空白が2個あっても閉じた・未作成・IDを判定する',()=>{
+  for(const [raw,id,closed] of [['（閉じた）','',true],['（未作成）','',false],['w1AV','w1AV',false]]){
+    const {value}=parseTaskState(fixture('state.md').replace(/^- workspace:.+$/m,'- workspace: '+raw+'  '));
+    assert.deepEqual([value.workspace,value.closed,value.structureTrusted],[id,closed,true],raw);
+  }
+});
+
+function sleeping(){
+  const d=input();
+  d.row=parseLedger(fixture('ledger.md').replace('w1BB','（閉じた）')).value.rows[0];
+  d.state=parseTaskState('- 常駐: はい\n'+fixture('state.md').replace(/^- workspace:.+$/m,'- workspace: （閉じた）')).value;
+  cleanup(d);
+  return d;
+}
+
+test('閉じたworkspaceは空IDとclosedにし、未作成との不一致は3',()=>{
+  const d=sleeping();
+  for(const source of [d.row,d.state])assert.deepEqual([source.workspace,source.closed],['',true]);
+  for(const source of [input().row,input().state])assert.equal(source.closed,false);
+  assert.equal(d.state.structureTrusted,true);
+  d.state=parseTaskState(fixture('state.md').replace(/^- workspace:.+$/m,'- workspace: （未作成）')).value;
+  assert.equal(run(d).rule,'3');
+});
+
+test('眠る常駐は片付けdoneでも5b、未回答は11、Herdr失敗は0、完了と中止は4、通常は5a',()=>{
+  const d=sleeping(),r=run(d);
+  assert.deepEqual([r.rule,r.state,r.column,r.basis,r.needsCheck,r.canFocus],['5b','外部待ち','resident','ledger',null,false]);
+  const pending=run({...d,asks:[{number:1,answered:false}]});
+  assert.deepEqual([pending.rule,pending.column,pending.badges],['11','your-turn',['常駐']]);
+  assert.equal(run({...d,herdr:{ok:false}}).rule,'0');
+  assert.equal(run({...d,row:{...d.row,ledgerStateRaw:'完了'}}).rule,'4');
+  assert.equal(run({...d,state:{...d.state,phase:'中止予定'}}).rule,'4');
+  d.state.resident=false;
+  assert.equal(run(d).rule,'5a');
+});
+
+test('5bは未送信・送信中や依頼・報告の読み取り失敗でも常駐列で要確認',()=>{
+  for(const delivery of ['未送信','送信中']){
+    const d=sleeping();
+    d.state.requests.push({number:2,delivery});
+    const r=run(d);
+    assert.deepEqual([r.column,r.needsCheck,r.badges],['resident','閉じて眠っている常駐に未送信の依頼がある（起こして送る）',['未送信の依頼あり']]);
+  }
+  const d=sleeping();
+  d.state.requestsTrusted=false;
+  assert.equal(run(d).needsCheck,'依頼の表または報告を解釈できない');
+  d.state.requestsTrusted=true;
+  d.reports.errors.push({});
+  assert.equal(run(d).needsCheck,'依頼の表または報告を解釈できない');
 });

@@ -114,3 +114,7 @@ test('画面のタスクだけを選び、窓外の時刻を返さず入力を�
   assert.deepEqual(structuredClone({tasks,ids}),before);
   assert.deepEqual(buildTimeline({tasks:null,ids,now}).tasks,[]);
 });
+
+test('常駐も時間の帯に含める',()=>{
+  assert.deepEqual(timelineTaskIds({columns:[{key:'resident',cards:[{kind:'task',id:'A'}]}]}),['A']);
+});

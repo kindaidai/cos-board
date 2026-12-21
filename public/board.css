@@ -10,10 +10,10 @@ h1 span { font:600 22px "Hiragino Kaku Gothic ProN",sans-serif; letter-spacing:.
 .status { text-align:right; color:var(--muted); font-size:12px; }
 .status p { margin:3px 0; } #connection { color:var(--accent); font-weight:600; }
 main { padding:20px 24px 8px; }
-.board { display:grid; grid-template-columns:repeat(6,minmax(265px,1fr)); gap:14px; overflow-x:auto; padding:0 0 22px; align-items:start; }
+.board { display:grid; grid-template-columns:repeat(7,minmax(265px,1fr)); gap:14px; overflow-x:auto; padding:0 0 22px; align-items:start; }
 .column { min-width:0; border-top:3px solid var(--line); }
 .column.your-turn { border-top-color:#bd7a22; } .column.working { border-top-color:#386e61; }
-.column.external { border-top-color:#698099; } .column.lost { border-top-color:#a76355; }
+.column.external { border-top-color:#698099; } .column.resident { border-top-color:#8a7ba8; } .column.lost { border-top-color:#a76355; }
 .column-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0; padding:14px 4px; font-size:14px; font-weight:650; }
 .count { font:12px ui-monospace,monospace; background:var(--soft); color:var(--muted); padding:4px 8px; border-radius:4px; }
 .card { padding:17px; margin-bottom:12px; border:1px solid var(--line); border-radius:6px; background:var(--surface); overflow-wrap:anywhere; }
@@ -48,7 +48,7 @@ button:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
 footer { padding:8px 28px 24px; color:var(--muted); font-size:10px; } footer span { padding:0 7px; }
 [hidden] { display:none !important; }
 @media (prefers-color-scheme:dark) { :root { --bg:#161d1a; --surface:#202924; --ink:#e3e9e3; --muted:#9aaba0; --line:#3b4940; --soft:#2d3931; --accent:#9bcab6; --warn:#edb36e; --warn-bg:#3a2d1c; --error:#f1a295; --error-bg:#392420; } }
-@media (max-width:700px) { .masthead { align-items:flex-start; flex-direction:column; padding:22px 18px 16px; gap:14px; } .status { text-align:left; } main { padding:16px 14px; } .board { grid-template-columns:repeat(6,minmax(80vw,1fr)); } footer { padding:0 18px 20px; } }
+@media (max-width:700px) { .masthead { align-items:flex-start; flex-direction:column; padding:22px 18px 16px; gap:14px; } .status { text-align:left; } main { padding:16px 14px; } .board { grid-template-columns:repeat(7,minmax(80vw,1fr)); } footer { padding:0 18px 20px; } }
 #turns { margin-bottom:24px; padding:16px; border:1px solid var(--line); border-top:3px solid var(--warn); border-radius:6px; background:var(--surface); }
 .turn-heading { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .turn-heading h2 { font-size:18px; margin:0; }

@@ -134,14 +134,18 @@ test('+0900の状態報告をcos-eventsの鍵と同じUTC時刻で照合し、do
  result=await run(f,safeDeps(f));assert.equal(result.code,0,result.stdout);assert.equal(result.stdout,'');
  await writeFile(join(f.taskDir,'report.log'),taskReport('working','2026-12-01T09:49:00+0900','1796088188.247079'));result=await run(f,safeDeps(f));assert.match(result.stdout,/slack-unreported/);assert.match(result.stdout,/状態報告にありません/);assert.doesNotMatch(result.stdout,/slack-unrouted/);
 });
+function recentSlackItem(extra){
+ const at=new Date(Date.now()-20*60000).toISOString();
+ return slackItem({at,postedAt:at,...extra});
+}
 test('表示50件の外のSlackもCLIとAPIで一致し、null・空のrelatedも報告検査に含める',async t=>{
- const f=await taskFixture(t);const records=Array.from({length:53},(_,i)=>slackItem({id:`C0DEMO0001:1796088188.${String(i).padStart(6,'0')}`,url:`https://example.slack.com/archives/C0DEMO0001/p1796088188${String(i).padStart(6,'0')}`,related:i===51?null:i===52?[]:['DEMO-101']}));
+ const f=await taskFixture(t);const records=Array.from({length:53},(_,i)=>recentSlackItem({id:`C0DEMO0001:1796088188.${String(i).padStart(6,'0')}`,url:`https://example.slack.com/archives/C0DEMO0001/p1796088188${String(i).padStart(6,'0')}`,related:i===51?null:i===52?[]:['DEMO-101']}));
  const heartbeat=await writeSlack(f,records),url=await startBoard(t,f,['--slack-heartbeat',heartbeat]),board=await(await fetch(url+'/api/board')).json(),result=await cli(f,['--slack-heartbeat',heartbeat]);
  assert.equal(result.code,1,result.stderr);assert.equal(board.slack.items.length,50);assert.equal(board.slack.omitted,1);assert.equal(board.checks.filter(c=>c.kind==='slack-unreported').length,53);assert.equal(board.checks.filter(c=>c.kind==='slack-unrouted').length,51);assert.equal(result.stdout,linesOf(board));assert.doesNotMatch(result.stdout,/秘密/);
  assert.ok(board.alerts.some(a=>a.message.includes('ほか 99 件'))); // 104件のうち5行と「ほか」
 });
 test('保存済みの「見た」はCLIとボードの両方のSlack検査を消す',async t=>{
- const f=await taskFixture(t),record=slackItem(),heartbeat=await writeSlack(f,[record]);await mkdir(f.stateDir);await writeFile(join(f.stateDir,'slack-seen.json'),JSON.stringify({version:1,seen:{[record.id]:now.toISOString()}}));
+ const f=await taskFixture(t),record=recentSlackItem(),heartbeat=await writeSlack(f,[record]);await mkdir(f.stateDir);await writeFile(join(f.stateDir,'slack-seen.json'),JSON.stringify({version:1,seen:{[record.id]:new Date().toISOString()}}));
  const result=await cli(f,['--slack-heartbeat',heartbeat]);assert.equal(result.code,0,result.stdout);assert.equal(result.stdout,'');
  const url=await startBoard(t,f,['--slack-heartbeat',heartbeat]),board=await(await fetch(url+'/api/board')).json();assert.deepEqual(board.checks,[]);assert.equal(board.slack.items[0].seen,true);
 });
@@ -168,6 +172,7 @@ test('表示用に省いた古い参照先も存在を確かめ、検査のた�
 });
 test('深夜JSTの報告を前日のUTCキーで照合し、日をまたぐSlack投稿を検査する',async t=>{
  const f=await taskFixture(t),record=slackItem({at:'2026-11-30T15:02:00Z',postedAt:'2026-11-30T14:59:00Z',postedUntil:'2026-11-30T15:02:00Z'});f.slackHeartbeat=await writeSlack(f,[record]);
+ f.data.agents[0].agent_status='working'; // 日付をまたぐ照合に絞り、長時間の外部待ちを作らない
  await writeFile(join(f.taskDir,'report.log'),taskReport('need-external','2026-12-01T00:01:00+0900','1796088188.247079'));
  const sources=await readSources(f),board=buildBoard(sources,now,{check:{extras:await read(f)}}),result=await run(f);assert.equal(result.stdout,linesOf(board));assert.match(result.stdout,/^slack-unreported\t.*未確認/m);assert.doesNotMatch(result.stdout,/slack-unrouted/);
  const {parseReportLog}=await import('../src/parse/report-log.js'),{reportKey}=await import('../src/watch/items.js'),key=reportKey('DEMO-101',parseReportLog(sources.tasks['DEMO-101'].report.text).value[0]);assert.equal(key,'report:DEMO-101:1:2026-11-30T15:01:00.000Z');

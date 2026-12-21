@@ -129,7 +129,7 @@ export async function readSources({cosRoot, herdr, blockedWatch, screenCache, re
   const blocked = agents.ok ? parseHerdr(agents.stdout,'agents').value.filter(a=>a.agent_status==='blocked') : [];
   screenCache?.retain(blocked);
   const prompts=Object.create(null), permissionScreens=Object.create(null);
-  const targetWorkspaces=new Set(rows.filter(row=>row.ledgerStateRaw!==STATE.DRAFT).map(row=>row.workspace));
+  const targetWorkspaces=new Set(rows.filter(row=>row.workspace&&row.ledgerStateRaw!==STATE.DRAFT).map(row=>row.workspace));
   const cosPane=cosState.kind==='text' ? parseCosState(cosState.text).value : null;
   const fullScreen=a=>targetWorkspaces.has(a.workspace_id)||a.pane_id===cosPane;
   let reads=0;

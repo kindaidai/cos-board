@@ -51,6 +51,7 @@ line { vector-effect:non-scaling-stroke; stroke-width:1px; }
 .claude-quiet { color:var(--accent); border-color:currentColor; }
 .unknown,.none { color:var(--muted); border-color:currentColor; }
 .none { border-style:dashed; }
+.resident { color:var(--wait); border-color:currentColor; }
 .external { color:var(--wait); background:var(--wait-bg); }
 .lost { color:var(--error); background:var(--error-bg); }
 .warning,#timeline-status { color:var(--warn); }

@@ -9,5 +9,5 @@ try{
  process.exitCode=result.code;
 }catch(error){
  const reason=cleanCheck(error.message);process.stdout.write('check-error\t-\t'+reason+'\n');
- console.error(reason+'\nusage: cos-check [--cos-root PATH] [--herdr PATH] [--slack-heartbeat PATH]');process.exitCode=2;
+ console.error(reason+'\nusage: cos-check [--cos-root PATH] [--herdr PATH] [--gh PATH|none] [--slack-heartbeat PATH]');process.exitCode=2;
 }

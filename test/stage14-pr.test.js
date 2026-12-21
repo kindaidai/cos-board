@@ -53,15 +53,15 @@ async function boardFixture(options={}) {
  return buildBoard(sources,new Date('2026-11-30T00:00:00Z'),options);
 }
 
-test('個人のカードと全turnに台帳と最新報告だけのPRを渡し、設定なしでも本文を使う',async()=>{
+test('個人のカードと全turnに台帳・最新報告・現在の状態報告のPRを渡し、設定なしでも本文を使う',async()=>{
  const board=await boardFixture({prRepos:{backend:base}});
  const card=board.columns.flatMap(c=>c.cards).find(c=>c.id==='TURN-1');
  assert.equal(card.area,'個人');
- const expected=[pr,{label:'demo-backend#5013',url:base+'5013'}];
+ const expected=[pr,{label:'demo-backend#5013',url:base+'5013'},{label:'demo-backend#999',url:base+'999'}];
  assert.deepEqual(card.prs,expected);
  const turns=board.turns.filter(t=>t.taskId==='TURN-1');assert.ok(turns.length);for(const turn of turns)assert.deepEqual(turn.prs,expected);
  assert.deepEqual(validateBoard(board),[]);
- const noConfig=await boardFixture();assert.deepEqual(noConfig.columns.flatMap(c=>c.cards).find(c=>c.id==='TURN-1').prs,[expected[1]]);
+ const noConfig=await boardFixture();assert.deepEqual(noConfig.columns.flatMap(c=>c.cards).find(c=>c.id==='TURN-1').prs,expected.slice(1));
  const ask={number:1,file:'1.md',body:'# ask/1\n- 対象: TURN-1\n## 問い\n確認',title:'確認',question:'',options:[],since:null};
  assert.deepEqual(buildTurns([card],new Date(),{cosAsks:{asks:[ask]}}).find(t=>t.taskId==='cos').prs,expected);
 });

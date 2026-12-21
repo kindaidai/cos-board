@@ -1,10 +1,10 @@
 import {prStageView} from './pr-view.js';
 
-/** @typedef {'running'|'quiet'|'working-unknown'|'your-turn'|'external'|'lost'|'unlisted'} Motion */
+/** @typedef {'running'|'quiet'|'working-unknown'|'your-turn'|'external'|'resident'|'lost'|'unlisted'} Motion */
 /** @typedef {{dot:'working'|'blocked'|'stopped'|'unknown',label:string,title:string}} PaneDot */
 /** @typedef {{label:string,url:string|null,stage:string}} PrItem */
 /** @typedef {{text:string,tone:'plain'|'warn',link:boolean}} StopLine */
-/** @typedef {{tone:'you'|'claude'|'claude-quiet'|'unknown'|'external'|'lost'|'none',label:string,check:boolean}} TurnChip */
+/** @typedef {{tone:'you'|'claude'|'claude-quiet'|'unknown'|'external'|'resident'|'lost'|'none',label:string,check:boolean}} TurnChip */
 /** @typedef {{pips:('merged'|'mergeable'|'open'|'closed')[],merged:number,total:number,unmerged:PrItem[]}} PrProgress */
 /** @typedef {{anchor:string,kind:'task'|'session',id:string,place:string,title:string,motion:Motion,chip:TurnChip,time:string,
  *   now:{label:string,text:string}|null,prs:PrProgress,stops:StopLine[],reason:string,panes:PaneDot[]|null,meta:string}} RowView */
@@ -13,7 +13,7 @@ import {prStageView} from './pr-view.js';
 const chips={
   running:['claude','Claude 作業中'],quiet:['claude-quiet','Claude の番 · 停止'],
   'working-unknown':['unknown','Claude の番（動きは不明）'],'your-turn':['you','あなた'],
-  external:['external','外部待ち'],lost:['lost','迷子'],unlisted:['none','台帳に無い'],
+  external:['external','外部待ち'],resident:['resident','常駐 · 見張り中'],lost:['lost','迷子'],unlisted:['none','台帳に無い'],
 };
 const time=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',hour12:false});
 const timestamp=value=>Number.isFinite(Date.parse(value))?Date.parse(value):null;
@@ -124,7 +124,8 @@ function cardView(card,motion,{board,names,stages}){
     ...(board.checks??[]).filter(row=>row.id===id).map(row=>row.message)].filter(m=>m?.trim())):new Set();
   const stops=[];
   const [tone,label]=chips[motion];
-  const chip={tone,label,check:messages.size>0};
+  const sleeping=task&&card.rule==='5b';
+  const chip={tone,label:sleeping?'常駐 · 眠り中':label,check:messages.size>0};
   const now=Date.parse(board.generatedAt);
   let time='';
   if(motion==='your-turn'){
@@ -138,7 +139,7 @@ function cardView(card,motion,{board,names,stages}){
   for(const text of messages)stops.push({text,tone:'warn',link:false});
   return {
     anchor:'s-'+card.kind+'-'+id,kind:card.kind,id,motion,chip,time,
-    place:placeOf(card.workspace,board.herdr),
+    place:sleeping?'閉':placeOf(card.workspace,board.herdr),
     title:task?card.title||id:card.isCos?'CoS':card.workspace.label,
     now:task?latest(card):null,
     stops,reason:task?card.reason:'',
@@ -150,12 +151,12 @@ function cardView(card,motion,{board,names,stages}){
 
 function summary(rows,sessions,herdr){
   const count=motion=>rows.filter(row=>row.motion===motion).length;
-  const moving=count('running'),lost=count('lost');
+  const moving=count('running'),resident=count('resident'),lost=count('lost');
   const claude=moving+count('quiet')+count('working-unknown');
   const activity=herdr.ok?'動いている '+moving:'動きは不明';
   return ['進行中 '+rows.length+' 件','あなたの番 '+count('your-turn'),
     'Claude の番 '+claude+'（'+activity+'）· 外部待ち '+count('external'),
-    lost&&'迷子 '+lost,sessions.length&&'台帳に無いセッション '+sessions.length].filter(Boolean).join(' · ');
+    resident&&'常駐 '+resident,lost&&'迷子 '+lost,sessions.length&&'台帳に無いセッション '+sessions.length].filter(Boolean).join(' · ');
 }
 
 const byPlace=(a,b)=>placeOrder(a.place)-placeOrder(b.place)||a.id.localeCompare(b.id,'en');
@@ -164,7 +165,7 @@ const byPlace=(a,b)=>placeOrder(a.place)-placeOrder(b.place)||a.id.localeCompare
 export function sessionsView(board){
   if(!board.ledger.ok)return {state:'ledger-error',message:'台帳を読めません（'+board.ledger.reason+'）',
     summary:'',rows:[],sessions:[],alerts:[]};
-  const columns=board.columns.filter(c=>['working','your-turn','external','lost','unlisted'].includes(c.key));
+  const columns=board.columns.filter(c=>['working','your-turn','external','resident','lost','unlisted'].includes(c.key));
   const names=shortNames(columns.flatMap(c=>c.cards));
   const stages=new Map(board.prStages.map(s=>[s.url,s]));
   const rows=[],sessions=[];

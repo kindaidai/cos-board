@@ -17,6 +17,7 @@ const rows=[
   ['古い索引を整理','idle','working','索引の一覧を出力しました。'],
   ['調査メモ','idle'],
   ['データの取り込み','blocked'],
+  ['定期処理の見張り','idle','need-external','前回分を確認しました。次の実行を待っています。',true],
 ];
 
 const ago=minutes=>new Date(started-minutes*60000).toISOString();
@@ -43,14 +44,14 @@ function history(i,pane,state,message){
     if(i===1)ask(310,220);
     if(i===2)ask(60);
   }
-  add([1,47,18,780][i],state,message);
+  add([1,47,18,780][i]??63,state,message);
   return {report:text(lines.join('\n')),records};
 }
 
 function snapshot(){
   const tasks={},workspaces=[],agents=[];
   const ledger=['## 進行中','| ID | 状態 | 題 | workspace |','| --- | --- | --- | --- |'];
-  for(const [i,[label,agent_status,state,message]] of rows.entries()){
+  for(const [i,[label,agent_status,state,message,resident]] of rows.entries()){
     const number=i+1,workspace_id='w'+number,pane_id=workspace_id+':p1',id='DEMO-'+(101+i);
     workspaces.push({workspace_id,label,number});
     agents.push({workspace_id,pane_id,name:number===5?'other':id,agent:'claude',agent_status,
@@ -58,7 +59,7 @@ function snapshot(){
     if(!state)continue;
     ledger.push('| '+id+' | 作業中 | '+label+' | '+workspace_id+' |');
     tasks[id]={
-      state:text(['- workspace: '+workspace_id,'- 主担当: 名前 '+id+' / pane '+pane_id+' / セッションは lead',
+      state:text([...(resident?['- 常駐: はい']:[]),'- workspace: '+workspace_id,'- 主担当: 名前 '+id+' / pane '+pane_id+' / セッションは lead',
         '## 依頼','| 番号 | 中身 | 送達 |','| --- | --- | --- |','| 1 | '+label+' | 送信済み |'].join('\n')),
       lead:text('demo'),...history(i,pane_id,state,message),
     };

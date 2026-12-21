@@ -30,11 +30,11 @@ test('UNIX epochの報告も有効な更新時刻として採る', () => {
   assert.deepEqual(dates.updatedAt('', [{at:'1970-01-01T00:00:00.000Z'}], new Date('2026-11-27T00:00:00Z')),
     {updatedAt:'1970-01-01T00:00:00.000Z', updatedSource:'report'});
 });
-test('組み立ては6列・契約・CoS・最新note・workspaceを保持する', () => {
+test('組み立ては7列・契約・CoS・最新note・workspaceを保持する', () => {
   const b = build(); assert.deepEqual(validateBoard(b), []);
-  assert.deepEqual(b.columns.map(c => c.key), ['your-turn','working','external','done','lost','unlisted']);
+  assert.deepEqual(b.columns.map(c => c.key), ['your-turn','working','external','resident','done','lost','unlisted']);
   assert.equal(b.ledger.activeCount, 2); assert.equal(b.columns[1].cards.length, 2);
-  assert.equal(b.columns[5].cards[0].isCos, true);
+  assert.equal(b.columns[6].cards[0].isCos, true);
   const task = cards(b).find(c => c.id === 'cos-board-261127-init');
   assert.equal(task.latestNote.state, 'note'); assert.equal(task.canFocus, true); assert.equal(task.workspace.number, 9);
   for (const bad of [{...task, canFocus: 'yes'}, {...task, panes: [{}]}, {...task, latestReport: {}}]) {
@@ -44,7 +44,7 @@ test('組み立ては6列・契約・CoS・最新note・workspaceを保持する
 test('Herdr失敗は空と区別して台帳状態を維持する', () => {
   const s = sources(); s.agents = {ok:false, reason:'タイムアウト'};
   const b = build(s); assert.equal(b.herdr.ok, false); assert.ok(b.alerts.length);
-  assert.equal(b.columns[5].available, false);
+  assert.equal(b.columns[6].available, false);
   assert.equal(cards(b).find(c => c.id === 'DEMO-101').state, '外部待ち');
   assert.equal(cards(b)[0].workspace.present, null); assert.deepEqual(validateBoard(b), []);
 });
@@ -66,7 +66,7 @@ test('下書き、壊れた台帳行、state不一致、並び順を扱う', () 
 });
 test('stateが参照するworkspaceも台帳外カードとして二重表示しない', () => {
   const s = sources(); s.tasks['cos-board-261127-init'].state.text = s.tasks['cos-board-261127-init'].state.text.replaceAll('w1BB','w1BA');
-  assert.equal(build(s).columns[5].cards.length, 0);
+  assert.equal(build(s).columns[6].cards.length, 0);
 });
 
 const changeAgents = (s, change) => {

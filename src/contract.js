@@ -1,27 +1,28 @@
 /** @typedef {{entries:()=>Map<string,string>,save:(keys:Map<string,string>)=>Promise<void>}} NotifiedStore */
 import {prFromUrl} from './parse/pr.js';
 import {VALID_TICKET_KEY,validTicketBase} from './parse/ticket.js';
-export const CHECK=Object.freeze({watchDeadMs:300000,slackWatchStaleMs:300000,checkGapMs:180000,cleanupUnsentMs:600000,ledgerNotDoneMs:120000,stalledMs:1800000,ackNotAppliedMs:900000,slackUnreportedMs:120000,slackUnroutedMs:300000,slackWindowMs:86400000,batchPendingMs:600000,bandLines:6,extrasCacheMs:10000});
-export const CHECK_KINDS=Object.freeze(['check-error','watch-dead','slack-watch-stale','check-gap','unreadable','batch-pending','id-reused','need-user-no-ask','cleanup-unsent','ledger-not-done','workspace-missing','stalled','inbox-pending','ack-not-applied','slack-unreported','slack-unrouted']);
+export const CHECK=Object.freeze({watchDeadMs:300000,slackWatchStaleMs:300000,checkGapMs:180000,cleanupUnsentMs:600000,ledgerNotDoneMs:120000,stalledMs:1800000,waitIdleMs:3600000,prFactsTtlMs:600000,prFactsMaxAgeMs:6*3600000,prFactsRetentionMs:7*86400000,prFactsTimeoutMs:5000,ackNotAppliedMs:900000,slackUnreportedMs:120000,slackUnroutedMs:300000,slackWindowMs:86400000,batchPendingMs:600000,bandLines:6,extrasCacheMs:10000});
+export const CHECK_KINDS=Object.freeze(['check-error','watch-dead','slack-watch-stale','check-gap','unreadable','batch-pending','id-reused','need-user-no-ask','cleanup-unsent','ledger-not-done','workspace-missing','stalled','wait-idle','inbox-pending','ack-not-applied','slack-unreported','slack-unrouted']);
 export const SLACK_HEARTBEAT=Object.freeze(['tasks','slack-mention-watch','watch','last_checked.txt']);
-/** @typedef {{kind:'check-error'|'watch-dead'|'slack-watch-stale'|'check-gap'|'unreadable'|'batch-pending'|'id-reused'|'need-user-no-ask'|'cleanup-unsent'|'ledger-not-done'|'workspace-missing'|'stalled'|'inbox-pending'|'ack-not-applied'|'slack-unreported'|'slack-unrouted',id:string,message:string}} CheckRow */
+/** @typedef {{kind:'check-error'|'watch-dead'|'slack-watch-stale'|'check-gap'|'unreadable'|'batch-pending'|'id-reused'|'need-user-no-ask'|'cleanup-unsent'|'ledger-not-done'|'workspace-missing'|'stalled'|'wait-idle'|'inbox-pending'|'ack-not-applied'|'slack-unreported'|'slack-unrouted',id:string,message:string}} CheckRow */
 /** @template T @typedef {({ok:true}&T)|{ok:false,reason:string}} CheckExtra */
 /** @typedef {{key:string,name:string,title:string,kind:string}} InboxItem */
 /** @typedef {{inbox?:CheckExtra<{items:InboxItem[],unreadable:boolean}>,watch:CheckExtra<{pid:number|null,alive:boolean,startedAt:string|null}>,events:CheckExtra<{used:boolean,latestEmittedAt?:string|null,batches:{id:string,emittedAt:string,keys:string[]}[],seen:Map<string,number>}>,slackWatch:CheckExtra<{enabled:boolean,at:string|null}>,lastCheck:CheckExtra<{at:string|null}>,archive:CheckExtra<{ids:string[]}>}} CheckExtras */
-/** @typedef {{id:string,draft:boolean,done:boolean,rule:string,workspace:string,workspacePresent:boolean|null,stateTrusted:boolean,reportsReadable:boolean,currentRequest:number|null,currentReport:Report|null,latestReport:Report|null,reports:Report[],asks:Ask[],askFiles?:{number:number,readable:boolean}[],records:CheckAnswerRecord[],reportText:string|null,stateText:string|null,briefText:string|null}} CheckTask */
+/** @typedef {{state:'open'|'merged'|'closed',mine:boolean}} PrFact */
+/** @typedef {{id:string,draft:boolean,done:boolean,prUrls:string[],unresolvedPr:boolean,cancel:boolean,rule:string,workspace:string,workspacePresent:boolean|null,stateTrusted:boolean,reportsReadable:boolean,currentRequest:number|null,currentReport:Report|null,latestReport:Report|null,reports:Report[],asks:Ask[],askFiles?:{number:number,readable:boolean}[],records:CheckAnswerRecord[],reportText:string|null,stateText:string|null,briefText:string|null}} CheckTask */
 /** @typedef {{number:number,answer?:{withdrawn:boolean}|null,ack?:{at:string}|null,applied?:object|null,error?:string|null}} CheckAnswerRecord */
 /** @typedef {{id:string,postedAt:string,postedUntil:string|null,needs:'me'|'group'|'other'|'fyi'|'unknown'|null,replied:boolean,reacted:boolean,related:string[]|null,url:string}} CheckSlackRecord */
 /** @typedef {{source:{kind:'list',records:CheckSlackRecord[],errors?:object[],fileProblems?:object[]}|{kind:'missing'}|{kind:'error',reason:string}|null,seen:Map<string,string>}} CheckSlack */
-/** @typedef {{now:Date|number,limits?:Partial<typeof CHECK>,ledger:{value:{rows:{id:string}[]}|null,errors:object[]},herdr:{ok:boolean,warnings?:string[],workspacesPartial?:boolean,agentsPartial?:boolean},tasks:CheckTask[],cosRecords:CheckAnswerRecord[],slack:CheckSlack|null,extras:CheckExtras}} CheckInput */
+/** @typedef {{now:Date|number,prFacts?:Map<string,PrFact>|null,limits?:Partial<typeof CHECK>,ledger:{value:{rows:{id:string}[]}|null,errors:object[]},herdr:{ok:boolean,warnings?:string[],workspacesPartial?:boolean,agentsPartial?:boolean},tasks:CheckTask[],cosRecords:CheckAnswerRecord[],slack:CheckSlack|null,extras:CheckExtras}} CheckInput */
 export const COS_TASK_ID = 'cos';
 export const STATE = Object.freeze({ DRAFT: '下書き', WORKING: '作業中', USER: 'あなた待ち', EXTERNAL: '外部待ち', DONE: '完了', LOST: '迷子' });
 export const STATUS = Object.freeze({ IDLE: 'idle', WORKING: 'working', BLOCKED: 'blocked', DONE: 'done', UNKNOWN: 'unknown' });
 export const REPORT = Object.freeze({ WORKING: 'working', USER: 'need-user', EXTERNAL: 'need-external', DONE: 'done', NOTE: 'note' });
 export const DELIVERY = Object.freeze({ UNSENT: '未送信', SENDING: '送信中', SENT: '送信済み', RECEIVED: '受領済み', CANCELED: '取り消し' });
 export const PHASE = Object.freeze({ RESERVED: '予約', WORKSPACE: 'workspace 作成済み', STARTED: '主担当起動済み', RUNNING: '稼働', CANCEL: '中止予定' });
-export const COLUMN = Object.freeze({ DRAFTS: 'drafts', USER: 'your-turn', WORKING: 'working', EXTERNAL: 'external', DONE: 'done', LOST: 'lost', UNLISTED: 'unlisted' });
+export const COLUMN = Object.freeze({ DRAFTS: 'drafts', USER: 'your-turn', WORKING: 'working', EXTERNAL: 'external', RESIDENT: 'resident', DONE: 'done', LOST: 'lost', UNLISTED: 'unlisted' });
 export const COLUMNS = Object.freeze([
-  [COLUMN.USER, 'あなたの番'], [COLUMN.WORKING, STATE.WORKING], [COLUMN.EXTERNAL, STATE.EXTERNAL],
+  [COLUMN.USER, 'あなたの番'], [COLUMN.WORKING, STATE.WORKING], [COLUMN.EXTERNAL, STATE.EXTERNAL], [COLUMN.RESIDENT, '常駐'],
   [COLUMN.DONE, STATE.DONE], [COLUMN.LOST, STATE.LOST], [COLUMN.UNLISTED, '台帳に無いセッション'],
 ].map(Object.freeze));
 export const STATE_COLUMN = Object.freeze({ [STATE.DRAFT]: COLUMN.DRAFTS, [STATE.WORKING]: COLUMN.WORKING, [STATE.USER]: COLUMN.USER, [STATE.EXTERNAL]: COLUMN.EXTERNAL, [STATE.DONE]: COLUMN.DONE, [STATE.LOST]: COLUMN.LOST });
@@ -38,7 +39,7 @@ export const LIMITS = Object.freeze({timelineHoursDefault:12, timelineHoursMax:7
 /** @typedef {{readable:true,mayWrap:boolean,tool:string,origin:string|null,description:string[],command:string[],notice:string[],question:string,options:{number:number,text:string,kind:'once'|'widen'|'deny'}[]}|{readable:false,reason:string,lines:string[]}} Permission */
 /** @typedef {{form:'question'|'work'|null,paneOnly:boolean,needsMac:boolean,leadPaneId:string|null,permission:Permission|null,permissionSeq?:number|null,key:string,ticket:Ticket|null,prs:PullRequest[],label:string|null,deadline:string|null,canAnswer:boolean,openId:string|null,answerBlocked:string|null,kind:TurnKind,taskId:string|null,title:string,summary:string,question:string,options:string[],workspace:{id:string,number:number|null}|null,paneId:string|null,askFile:string|null,canFocus:boolean,direct:boolean,since:string|null,sinceSource:'file'|'report'|'ledger'|'observed'|null}} Turn */
 export const ROLE = Object.freeze({LEAD:'lead', SIBLING:'sibling', OTHER:'other'});
-export const SYNC_SECTION_SHA256 = 'd08a73e10f4534ad8616f1823b865b664808e19d1945917943115edcbfc169c9';
+export const SYNC_SECTION_SHA256 = 'c3a7def178fd5333a328127bc9f95006be3354143b67c76efe66109ea3856dfa';
 /** @typedef {{ok:true}|{ok:false,kind:'changed',section:'1. 同期する'}|{ok:false,kind:'unreadable',reason:'ファイルが無い'|'通常のファイルでない'|'節が無い'|'読み取りエラー'}} SkillMonitorResult */
 /** @param {SkillMonitorResult} result @returns {string|null} */
 export function skillWarning(result) {
@@ -49,7 +50,7 @@ export function skillWarning(result) {
 }
 
 /** @typedef {'下書き'|'作業中'|'あなた待ち'|'外部待ち'|'完了'|'迷子'} LedgerState */
-/** @typedef {'your-turn'|'working'|'external'|'done'|'lost'|'unlisted'} ColumnKey */
+/** @typedef {'your-turn'|'working'|'external'|'resident'|'done'|'lost'|'unlisted'} ColumnKey */
 /** @typedef {{seq:number, at:string, request:number, state:'working'|'need-user'|'need-external'|'done'|'note', pane:string, text:string}} Report */
 /** @typedef {'claude'|'you'|'external'|'done'} TimelineState */
 /** @typedef {{from:string,to:string,state:TimelineState}} TimelineSegment */
@@ -180,7 +181,7 @@ export function validateBoard(board) {
     herdr: source({}), turns: array(turn), cos: nullable(object({status:enumeration(Object.values(STATUS)),workspaceId:string,paneId:string,number:nullable(integer)})), alerts: array(object({level: enumeration(['error', 'warn']), message: string})), drafts: array(task),
     columns: array(object({key: enumeration(COLUMNS.map(([key]) => key)), title: string, available: boolean, cards: array(card)}))})(board, 'board', errors);
   for(const key of ['agentsPartial','workspacesPartial'])if(board?.herdr?.[key]!==undefined)boolean(board.herdr[key],'board.herdr.'+key,errors);
-  if (Array.isArray(board?.columns) && (board.columns.length !== COLUMNS.length || board.columns.some((column, i) => column?.key !== COLUMNS[i]?.[0]))) errors.push('board.columns: 6 列を規定の順で指定');
+  if (Array.isArray(board?.columns) && (board.columns.length !== COLUMNS.length || board.columns.some((column, i) => column?.key !== COLUMNS[i]?.[0]))) errors.push(`board.columns: ${COLUMNS.length} 列を規定の順で指定`);
   if (Array.isArray(board?.turns) && new Set(board.turns.map(t=>t?.key)).size !== board.turns.length) errors.push('board.turns: キーが重複');
   if(board?.checks!==undefined)array(object({kind:enumeration(CHECK_KINDS),id:string,message:string}))(board.checks,'board.checks',errors);
   if(board?.prStages!==undefined){
