@@ -107,7 +107,13 @@ function paneViewFor(turn,openedToken){
   const initial=paneSendState({board:state.data,turn});
   const changed=paneTarget?.token===openedToken&&paneTarget?.changed;
   const view=paneSendState({board:state.data,turn,openedToken:changed?'changed':openedToken,local:paneSendStore.get(openedToken??initial.token)});
-  if(view.kind==='queued'&&paneSendStore.get(view.token)?.phase==='unknown')paneSendStore.set(view.token,{phase:'queued'});
+  if(openedToken&&paneTarget?.token===openedToken&&view.kind==='queued'){
+    const local=paneSendStore.get(openedToken);
+    // 応答を失った予約は一覧で初めて ID が分かる。
+    if(local?.phase==='unknown'||local?.phase==='queued'&&local.queueId===view.queueId)paneTarget.queueId??=view.queueId;
+    if(paneTarget.queueId!==view.queueId)return {...view,canCancel:false,message:'予約が別の画面で入れ直されました。開き直してください'};
+  }
+  if(view.kind==='queued'&&paneSendStore.get(view.token)?.phase==='unknown')paneSendStore.set(view.token,{phase:'queued',queueId:view.queueId});
   if(openedToken&&paneTarget?.token===openedToken&&view.kind==='changed')paneTarget.changed=true;
   return view;
 }
@@ -224,7 +230,7 @@ function openDetail(turn,answer=false) {
   }
   const paneView=paneViewFor(turn),paneContainer=document.getElementById('pane-send-form');
   if((answer==='pane'||['ready','reserve','queued','lead-busy','sent','unknown'].includes(paneView.kind))&&paneContainer&&paneView.ask){
-    const token=paneView.token;paneTarget={turn,token};
+    const token=paneView.token;paneTarget={turn,token,queueId:paneView.queueId};
     paneForm=mountPaneSendForm({container:paneContainer,view:paneView,draft:paneDrafts.get(token),onDraftChange:value=>paneDrafts.set(token,value),
     onCancel:async current=>{
       if(!current.canCancel)return;
@@ -233,7 +239,10 @@ function openDetail(turn,answer=false) {
     },onSubmit:async value=>{
       if(!paneViewFor(turn,token).canSubmit)return;
       const pending=submitPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token,...value},send:body=>sendWrite('/api/pane-send',body)});
-      updatePaneForm();await pending;updatePaneForm();render(state);void poller.refresh();
+      updatePaneForm();await pending;
+      const result=paneSendStore.get(token);
+      if(paneTarget?.token===token&&result?.phase==='queued')paneTarget.queueId=result.queueId;
+      updatePaneForm();render(state);void poller.refresh();
     }});
   }
   const workContainer=document.getElementById('work-run');

@@ -36,7 +36,7 @@ export async function submitPaneSend({store,send,token,body}){
   if(status===200)store.set(token,{phase:'sent',message:data.moved?'打ち込みました。主担当が動き出しました。答えの記録は主担当が行います':'打ち込みましたが、主担当が動き出したのを確かめられません。場所を開いて確かめてください'});
   else if(status===202&&data.queued===true)store.set(token,{phase:'queued',queueId:data.queueId,at:data.at});
   else if(status===409&&['already_sent','send_unknown'].includes(data.reason))store.set(token,{phase:data.reason==='already_sent'?'sent':'unknown',message:data.error});
-  else if([400,403,404,409].includes(status)||status===502&&data.sent===false)store.set(token,{phase:'failed',message:data.error??'打ち込めませんでした'});
+  else if([400,403,404,409].includes(status)||[502,503].includes(status)&&data.sent===false)store.set(token,{phase:'failed',message:data.error??'打ち込めませんでした'});
   else store.set(token,{phase:'unknown',message:unknown});
  }catch{store.set(token,{phase:'unknown',message:unknown});}
 }

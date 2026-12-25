@@ -79,3 +79,33 @@ test('5 token が null でも予約側の token で取り消す',async t=>{
  await button(f.nodes['pane-send-form'],'予約を取り消す').listeners.click();await tick();
  assert.deepEqual(f.posted[0],{taskId:'DEMO-101',ask:1,token,queueId:'old'});
 });
+
+test('別画面で入れ直した予約は開き直すまで取り消せない',async t=>{
+ const f=await fixture(t),v=f.ask.paneSend,form=f.nodes['pane-send-form'];
+ v.queued={token:v.token,queueId:'old'};await f.poll();
+ const open=()=>button(f.nodes.turns,'予約中（開く）').listeners.click({stopPropagation(){}});
+ open();v.queued={token:v.token,queueId:'other'};await f.poll();
+ const cancel=button(form,'予約を取り消す');
+ assert.equal(cancel.disabled,true);cancel.listeners.click();assert.equal(f.posted.length,0);
+ assert.ok(all(form).some(n=>n.textContent.includes('予約が別の画面で入れ直されました。開き直してください')));
+ f.nodes.detail.close();open();button(form,'予約を取り消す').listeners.click();await tick();
+ assert.equal(f.posted[0].queueId,'other');
+});
+
+test('未予約の詳細で別画面の予約が現れても取り消せない',async t=>{
+ const f=await fixture(t),v=f.ask.paneSend;
+ button(f.nodes.turns,'この pane へ送る').listeners.click({stopPropagation(){}});
+ v.queued={token:v.token,queueId:'other'};await f.poll();
+ assert.equal(button(f.nodes['pane-send-form'],'予約を取り消す').disabled,true);
+});
+
+test('同じ詳細で取り消して再予約したら202の予約を取り消せる',async t=>{
+ const f=await fixture(t,{status:202,body:{queued:true,queueId:'new',at:'2099-01-01T00:00:00Z'}});
+ const form=f.nodes['pane-send-form'],view=f.ask.paneSend;
+ f.data.columns[0].cards[0].panes[0].status='working';view.queueable=true;
+ view.queued={token:view.token,queueId:'old'};await f.poll();
+ button(f.nodes.turns,'予約中（開く）').listeners.click({stopPropagation(){}});f.ready();
+ button(form,'予約を取り消す').listeners.click();await tick();await f.poll();
+ button(form,'1. はい').listeners.click();button(form,'手が空いたら届ける（予約）').listeners.click();await tick();
+ button(form,'予約を取り消す').listeners.click();await tick();assert.equal(f.posted[2].queueId,'new');
+});

@@ -68,7 +68,7 @@ async function queueFixture(t,options={}){
  const questions=[1,2].map(number=>({number,file:number+'.md',protocol:2,state:'waiting',form:'question',choices:[],paneOnly:true,openId:String(number)+'1111111-1111-4111-8111-111111111111'}));
  const view=ask=>paneSendView({enabled:true,ledgerReady:true,taskId:agent.name,row:{id:agent.name,workspace:'wD1',ledgerStateRaw:'作業中'},state:{structureTrusted:state.trusted??true,workspace:'wD1',phase:'稼働',lead:{pane:agent.pane_id}},lead:agent.agent_session,herdr:{ok:true,agents:[agent]},record:state.record??{open:{session:agent.agent_session}},ask,paneQueue:answers.paneQueue.entries()});
  const herdr={
-  async list(){state.lists++;return {ok:!state.failed,stdout:JSON.stringify({result:{agents:[{...agent,...state.destination,agent_status:state.status,agent_session:state.session}]}})};},
+  async list(){state.lists++;await state.listHold;return {ok:!state.failed,stdout:JSON.stringify({result:{agents:[{...agent,...state.destination,agent_status:state.status,agent_session:state.session}]}})};},
   async prompt(id,text){state.prompts.push(text);await state.hold;return state.result??{ok:true,moved:true};},
   async notify(args){state.notifications.push(args);return {ok:!state.notifyFailed};},
   async read(){state.reading=true;await state.hold;throw Error();}
@@ -216,7 +216,7 @@ test('2 待ちに戻る12件の後ろの13件目も届く',async t=>{
  assert.equal(s.prompts.length,1);assert.match(s.prompts[0],/ask\/13/);
 });
 
-for(const patch of [{trusted:false},{missing:true,askError:'読めない'},{record:{error:'読めない'}},{askError:'一覧エラー'}])
+for(const patch of [{trusted:false},{missing:true,askError:'読めない'},{record:{error:'読めない'}},{missing:true}])
  test('4 読み取り失敗では保留 '+JSON.stringify(patch),async t=>{
  const f=await queueFixture(t),s=f.state;await f.reserve();Object.assign(s,patch,{status:'idle'});await f.tick(2);
  assert.equal(f.entries().size,1);assert.equal(s.prompts.length+s.notifications.length,0);
@@ -243,6 +243,8 @@ test('7 検証失敗では旧予約を維持し置換成功だけ記録',async t
  const [[key,e]]=f.entries();await q.remove(key);await q.add({...e,token});
  f.state.status='unknown';assert.equal((await f.reserve()).status,409);assert.equal(f.entries().size,1);
  f.state.status='working';assert.equal((await f.reserve()).status,202);
+ const id=f.entries().get(key).queueId;assert.notEqual(id,e.queueId);
+ await f.restart();assert.equal(f.entries().get(key).queueId,id);
  assert.equal(f.logs.filter(l=>l.includes('replaced')).length,1);assert.equal(f.state.notifications.length,0);
 });
 
@@ -265,4 +267,66 @@ test('8 古い unknown は一度だけ通知し監査する',async t=>{
  assert.equal(f.entries().size,0);assert.equal(f.state.notifications.length,1);
  assert.match(f.state.notifications[0].body,/打ち込めたか分かりません/);
  assert.equal(f.logs.filter(l=>l.includes('send_unknown')).length,1);
+});
+
+test('別の問いが壊れても検証できた問いは届ける',async t=>{
+ const f=await queueFixture(t);await f.reserve();
+ f.questions[1].error='読めない';f.state.askError='一部破損';f.state.status='idle';
+ await f.tick(3);assert.equal(f.state.prompts.length,1);assert.equal(f.entries().size,0);
+});
+
+async function oldReservation(f){
+ const q=f.answers.paneQueue;await f.reserve();
+ const [[key,e]]=f.entries();await q.remove(key);await q.add({...e,token});
+ return key;
+}
+for(const status of ['idle','working'])test('置換の保存失敗で旧予約を残す '+status,async t=>{
+ const f=await queueFixture(t),key=await oldReservation(f);f.state.status=status;
+ const fail=async()=>{throw Error('保存失敗');};
+ if(status==='idle')f.answers.paneSends.claim=fail;
+ else f.answers.paneQueue.add=fail;
+ const response=await f.reserve();assert.equal(response.status,500);
+ assert.equal(f.entries().get(key)?.token,token);await f.restart();
+ assert.equal(f.entries().get(key)?.token,token);assert.equal(f.state.prompts.length,0);
+ assert.ok(!f.logs.some(l=>l.includes('replaced')));
+});
+
+test('巡回時に別の文が送信済みなら再送せず一度だけ通知して監査する',async t=>{
+ const f=await queueFixture(t);await f.reserve();
+ const [[key,{taskId,ask,openId,at}]]=f.entries(),ledger=f.answers.paneSends;
+ await ledger.claim({taskId,ask,openId,at,textSha256:'c'.repeat(64)});await ledger.settle(key,{moved:true});
+ f.state.status='idle';await f.tick(3);
+ assert.equal(f.entries().size,0);assert.equal(f.state.prompts.length,0);
+ assert.equal(f.state.notifications.length,1);assert.match(f.state.notifications[0].body,/別の文が送信済みです/);
+ assert.equal(f.logs.filter(l=>l.includes('sent_mismatch')).length,1);
+ assert.doesNotMatch(JSON.stringify(f.state.notifications)+f.logs.join(''),/非公開/);
+});
+
+for(const action of ['予約','取り消し','置換'])test('終了中は理由付き503で断る '+action,async t=>{
+ const f=await queueFixture(t);
+ if(action==='取り消し')await f.reserve();
+ if(action==='置換')await oldReservation(f);
+ const before=f.entries();await f.answers.paneQueue.close();f.state.ok=false;
+ const r=await (action==='取り消し'?f.cancel():f.reserve());
+ assert.equal(r.status,503);assert.match(r.json().error,/終了/);assert.deepEqual(f.entries(),before);
+});
+
+test('一覧の取得中に終了が始まったら予約を保存しない',async t=>{
+ const f=await queueFixture(t),hold=Promise.withResolvers();
+ f.state.listHold=hold.promise;
+ const pending=f.reserve();
+ try{await waitUntil(()=>f.state.lists,{timeoutMs:1000});f.server.close();}
+ finally{hold.resolve();}
+ assert.equal((await pending).status,503);assert.equal(f.entries().size,0);
+});
+
+test('即時送信への置換中は台帳確保と旧予約の削除を待って終了する',async t=>{
+ const f=await queueFixture(t),key=await oldReservation(f),hold=Promise.withResolvers();
+ const ledger=f.answers.paneSends,claim=ledger.claim,started=Promise.withResolvers();
+ ledger.claim=async input=>{started.resolve();await hold.promise;return claim(input);};
+ f.state.status='idle';const pending=f.reserve();await started.promise;
+ const closing=f.answers.paneQueue.close().then(()=>assert.equal(f.entries().size,0));
+ try{assert.equal(f.entries().get(key)?.token,token);}
+ finally{hold.resolve();}
+ await closing;assert.equal((await pending).status,200);assert.equal(f.state.prompts.length,1);
 });

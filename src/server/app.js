@@ -99,8 +99,8 @@ export function createApp({paneQueueIntervalMs=5000,readBoard, readTimeline, onB
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/work-run')return await workRunRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,running});
       if(req.method==='POST'&&path==='/api/permission-send')return await permissionSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});
-      if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending,schedule:paneQueue.schedule});
-      if(req.method==='POST'&&path==='/api/pane-send-cancel')return await paneSendCancelRequest({req,res,access,permissions,answers,invalidate,send,log,now,sending});
+      if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({stopping:paneQueue.stopping,req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending,schedule:paneQueue.schedule});
+      if(req.method==='POST'&&path==='/api/pane-send-cancel')return await paneSendCancelRequest({stopping:paneQueue.stopping,req,res,access,permissions,answers,invalidate,send,log,now,sending});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
       if(access.via==='remote'&&path.startsWith('/api/'))return send(res,403,remoteForbidden);
       if (req.method !== 'POST' || !['/api/focus','/api/close'].includes(path)) return send(res,404,{error:'見つかりません'});

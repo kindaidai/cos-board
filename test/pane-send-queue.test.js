@@ -174,3 +174,33 @@ test('3 生きた所有者だけを再取得対象とし安全でない置き場
  await chmod(directory,0o755);assert.equal(await open({onBusy}),null);
  assert.equal(busy,1);
 });
+
+for(const operation of ['add','remove'])test('終了時に実行中の操作を待って所有者を外す '+operation,async t=>{
+ const {open}=await setup(t),q=await open();
+ if(operation==='remove')await q.add(entry);
+ const order=[];
+ const work=(operation==='add'?q.add(entry):q.remove(key)).then(()=>order.push('work'));
+ const closing=q.close().then(()=>order.push('close'));
+ const late=q.add({...entry,ask:2}).catch(e=>e);
+ await Promise.all([work,closing]);assert.deepEqual(order,['work','close']);
+ assert.equal((await late).code,'queue_stopping');
+ const next=await open();assert.equal(next.entries().size,operation==='add'?1:0);await next.close();
+});
+
+for(const change of ['消失','交代'])test('取得中の所有者の'+change+'は次回再試行する',async t=>{
+ const {open,owner,directory}=await setup(t);let busy=0;
+ await mkdir(directory,{mode:0o700});await writeFile(owner,String(process.pid));
+ const q=await open({onBusy:()=>busy++,ps:async()=>{
+  if(change==='消失')await unlink(owner);else await writeFile(owner,'broken');
+  return 'other';
+ }});
+ assert.equal(q,null);assert.equal(busy,1);
+ const next=await open();assert.ok(next);await next.close();
+});
+
+test('起動時に別の文が送信済みなら一度だけ失効を知らせる',async t=>{
+ const {open}=await setup(t),q=await open();await q.add(entry);await q.close();
+ const drops=[],options={ledger:{reload:async()=>({state:'sent',textSha256:'c'.repeat(64)})},onSentMismatch:e=>drops.push(e.queueId)};
+ for(let i=0;i<2;i++){const next=await open(options);assert.equal(next.entries().size,0);await next.close();}
+ assert.deepEqual(drops,[entry.queueId]);
+});

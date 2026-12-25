@@ -75,6 +75,7 @@ try {
     return createPaneSendQueue({
       directory:paneQueueDirectory(stateDirectory(),options),log:console.error,ledger:answers.paneSends,
       onBusy:()=>{answers.retryPaneQueue=openQueue;},
+      onSentMismatch:entry=>reportDrop(entry,'sent_mismatch'),
       onUnknown:entry=>reportDrop(entry,'send_unknown'),
       onExpired:entry=>reportDrop(entry,'expired'),
     });

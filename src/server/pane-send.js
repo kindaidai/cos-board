@@ -1,3 +1,4 @@
+import {sentMismatch} from '../io/pane-send-queue.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {VALID_ID,VALID_UUID,LIMITS} from '../contract.js';import {parseHerdr} from '../parse/herdr.js';import {readGuardedJson} from './answer.js';import {paneSendReasons,paneSendToken} from '../answer/pane-send.js';import {checkPaneSend,paneSendText} from '../../public/pane-send-text.js';
 const reasons={...paneSendReasons,already_answered:'この問いは答え済みです',not_pane_only:'この問いは「答える」で答えます',target_changed:'問いか宛先が変わりました。開き直してください',text_mismatch:'打ち込む文が変わりました。開き直してください',sending:'この pane に打ち込んでいる最中です'};
@@ -28,9 +29,16 @@ async function withPane(sending,paneId,work){
  sending.add(paneId);
  try{return await work();}finally{sending.delete(paneId);}
 }
+const stopping=ctx=>ctx.stopping?.()||ctx.answers.paneQueue?.stopping;
+const unavailable=()=>reply(503,{code:'queue_stopping',sent:false,error:'サーバーを終了しています。開き直してください'});
 async function guarded(ctx){
  const {req,res,access,permissions,answers,send}=ctx;
- return readGuardedJson({req,res,access,allowed:permissions.paneSend,answers,send,operate:true});
+ const checked=await readGuardedJson({req,res,access,allowed:permissions.paneSend,answers,send,operate:true});
+ if(checked&&stopping(ctx)){
+  const {status,body}=unavailable();
+  send(res,status,body);return;
+ }
+ return checked;
 }
 export async function paneSendRequest(ctx){
  const checked=await guarded(ctx);if(!checked)return;
@@ -62,10 +70,11 @@ async function attempt(ctx,input,delivery=false){
  const {refresh,sending,answers,invalidate,now,log}=ctx;
  let board;
  try{board=await refresh();}catch{board=null;}
+ if(!delivery&&stopping(ctx))return unavailable();
  if(!board||board.ledger?.ok===false)return reply(502,{code:'board_unreadable',sent:false,error:'台帳を読めません'});
  const card=[...(board.drafts??[]),...board.columns.flatMap(c=>c.cards)].find(c=>c.kind==='task'&&c.id===input.taskId);
  const ask=card?.asks?.find(a=>a.number===input.ask);
- if(delivery&&(card?.askError||ask?.error||ask?.state==='error'))return reject('record_error');
+ if(delivery&&(!ask||ask.error||ask.state==='error'))return reject('record_error');
  if(input.taskId==='cos'||!ask)return reply(404,{error:'問いが見つかりません'},'missing');
  if(delivery&&input.openId!==ask.openId)return reject(ask.openId?'ask_changed':'record_error');
  if(ask.answered)return reject('already_answered');
@@ -92,9 +101,11 @@ async function attempt(ctx,input,delivery=false){
  // POST learns the pane from this board. Delivery already holds it across refresh.
  return delivery?checked():withPane(sending,e.paneId,checked);
 }
-async function sendChecked({answers,herdr,now,invalidate,log,sending},e,view,key,text,delivery,old){
+async function sendChecked(ctx,e,view,key,text,delivery,old){
+ const {answers,herdr,now,invalidate,log,sending}=ctx;
  const {taskId,ask,openId,paneId,textSha256}=e;
  const current=await agents(herdr);
+ if(!delivery&&stopping(ctx))return unavailable();
  if(!current)return reply(502,{code:'herdr_failed',sent:false,error:'主担当の一覧を取得できません'});
  const matches=current.filter(a=>a.name===taskId),agent=matches[0];
  if(matches.length!==1||agent.pane_id!==paneId||agent.workspace_id!==view.workspaceId||view.terminalId!==null&&agent.terminal_id!==view.terminalId||agent.agent!=='claude')return reject('target_changed');
@@ -102,27 +113,37 @@ async function sendChecked({answers,herdr,now,invalidate,log,sending},e,view,key
  if(destinationToken(e,agent)!==e.token)return reject('target_changed');
  const before=agent.agent_status;
  if(!ready(before)&&(delivery||!answers.paneQueue||!['working','blocked'].includes(before)))return reject('pane_busy',before);
- if(!delivery&&old){
-  if(answers.paneQueue.entries().get(key)!==old)return reject('target_changed');
-  const replace=async()=>{
-   await answers.paneQueue.remove(key);invalidate();
-   log(audit('pane-send-queue',old,'replaced'));
-  };
-  const conflict=old.paneId===paneId?await replace():await withPane(sending,old.paneId,replace);
-  if(conflict)return conflict;
- }
- if(!ready(before)){
-  const queueId=randomUUID();
-  const start=now(),at=new Date(start).toISOString(),expiresAt=new Date(start+LIMITS.paneQueueTtlMs).toISOString();
-  const added=await answers.paneQueue.add({...e,queueId,version:1,at,expiresAt});
-  if(!added.created)return reject('already_queued');
-  invalidate();return reply(202,{queued:true,queueId,at:time(now),expiresAt});
- }
  if(delivery&&Date.parse(e.expiresAt)<=now())return reject('expired');
- let claimed;
- try{claimed=await answers.paneSends.claim({taskId,ask,openId,paneId,workspaceId:view.workspaceId,textSha256,at:time(now)});}
- catch{return reply(500,{error:'保存先を確認してください'},'claim_failed');}
- if(!claimed.created)return reject(claimed.entry?.state==='sent'?'already_sent':'send_unknown');
+ const previous=delivery?undefined:old;
+ async function prepare(){
+  const queue=answers.paneQueue;
+  if(!delivery&&queue?.entries().get(key)!==previous)return reject('target_changed');
+  const replaced=()=>{if(previous)log(audit('pane-send-queue',previous,'replaced'));};
+  let claimed;
+  try{
+   if(!ready(before)){
+    const queueId=randomUUID();
+    const start=now(),at=new Date(start).toISOString(),expiresAt=new Date(start+LIMITS.paneQueueTtlMs).toISOString();
+    const added=await queue.add({...e,queueId,version:1,at,expiresAt},previous);
+    if(!added.created)return reject('already_queued');
+    replaced();invalidate();return reply(202,{queued:true,queueId,at:time(now),expiresAt});
+   }
+   const claim=async()=>{
+    claimed=await answers.paneSends.claim({taskId,ask,openId,paneId,workspaceId:view.workspaceId,textSha256,at:time(now)});
+    return claimed.created;
+   };
+   if(previous)await queue.remove(key,claim);
+   else await claim();
+  }catch(error){
+   if(claimed?.created)await answers.paneSends.release(key);
+   if(error.code==='queue_stopping')return unavailable();
+   return reply(500,{error:'保存先を確認してください'},'claim_failed');
+  }
+  if(!claimed.created)return reject(claimed.entry?.state==='sent'?'already_sent':'send_unknown');
+  replaced();
+ }
+ const resultBeforeSend=previous&&previous.paneId!==paneId?await withPane(sending,previous.paneId,prepare):await prepare();
+ if(resultBeforeSend)return resultBeforeSend;
  if(delivery&&Date.parse(e.expiresAt)<=now()){
   await answers.paneSends.release(key);invalidate();return reject('expired');
  }
@@ -140,7 +161,7 @@ async function sendChecked({answers,herdr,now,invalidate,log,sending},e,view,key
 }
 
 const waitCodes=new Set(['disabled','lead_missing','session_unknown','record_error','not_waiting','pane_busy','sending','board_unreadable','herdr_failed','claim_failed']);
-const dropReasons={expired:'予約から24時間たちました',missing:'問いが見つかりません',prompt_refused:'Herdr が入力を断りました',herdr_unknown:reasons.send_unknown,invalid_input:'入力を確認してください'};
+const dropReasons={sent_mismatch:'別の文が送信済みです',expired:'予約から24時間たちました',missing:'問いが見つかりません',prompt_refused:'Herdr が入力を断りました',herdr_unknown:reasons.send_unknown,invalid_input:'入力を確認してください'};
 export async function reportPaneDrop({notify,herdr,log},e,code){
   log(audit('pane-send-queue',e,code==='expired'?code:'dropped:'+code));
   if(notify==='none')return;
@@ -174,7 +195,7 @@ export function createPaneQueuePoller(ctx,interval){
    record=await answers.paneSends.reload(e);
    if(record?.state!=='unknown')invalidate();
   }
-  if(record?.state==='sent')return finish(queue,key,e,null);
+  if(record?.state==='sent')return finish(queue,key,e,sentMismatch(e,record)?'sent_mismatch':null);
   if(record){
    if(now()-Date.parse(record.at)>LIMITS.paneClaimGraceMs)await finish(queue,key,e,'send_unknown');
    return;
@@ -231,11 +252,11 @@ export function createPaneQueuePoller(ctx,interval){
    if(queue.entries().get(key)!==e)return;
    const lastAttemptAt=now();
    const result=await attempt(ctx,e,true);
-   if(result.code==='send_unknown')return reconcile(queue,key,e,answers.paneSends.entries().get(key));
+   if(['send_unknown','already_sent'].includes(result.code))return reconcile(queue,key,e,answers.paneSends.entries().get(key));
    if(waitCodes.has(result.code)||result.code==='target_changed'){
     attempts.set(e,{lastAttemptAt,nextAttemptAt:now()+LIMITS.paneQueueRetryMs});return;
    }
-   await finish(queue,key,e,result.status===200||result.code==='already_sent'?null:result.code);
+   await finish(queue,key,e,result.status===200?null:result.code);
   });
  }
  function schedule(){
@@ -251,5 +272,5 @@ export function createPaneQueuePoller(ctx,interval){
   });
   return running;
  }
- return {schedule,tick,stop(){stopped=true;clearTimeout(timer);return running;}};
+ return {schedule,tick,stopping:()=>stopped,stop(){stopped=true;clearTimeout(timer);return running;}};
 }

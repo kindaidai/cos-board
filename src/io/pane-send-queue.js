@@ -29,13 +29,13 @@ async function alive(pid,ps){
  try{process.kill(pid,0);}catch(error){return error.code!=='ESRCH';}
  try{return (await ps(pid)).includes('cos-board');}catch{return true;}
 }
-async function acquire(path,ps,onBusy){
+async function acquire(path,ps){
  const take=()=>writeFileSync(path,String(process.pid),{flag:'wx',mode:0o600});
  try{take();return true;}catch(error){if(error.code!=='EEXIST')throw error;}
  const info=await lstat(path);
- if(!info.isFile())return false;
+ if(!info.isFile())throw Error();
  const original=await readFile(path,'utf8');
- if(await alive(Number(original),ps)){onBusy?.();return false;}
+ if(await alive(Number(original),ps))return false;
  // Serialize stale-owner replacement. A crash during recovery leaves a PID
  // file that can itself be reclaimed by the next startup.
  const recovery=path+'.reclaim';
@@ -46,19 +46,38 @@ async function acquire(path,ps,onBusy){
  }finally{await unlink(recovery);}
 }
 
-export async function createPaneSendQueue({directory,uid=process.getuid(),log=()=>{},now=Date.now,ps=command,onBusy,ledger,onUnknown=()=>{},onExpired=()=>{}}){
+export function sentMismatch(entry,record){
+ return record.textSha256!=null&&record.textSha256!==entry.textSha256;
+}
+
+export async function createPaneSendQueue({directory,uid=process.getuid(),log=()=>{},now=Date.now,ps=command,onBusy,ledger,onSentMismatch=()=>{},onUnknown=()=>{},onExpired=()=>{}}){
  const owner=join(directory,'owner'),entries=new Map();
- let owned=false;
- async function close(){
-  if(owned){await unlink(owner);owned=false;}
+ let owned=false,closing;
+ const active=new Set();
+ async function mutate(work){
+  if(closing||!owned)throw Object.assign(Error('予約を終了しています'),{code:'queue_stopping'});
+  const pending=work();
+  active.add(pending);
+  try{return await pending;}finally{active.delete(pending);}
+ }
+ function close(){
+  return closing??=Promise.allSettled(active).then(async()=>{
+   if(owned){await unlink(owner);owned=false;}
+  });
+ }
+ async function overwrite(entry){
+  const temp='.tmp-'+randomUUID();
+  if(!(await createOnce(directory,temp,entry)).created)throw Error();
+  try{await rename(join(directory,temp),join(directory,nameOf(entry)));}
+  catch(error){await unlink(join(directory,temp)).catch(()=>{});throw error;}
  }
  try{
   await mkdir(directory,{recursive:true,mode:0o700});
   const info=await lstat(directory);
   if(!info.isDirectory()||info.uid!==uid||(info.mode&0o077))throw Error();
-  let busy=false;
-  owned=await acquire(owner,ps,()=>{busy=true;});
-  if(busy&&onBusy){onBusy();return null;}
+  try{owned=await acquire(owner,ps);}
+  catch(error){if(!['ENOENT','EEXIST'].includes(error.code))throw error;}
+  if(!owned&&onBusy){onBusy();return null;}
   if(!owned)throw Error();
   let discarded=0;
   for(const name of await readdir(directory)){
@@ -78,7 +97,11 @@ export async function createPaneSendQueue({directory,uid=process.getuid(),log=()
     continue;
    }
    const record=await ledger?.reload(entry);
-   if(record?.state==='sent'){await unlink(path);continue;}
+   if(record?.state==='sent'){
+    await unlink(path);
+    if(sentMismatch(entry,record))await onSentMismatch(entry);
+    continue;
+   }
    if(record?.state==='unknown'&&now()-Date.parse(record.at)>LIMITS.paneClaimGraceMs){
     await unlink(path);await onUnknown(entry);continue;
    }
@@ -87,11 +110,7 @@ export async function createPaneSendQueue({directory,uid=process.getuid(),log=()
     await onExpired(entry);
     continue;
    }
-   if(legacy){
-    const temp='.tmp-'+randomUUID();
-    if(!(await createOnce(directory,temp,entry)).created)throw Error();
-    await rename(join(directory,temp),path);
-   }
+   if(legacy)await overwrite(entry);
    entries.set(keyOf(entry),Object.freeze(entry));
   }
   if(discarded)log(`不正な予約ファイルを ${discarded}件削除しました`);
@@ -101,21 +120,22 @@ export async function createPaneSendQueue({directory,uid=process.getuid(),log=()
   return null;
  }
  return {
-  close,entries:()=>new Map(entries),
-  async add(entry){
-   if(!owned||!valid(entry))throw Error('予約が不正です');
+  close,entries:()=>new Map(entries),get stopping(){return !!closing;},
+  add:(entry,previous)=>mutate(async()=>{
+   if(!valid(entry))throw Error('予約が不正です');
    const key=keyOf(entry);
-   if(entries.has(key))return {created:false};
-   const result=await createOnce(directory,nameOf(entry),entry);
-   if(result.created)entries.set(key,Object.freeze({...entry}));
-   return result;
-  },
+   if(entries.get(key)!==previous)return {created:false};
+   if(previous)await overwrite(entry);
+   else if(!(await createOnce(directory,nameOf(entry),entry)).created)return {created:false};
+   entries.set(key,Object.freeze({...entry}));
+   return {created:true};
+  }),
   hold(key){const entry=entries.get(key);if(entry&&!entry.held)entries.set(key,Object.freeze({...entry,held:true}));},
-  async remove(key){
+  remove:(key,claim)=>mutate(async()=>{
    const entry=entries.get(key);if(!entry)return;
-   if(!owned)throw Error('予約の所有者ではありません');
+   if(claim&&!await claim())return;
    try{await unlink(join(directory,nameOf(entry)));}catch(error){if(error.code!=='ENOENT')throw error;}
    entries.delete(key);
-  }
+  })
  };
 }
