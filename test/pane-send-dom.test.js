@@ -53,9 +53,29 @@ test('予約応答を失っても一覧から取り消して再予約できる',
  const reserve=()=>button(form,'手が空いたら届ける（予約）');
  assert.ok(reserve());assert.equal(all(form).find(n=>n.tagName==='textarea').disabled,false);
  button(form,'1. はい').listeners.click();assert.equal(reserve().disabled,false);await reserve().listeners.click();
- f.ask.paneSend.queued={at:f.data.generatedAt};await f.poll();
+ f.ask.paneSend.queued={at:f.data.generatedAt,queueId:'id',token:f.ask.paneSend.token};await f.poll();
  assert.ok(button(f.nodes.board,'予約中（開く）'));assert.ok(button(f.nodes.turns,'予約中（開く）'));
- await button(form,'予約を取り消す').listeners.click();
- assert.deepEqual(f.posted[1],{taskId:'DEMO-101',ask:1,token:f.ask.paneSend.token});
+ await button(form,'予約を取り消す').listeners.click();await tick();
+ assert.deepEqual(f.posted[1],{taskId:'DEMO-101',ask:1,token:f.ask.paneSend.token,queueId:'id'});
  await f.poll();await reserve().listeners.click();await tick();assert.equal(f.posted.length,3);
+});
+
+test('10 予約中は下書きとプレビューを隠し取り消すと戻す',async t=>{
+ const f=await fixture(t,{status:202,body:{queued:true,queueId:'new',at:'2099-01-01T00:00:00.000Z'}}),form=f.nodes['pane-send-form'];
+ f.data.columns[0].cards[0].panes[0].status='working';f.ask.paneSend.queueable=true;
+ await f.poll();button(f.nodes.turns,'この pane へ送る').listeners.click({stopPropagation(){}});f.ready();
+ const note=all(form).find(n=>n.tagName==='textarea'),preview=all(form).find(n=>n.tagName==='pre');
+ note.value='下書き';note.listeners.input();button(form,'手が空いたら届ける（予約）').listeners.click();await tick();
+ assert.equal(note.hidden,true);assert.equal(preview.hidden,true);
+ await button(form,'予約を取り消す').listeners.click();await tick();
+ assert.equal(f.posted[1].queueId,'new');assert.equal(note.hidden,false);assert.equal(note.value,'下書き');
+ assert.equal(preview.hidden,false);assert.match(preview.textContent,/下書き/);
+});
+
+test('5 token が null でも予約側の token で取り消す',async t=>{
+ const f=await fixture(t),view=f.ask.paneSend,token=view.token;
+ view.queued={token,queueId:'old'};view.token=null;view.sendable=false;await f.poll();
+ button(f.nodes.turns,'予約中（開く）').listeners.click({stopPropagation(){}});
+ await button(f.nodes['pane-send-form'],'予約を取り消す').listeners.click();await tick();
+ assert.deepEqual(f.posted[0],{taskId:'DEMO-101',ask:1,token,queueId:'old'});
 });

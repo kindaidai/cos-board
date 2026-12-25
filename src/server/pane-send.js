@@ -1,5 +1,5 @@
-import {createHash} from 'node:crypto';
-import {VALID_ID,LIMITS} from '../contract.js';import {parseHerdr} from '../parse/herdr.js';import {readGuardedJson} from './answer.js';import {paneSendReasons,paneSendToken} from '../answer/pane-send.js';import {checkPaneSend,paneSendText} from '../../public/pane-send-text.js';
+import {createHash,randomUUID} from 'node:crypto';
+import {VALID_ID,VALID_UUID,LIMITS} from '../contract.js';import {parseHerdr} from '../parse/herdr.js';import {readGuardedJson} from './answer.js';import {paneSendReasons,paneSendToken} from '../answer/pane-send.js';import {checkPaneSend,paneSendText} from '../../public/pane-send-text.js';
 const reasons={...paneSendReasons,already_answered:'この問いは答え済みです',not_pane_only:'この問いは「答える」で答えます',target_changed:'問いか宛先が変わりました。開き直してください',text_mismatch:'打ち込む文が変わりました。開き直してください',sending:'この pane に打ち込んでいる最中です'};
 const busy={working:'主担当が動いています。止まってから送ってください',blocked:'主担当が許可の確認で止まっています。先にその確認に答えてください',unknown:'主担当の状態を読めません。場所を開いて確かめてください'};
 reasons.already_queued='予約済みです。直すときは取り消してください';
@@ -11,6 +11,11 @@ const reply=(status,body,code=body.reason??body.code)=>({status,body,code});
 const reject=(reason,status)=>reply(409,{code:'not_sendable',reason,error:status?busy[status]:reasons[reason]??'この問いには送れません',...(status?{status}:{})});
 const audit=(action,e,outcome)=>`${action} ${e.taskId} ${e.ask} ${e.paneId} ${e.textSha256.slice(0,8)} ${outcome}${e.via==='remote'?' via=remote':''}`;
 const validTarget=i=>typeof i?.taskId==='string'&&VALID_ID.test(i.taskId)&&Number.isInteger(i.ask)&&i.ask>=1&&i.ask<=9999&&typeof i.token==='string'&&/^[a-f0-9]{64}$/.test(i.token);
+function destinationToken(e,agent){
+ if(!agent?.agent_session?.trim())return null;
+ return paneSendToken({taskId:e.taskId,number:e.ask,openId:e.openId,workspaceId:agent.workspace_id,
+  paneId:agent.pane_id,terminalId:agent.terminal_id,session:agent.agent_session});
+}
 async function agents(herdr){
  try{
   const list=await herdr.list('agent'),parsed=list.ok&&parseHerdr(list.stdout,'agents');
@@ -39,9 +44,9 @@ export async function paneSendRequest(ctx){
 export async function paneSendCancelRequest(ctx){
  const checked=await guarded(ctx);if(!checked)return;
  const {input}=checked,{answers,res,send,invalidate,log,now,sending,access}=ctx;
- if(!validTarget(input)||Object.keys(input).some(k=>!['taskId','ask','token'].includes(k)))return send(res,400,{error:'送信の形が不正です'});
+ if(!validTarget(input)||typeof input.queueId!=='string'||!VALID_UUID.test(input.queueId)||Object.keys(input).some(k=>!['taskId','ask','token','queueId'].includes(k)))return send(res,400,{error:'送信の形が不正です'});
  const queue=answers.paneQueue;
- const match=queue&&[...queue.entries()].find(([,e])=>e.taskId===input.taskId&&e.ask===input.ask&&e.token===input.token);
+ const match=queue&&[...queue.entries()].find(([,e])=>e.taskId===input.taskId&&e.ask===input.ask&&e.token===input.token&&e.queueId===input.queueId);
  if(!match)return send(res,409,reject('not_queued').body);
  const [key,e]=match;
  const result=await withPane(sending,e.paneId,async()=>{
@@ -60,25 +65,24 @@ async function attempt(ctx,input,delivery=false){
  if(!board||board.ledger?.ok===false)return reply(502,{code:'board_unreadable',sent:false,error:'台帳を読めません'});
  const card=[...(board.drafts??[]),...board.columns.flatMap(c=>c.cards)].find(c=>c.kind==='task'&&c.id===input.taskId);
  const ask=card?.asks?.find(a=>a.number===input.ask);
+ if(delivery&&(card?.askError||ask?.error||ask?.state==='error'))return reject('record_error');
  if(input.taskId==='cos'||!ask)return reply(404,{error:'問いが見つかりません'},'missing');
+ if(delivery&&input.openId!==ask.openId)return reject(ask.openId?'ask_changed':'record_error');
  if(ask.answered)return reject('already_answered');
  const view=ask.paneSend;
  if(!view)return reject('not_pane_only');
  if(view.attempt||!view.sendable)return reject(view.code);
- if(view.token!==input.token)return reject('target_changed');
+ if(view.token!==input.token)return reject(delivery?'session_unknown':'target_changed');
  const e={...input,paneId:view.paneId,openId:ask.openId};
  const key=`${e.taskId}:${e.ask}:${e.openId}`;
  async function checked(){
   const old=answers.paneQueue?.entries().get(key);
-  if(!delivery&&old){
-   if(old.token===e.token)return reject('already_queued');
-   await answers.paneQueue.remove(key);invalidate();
-  }
+  if(!delivery&&old?.token===e.token)return reject('already_queued');
   if(!board.turns?.some(t=>t.key===`ask:${e.taskId}:${ask.file}`&&t.leadPaneId===e.paneId))return reject('not_waiting');
   const data={...ask,choice:e.choice,note:e.note};
   const error=checkPaneSend(data);if(error)return reply(400,{code:'invalid_input',error});
   const text=paneSendText(data);if(sha256(text)!==e.textSha256)return reject('text_mismatch');
-  const result=await sendChecked(ctx,e,view,key,text,delivery);
+  const result=await sendChecked(ctx,e,view,key,text,delivery,old);
   if(!delivery||result.status===200){
    const outcome=result.status===202?'queued':result.status===200?(result.body.moved?'moved':'accepted'):result.code==='herdr_unknown'?'unknown':result.refused?'failed':'refused';
    log(`${time(now)} ${audit('pane-send',e,outcome)}${delivery?' queued':''}`);
@@ -88,21 +92,31 @@ async function attempt(ctx,input,delivery=false){
  // POST learns the pane from this board. Delivery already holds it across refresh.
  return delivery?checked():withPane(sending,e.paneId,checked);
 }
-async function sendChecked({answers,herdr,now,invalidate},e,view,key,text,delivery){
+async function sendChecked({answers,herdr,now,invalidate,log,sending},e,view,key,text,delivery,old){
  const {taskId,ask,openId,paneId,textSha256}=e;
  const current=await agents(herdr);
  if(!current)return reply(502,{code:'herdr_failed',sent:false,error:'主担当の一覧を取得できません'});
  const matches=current.filter(a=>a.name===taskId),agent=matches[0];
  if(matches.length!==1||agent.pane_id!==paneId||agent.workspace_id!==view.workspaceId||view.terminalId!==null&&agent.terminal_id!==view.terminalId||agent.agent!=='claude')return reject('target_changed');
  if(!agent.agent_session?.trim())return reject('session_unknown');
- if(paneSendToken({taskId,number:ask,openId,workspaceId:agent.workspace_id,paneId,terminalId:agent.terminal_id,session:agent.agent_session})!==e.token)return reject('target_changed');
+ if(destinationToken(e,agent)!==e.token)return reject('target_changed');
  const before=agent.agent_status;
+ if(!ready(before)&&(delivery||!answers.paneQueue||!['working','blocked'].includes(before)))return reject('pane_busy',before);
+ if(!delivery&&old){
+  if(answers.paneQueue.entries().get(key)!==old)return reject('target_changed');
+  const replace=async()=>{
+   await answers.paneQueue.remove(key);invalidate();
+   log(audit('pane-send-queue',old,'replaced'));
+  };
+  const conflict=old.paneId===paneId?await replace():await withPane(sending,old.paneId,replace);
+  if(conflict)return conflict;
+ }
  if(!ready(before)){
-  if(delivery||!answers.paneQueue||!['working','blocked'].includes(before))return reject('pane_busy',before);
+  const queueId=randomUUID();
   const start=now(),at=new Date(start).toISOString(),expiresAt=new Date(start+LIMITS.paneQueueTtlMs).toISOString();
-  const added=await answers.paneQueue.add({...e,version:1,at,expiresAt});
+  const added=await answers.paneQueue.add({...e,queueId,version:1,at,expiresAt});
   if(!added.created)return reject('already_queued');
-  invalidate();return reply(202,{queued:true,at:time(now),expiresAt});
+  invalidate();return reply(202,{queued:true,queueId,at:time(now),expiresAt});
  }
  if(delivery&&Date.parse(e.expiresAt)<=now())return reject('expired');
  let claimed;
@@ -140,56 +154,92 @@ export async function reportPaneDrop({notify,herdr,log},e,code){
 export function createPaneQueuePoller(ctx,interval){
  const {answers,herdr,now,sending,invalidate,log}=ctx;
  // Frozen entries retain identity only until cancellation, replacement or hold.
- const counts=new WeakMap(),cleanup=new WeakSet();
+ const attempts=new WeakMap(),cleanup=new WeakSet();
+ let observations=new WeakMap();
  let timer,running,stopped=false,previousFailures=new Set(),failures;
  function failure(message){
   if(!previousFailures.has(message))log(message);
   failures.add(message);
  }
  async function finish(queue,key,e,code){
-  counts.delete(e);
+  observations.delete(e);
   queue.hold(key);
   try{await queue.remove(key);invalidate();}
   catch{cleanup.add(queue.entries().get(key));failure(audit('pane-send-queue',e,'remove failed'));}
   if(code)await reportPaneDrop(ctx,e,code);
  }
+ async function reconcile(queue,key,e,record){
+  if(cleanup.has(e))return finish(queue,key,e,null);
+  if(record?.state==='unknown'){
+   record=await answers.paneSends.reload(e);
+   if(record?.state!=='unknown')invalidate();
+  }
+  if(record?.state==='sent')return finish(queue,key,e,null);
+  if(record){
+   if(now()-Date.parse(record.at)>LIMITS.paneClaimGraceMs)await finish(queue,key,e,'send_unknown');
+   return;
+  }
+  if(Date.parse(e.expiresAt)<=now())await finish(queue,key,e,'expired');
+ }
  async function poll(){
+  if(stopped)return;
+  if(!answers?.paneQueue&&answers?.retryPaneQueue){
+   const queue=await answers.retryPaneQueue();
+   if(!queue)return;
+   if(stopped)return queue.close();
+   answers.paneQueue=queue;
+   invalidate();await ctx.refresh();
+  }
   const queue=answers?.paneQueue;
   if(!queue||stopped)return;
-  const records=answers.paneSends?.entries();
+  const records=answers.paneSends?.entries(),entries=new Map();
   for(const [key,e] of queue.entries()){
    if(stopped)return;
-   if(sending.has(e.paneId))continue;
-   const expired=Date.parse(e.expiresAt)<=now();
-   if(!expired&&!records?.has(key)&&!(e.held&&cleanup.has(e)))continue;
-   if(queue.entries().get(key)!==e)continue;
-   await withPane(sending,e.paneId,()=>finish(queue,key,e,expired&&!cleanup.has(e)?'expired':null));
+   const record=records?.get(key);
+   if(record||cleanup.has(e)||Date.parse(e.expiresAt)<=now()){
+    observations.delete(e);
+    if(!sending.has(e.paneId)&&queue.entries().get(key)===e)
+     await withPane(sending,e.paneId,()=>reconcile(queue,key,e,record));
+   }else if(!e.held)entries.set(key,e);
   }
-  const entries=queue.entries();
-  if(![...entries.values()].some(e=>!e.held))return;
+  if(!entries.size||stopped)return;
   const list=await agents(herdr);
-  if(!list){failure('pane-send-queue 一覧を取得できません');return;}
+  if(!list){observations=new WeakMap();failure('pane-send-queue 一覧を取得できません');return;}
   let candidate;
   for(const [key,e] of entries){
-   if(e.held)continue;
+   if(stopped)return;
    const matches=list.filter(a=>a.name===e.taskId);
-   const idle=matches.length===1&&matches[0].pane_id===e.paneId&&ready(matches[0].agent_status);
-   const count=idle?(counts.get(e)??0)+1:0;
-   counts.set(e,count);
-   if(count>=2&&!sending.has(e.paneId)&&(!candidate||e.at<candidate.e.at))candidate={key,e};
+   const agent=matches.length===1?matches[0]:null;
+   const token=destinationToken(e,agent);
+   const mismatch=token&&token!==e.token?token:null;
+   const idle=token===e.token&&agent.pane_id===e.paneId&&agent.agent==='claude'&&ready(agent.agent_status);
+   const previous=observations.get(e);
+   observations.set(e,{idle,mismatch});
+   if(sending.has(e.paneId))continue;
+   if(mismatch&&previous?.mismatch===mismatch){
+    if(queue.entries().get(key)===e)await withPane(sending,e.paneId,()=>finish(queue,key,e,'target_changed'));
+    continue;
+   }
+   const retry=attempts.get(e);
+   if(!idle||!previous?.idle||retry?.nextAttemptAt>now())continue;
+   const last=retry?.lastAttemptAt??-Infinity;
+   if(!candidate||last<candidate.last||last===candidate.last&&e.at<candidate.e.at)candidate={key,e,last};
   }
   if(!candidate||stopped)return;
   const {key,e}=candidate;
   await withPane(sending,e.paneId,async()=>{
    if(queue.entries().get(key)!==e)return;
+   const lastAttemptAt=now();
    const result=await attempt(ctx,e,true);
-   if(waitCodes.has(result.code)){counts.set(e,-10);return;}
-   const silent=result.status===200||['already_sent','send_unknown'].includes(result.code);
-   await finish(queue,key,e,silent?null:result.code);
+   if(result.code==='send_unknown')return reconcile(queue,key,e,answers.paneSends.entries().get(key));
+   if(waitCodes.has(result.code)||result.code==='target_changed'){
+    attempts.set(e,{lastAttemptAt,nextAttemptAt:now()+LIMITS.paneQueueRetryMs});return;
+   }
+   await finish(queue,key,e,result.status===200||result.code==='already_sent'?null:result.code);
   });
  }
  function schedule(){
-  if(stopped||running||timer||!answers?.paneQueue?.entries().size)return;
+  if(stopped||running||timer||(!answers?.retryPaneQueue&&!answers?.paneQueue?.entries().size))return;
   timer=setTimeout(tick,interval);timer.unref();
  }
  function tick(){

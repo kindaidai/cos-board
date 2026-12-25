@@ -4,7 +4,7 @@ import {mkdtemp,rm,stat,readdir,mkdir,writeFile,unlink,chmod} from 'node:fs/prom
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const api=await import('../src/io/pane-send-queue.js').catch(()=>null);
-const entry={version:1,taskId:'DEMO-101',ask:1,openId:'11111111-1111-4111-8111-111111111111',token:'a'.repeat(64),paneId:'wD1:p1',choice:null,note:'非公開',textSha256:'b'.repeat(64),at:'2026-01-01T00:00:00.000Z',expiresAt:'2026-01-02T00:00:00.000Z',via:'local'};
+const entry={queueId:'22222222-2222-4222-8222-222222222222',version:1,taskId:'DEMO-101',ask:1,openId:'11111111-1111-4111-8111-111111111111',token:'a'.repeat(64),paneId:'wD1:p1',choice:null,note:'非公開',textSha256:'b'.repeat(64),at:'2026-01-01T00:00:00.000Z',expiresAt:'2026-01-02T00:00:00.000Z',via:'local'};
 const key='DEMO-101:1:'+entry.openId;
 async function setup(t){
  const root=await mkdtemp(join(tmpdir(),'pane-queue-'));t.after(()=>rm(root,{recursive:true,force:true}));
@@ -85,7 +85,7 @@ test('止める合図を受けたら、通信が残っていても次のサー�
  for(let i=0;i<60&&!await gone();i++)await new Promise(resolve=>setTimeout(resolve,50));
  assert.equal(await gone(),true);assert.equal(child.exitCode,null);
 });
-test('起動した実物のボードが予約を受け、盤面に出し、手が空いたら届ける',async t=>{
+test('3 旧所有者が5秒を超えて残っても実物のボードが予約を受け、盤面に出し、手が空いたら届ける',async t=>{
  const {spawn,execFileSync}=await import('node:child_process');
  const {cp,readFile}=await import('node:fs/promises'),{createHash}=await import('node:crypto');
  const {paneSendText}=await import('../public/pane-send-text.js');
@@ -100,10 +100,19 @@ test('起動した実物のボードが予約を受け、盤面に出し、手�
  await mkdir(join(cos,'tasks/DEMO-101/ask'),{recursive:true});
  await writeFile(join(cos,'tasks/DEMO-101/ask/1.md'),'# ask/1 表示\n- 依頼: 1\n- 本人: pane\n## 問い\nどちらにしますか？\n## 選択肢\n1. 一覧（推奨）\n2. カード\n');
  execFileSync(process.execPath,['bin/cos-answer.js','--cos-root',cos,'open','DEMO-101','1'],{env:{...process.env,CLAUDE_CODE_SESSION_ID:'fixture-demo-session'}});
+ const directory=api.paneQueueDirectory(state,{cosRoot:cos}),owner=join(directory,'owner');
+ await mkdir(directory,{recursive:true,mode:0o700});
+ const old=spawn(process.execPath,['-e','setInterval(()=>{},10000)','cos-board']);
+ t.after(()=>old.kill());await writeFile(owner,String(old.pid),{mode:0o600});
  const child=spawn(process.execPath,['bin/cos-board.js','--port','0','--cos-root',cos,'--herdr',herdr,'--notify','none'],{env:{...process.env,COS_BOARD_STATE_DIR:state}});
  t.after(()=>child.kill('SIGKILL'));
  const base=await new Promise((resolve,reject)=>{let out='';child.stdout.on('data',d=>{out+=d;const m=/http:\/\/127\.0\.0\.1:\d+/.exec(out);if(m)resolve(m[0]);});child.once('exit',()=>reject(Error('起動できません')));});
  const read=async()=>{const board=await (await fetch(base+'/api/board')).json();return [...board.drafts,...board.columns.flatMap(c=>c.cards)].find(c=>c.id==='DEMO-101').asks[0];};
+ assert.equal((await read()).paneSend.queueable,false);
+ await new Promise(resolve=>setTimeout(resolve,5500));
+ assert.equal(await readFile(owner,'utf8'),String(old.pid));await unlink(owner);
+ for(let i=0;i<70&&!await stat(owner).catch(()=>false);i++)await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal(await readFile(owner,'utf8').catch(()=>null),String(child.pid));
  const ask=await read();assert.equal(ask.paneSend.sendable,true);assert.equal(ask.paneSend.queueable,true);
  const token=(await readFile(join(state,'token-'+new URL(base).port),'utf8')).trim(),data={taskId:'DEMO-101',ask:1,token:ask.paneSend.token,choice:2,note:''};
  const response=await fetch(base+'/api/pane-send',{method:'POST',headers:{'Content-Type':'application/json',Origin:base,'X-Cos-Board-Token':token},body:JSON.stringify({...data,text:paneSendText({...ask,...data})})});
@@ -115,4 +124,53 @@ test('起動した実物のボードが予約を受け、盤面に出し、手�
  for(let i=0;i<200&&!await prompts();i++)await new Promise(resolve=>setTimeout(resolve,100));
  await new Promise(resolve=>setTimeout(resolve,500));
  assert.equal(await prompts(),1);assert.equal((await read()).paneSend.queued,null);
+});
+
+test('8 壊れた予約と権限違いは件数だけを一行記録',async t=>{
+ const {open,directory,logs,file}=await setup(t),q=await open();await writeFile(file,JSON.stringify(entry));await q.close();
+ await chmod(file,0o644);await writeFile(join(directory,'bad.json'),'非公開',{mode:0o600});
+ const next=await open();await next.close();
+ assert.equal(logs.length,1);assert.match(logs[0],/2件/);assert.doesNotMatch(logs[0],/非公開/);
+});
+
+test('1 更新前の予約にも再起動で変わらない queueId を付ける',async t=>{
+ const {open,file}=await setup(t),q=await open();await q.close();
+ const {queueId,...legacy}=entry;await writeFile(file,JSON.stringify(legacy),{mode:0o600});
+ const restored=await open(),id=restored.entries().get(key)?.queueId;
+ assert.equal(typeof id,'string');await restored.close();
+ const next=await open();assert.equal(next.entries().get(key).queueId,id);await next.close();
+});
+
+test('8 引き継ぎ時はディスクの sent と古い unknown を巡回前に処理する',async t=>{
+ const {createPaneSendLedger}=await import('../src/io/pane-send-ledger.js');
+ const {open,directory}=await setup(t),q=await open(),ledgerDir=join(directory,'sends');
+ const ledger=await createPaneSendLedger({directory:ledgerDir}),other=await createPaneSendLedger({directory:ledgerDir});
+ for(const ask of [1,2]){
+  await q.add({...entry,ask});await other.claim({taskId:entry.taskId,ask,openId:entry.openId,at:entry.at});
+ }
+ await other.settle(key,{moved:true});await q.close();
+ const drops=[],next=await open({ledger,now:()=>Date.parse(entry.at)+30001,onUnknown:e=>drops.push(e.ask)});
+ assert.equal(next.entries().size,0);assert.deepEqual(drops,[2]);await next.close();
+});
+
+test('3 再取得の成功時だけ盤面を作り直し、終了中に取れた所有者は解除する',async t=>{
+ const {createPaneQueuePoller}=await import('../src/server/pane-send.js');
+ const {open,owner}=await setup(t);
+ let reads=0;
+ const answers={retryPaneQueue:async()=>null};
+ const poller=()=>createPaneQueuePoller({answers,refresh:async()=>{reads++;},invalidate(){},log(){}},5000);
+ const first=poller();await first.tick();assert.equal(reads,0);
+ answers.retryPaneQueue=open;await first.tick();await first.stop();await answers.paneQueue.close();
+ assert.equal(reads,1);
+ answers.paneQueue=null;
+ const second=poller(),running=second.tick();await second.stop();await running;
+ await assert.rejects(stat(owner),{code:'ENOENT'});assert.equal(reads,1);
+});
+
+test('3 生きた所有者だけを再取得対象とし安全でない置き場は除外する',async t=>{
+ const {open,directory}=await setup(t),q=await open();let busy=0;
+ const onBusy=()=>busy++;
+ assert.equal(await open({onBusy}),null);await q.close();
+ await chmod(directory,0o755);assert.equal(await open({onBusy}),null);
+ assert.equal(busy,1);
 });

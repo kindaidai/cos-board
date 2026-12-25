@@ -6,7 +6,7 @@ for(const [mode,queue] of [['answer',false],['operate',false],['operate',true],[
 }
 const cookie=await f.pair(),view=paneSendView(config),r=await f.post('/api/pane-send',{taskId:'DEMO-101',ask:1,token:view.token,choice:null,note:'example',text:paneSendText({...ask,choice:null,note:'example'})},{Cookie:cookie},true);if(queue){
  assert.equal(r.status,mode==='operate'?202:403);
- const cancel=await f.post('/api/pane-send-cancel',{taskId:agent.name,ask:1,token:view.token},{Cookie:cookie},true);
+ const cancel=await f.post('/api/pane-send-cancel',{taskId:agent.name,ask:1,token:view.token,queueId:r.json().queueId},{Cookie:cookie},true);
  assert.equal(cancel.status,mode==='operate'?200:403);
  if(mode==='operate'){
   assert.match(f.logs.at(-2),/queued via=remote$/);

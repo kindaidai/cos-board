@@ -69,10 +69,17 @@ try {
     Object.assign(answers,created,{enabled:options.answers==='on'&&created.enabled});
   }
   if(answers.enabled)answers.paneSends=await createPaneSendLedger({directory:join(stateDirectory(),'pane-sends'),log:console.error});
-  if(answers.paneSends)answers.paneQueue=await createPaneSendQueue({
-    directory:paneQueueDirectory(stateDirectory(),options),log:console.error,
-    onExpired:entry=>reportPaneDrop({notify:options.notify,herdr,log:console.error},entry,'expired'),
-  });
+  const reportDrop=(entry,code)=>reportPaneDrop({notify:options.notify,herdr,log:console.error},entry,code);
+  async function openQueue(){
+    answers.retryPaneQueue=null;
+    return createPaneSendQueue({
+      directory:paneQueueDirectory(stateDirectory(),options),log:console.error,ledger:answers.paneSends,
+      onBusy:()=>{answers.retryPaneQueue=openQueue;},
+      onUnknown:entry=>reportDrop(entry,'send_unknown'),
+      onExpired:entry=>reportDrop(entry,'expired'),
+    });
+  }
+  if(answers.paneSends)answers.paneQueue=await openQueue();
   if(answers.enabled)answers.workRuns=await createWorkRunLedger({directory:join(stateDirectory(),'work-runs'),log:console.error});
   if(answers.reason)console.error(answers.reason);
   initialized();

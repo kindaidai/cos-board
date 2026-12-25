@@ -23,10 +23,10 @@ test('予約と取り消しの応答より新しい board だけを採用する'
  const state=()=>api.paneSendState({board:b,turn,local:store.get(token)});
  const at='2026-01-01T00:00:00.000Z';
  b.generatedAt=at;
- await api.submitPaneSend({store,token,send:async()=>({status:202,body:{queued:true,at}})});
- assert.deepEqual(store.get(token),{phase:'queued',at});
+ await api.submitPaneSend({store,token,send:async()=>({status:202,body:{queued:true,queueId:'id',at}})});
+ assert.deepEqual(store.get(token),{phase:'queued',queueId:'id',at});
  assert.equal(state().canCancel,true);assert.equal(state().canSubmit,false);
- view.queued={at};
+ view.queued={at,token,queueId:'id'};
  await api.cancelPaneSend({store,token,send:async()=>({status:200,body:{cancelled:true,at}})});
  assert.equal(state().kind,'ready');
  b.generatedAt='2026-01-01T00:00:01.000Z';assert.equal(state().kind,'queued');

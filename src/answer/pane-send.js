@@ -6,6 +6,7 @@ export function paneSendToken({taskId,number,openId,workspaceId,paneId,terminalI
 export function paneSendEligibility({enabled,ledgerReady,row,state,lead,leadHerdr=null,herdr,ask,record,mixedProtocol}){
  const no=code=>({ok:false,code,reason:paneSendReasons[code]});
  if(!enabled||!ledgerReady)return no('disabled');
+ if(!state?.structureTrusted||record?.error||record?.ambiguous||ask.error)return no('record_error');
  if(taskInactive(row,state))return no('task_inactive');
  // Structural identity first; session is checked separately so missing/mismatched sessions fail closed.
  const structural={...herdr,agents:herdr?.agents?.map(a=>({...a,agent_session:null}))};
@@ -13,7 +14,7 @@ export function paneSendEligibility({enabled,ledgerReady,row,state,lead,leadHerd
  const agent=herdr.agents.find(a=>a.name===row.id);
  if(typeof agent.agent_session!=='string'||!agent.agent_session.trim()||!isLeadSession(agent.agent_session,lead,leadHerdr))return no('session_unknown');
  if(ask.protocol!==2||!record?.open)return no('not_open');
- if(ask.state!=='waiting'||ask.error||record.error||record.ambiguous)return no('record_error');
+ if(ask.state!=='waiting')return no('record_error');
  if(record.open.session!==lead)return no('open_stale');
  if(mixedProtocol)return no('mixed_protocol');
  if(ask.rewritten)return no('ask_changed');
@@ -27,6 +28,6 @@ export function paneSendView(args){
  if(args.attempt){view.sendable=false;view.code=args.attempt.state==='sent'?'already_sent':'send_unknown';view.reason=paneSendReasons[view.code];}
  view.queueable=args.paneQueue!=null;
  const entry=args.paneQueue?.get(`${args.taskId}:${args.ask.number}:${args.ask.openId}`);
- view.queued=view.token&&entry?.token===view.token?{at:entry.at,expiresAt:entry.expiresAt}:null;
+ view.queued=entry?{queueId:entry.queueId,token:entry.token,at:entry.at,expiresAt:entry.expiresAt}:null;
  return view;
 }

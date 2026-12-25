@@ -226,9 +226,9 @@ function openDetail(turn,answer=false) {
   if((answer==='pane'||['ready','reserve','queued','lead-busy','sent','unknown'].includes(paneView.kind))&&paneContainer&&paneView.ask){
     const token=paneView.token;paneTarget={turn,token};
     paneForm=mountPaneSendForm({container:paneContainer,view:paneView,draft:paneDrafts.get(token),onDraftChange:value=>paneDrafts.set(token,value),
-    onCancel:async()=>{
-      if(!paneViewFor(turn,token).canCancel)return;
-      const pending=cancelPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token},send:body=>sendWrite('/api/pane-send-cancel',body)});
+    onCancel:async current=>{
+      if(!current.canCancel)return;
+      const pending=cancelPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token:current.token,queueId:current.queueId},send:body=>sendWrite('/api/pane-send-cancel',body)});
       updatePaneForm();await pending;updatePaneForm();render(state);void poller.refresh();
     },onSubmit:async value=>{
       if(!paneViewFor(turn,token).canSubmit)return;
