@@ -54,7 +54,7 @@ try {
   });
   const server = createApp({readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
     const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache,workRuns:answers.workRuns}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
-    const board=buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+    const board=buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,paneQueue:answers.paneQueue?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
     timelineSources.set(board,sources.tasks);
     return board;
   }});
