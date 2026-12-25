@@ -4,6 +4,8 @@ import {createPermissionSends} from '../src/answer/permission-send.js';
 import {createCheckExtrasReader} from '../src/check/read-extras.js';
 import {createNotified} from '../src/io/notified.js';
 import {createSlackSeen} from '../src/io/slack-seen.js';
+import {reportPaneDrop} from '../src/server/pane-send.js';
+import {createPaneSendQueue,paneQueueDirectory} from '../src/io/pane-send-queue.js';
 import {createPaneSendLedger} from '../src/io/pane-send-ledger.js';
 import {join} from 'node:path';
 import {readTicketConfig} from '../src/io/ticket-config.js';
@@ -52,7 +54,7 @@ try {
   });
   const server = createApp({readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
     const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache,workRuns:answers.workRuns}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
-    const board=buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+    const board=buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,paneQueue:answers.paneQueue?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
     timelineSources.set(board,sources.tasks);
     return board;
   }});
@@ -67,6 +69,18 @@ try {
     Object.assign(answers,created,{enabled:options.answers==='on'&&created.enabled});
   }
   if(answers.enabled)answers.paneSends=await createPaneSendLedger({directory:join(stateDirectory(),'pane-sends'),log:console.error});
+  const reportDrop=(entry,code)=>reportPaneDrop({notify:options.notify,herdr,log:console.error},entry,code);
+  async function openQueue(){
+    answers.retryPaneQueue=null;
+    return createPaneSendQueue({
+      directory:paneQueueDirectory(stateDirectory(),options),log:console.error,ledger:answers.paneSends,
+      onBusy:()=>{answers.retryPaneQueue=openQueue;},
+      onSentMismatch:entry=>reportDrop(entry,'sent_mismatch'),
+      onUnknown:entry=>reportDrop(entry,'send_unknown'),
+      onExpired:entry=>reportDrop(entry,'expired'),
+    });
+  }
+  if(answers.paneSends)answers.paneQueue=await openQueue();
   if(answers.enabled)answers.workRuns=await createWorkRunLedger({directory:join(stateDirectory(),'work-runs'),log:console.error});
   if(answers.reason)console.error(answers.reason);
   initialized();
@@ -75,7 +89,12 @@ try {
   const notified=options.notify==='none'?null:await createNotified({directory:stateDirectory(),port:server.address().port});
   watch=options.notify==='none'?null:createTurnWatch({notified,getBoard:server.board,notify:args=>herdr.notify(args),permission:options.notifyPermission==='on',sound:options.notify==='herdr-silent'?'none':'request'});
   watch?.start();
-  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{watch?.stop();server.close();});
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,async()=>{
+    watch?.stop();server.close();
+    // 残った通信の終わりを待つと、再起動した次のサーバーが予約の所有者になれない
+    await server.paneQueueStopped;
+    await answers.paneQueue?.close().catch(()=>console.error('予約の所有者を解除できません'));
+  });
 } catch (error) {
   console.error(error.code==='EADDRINUSE'?'ポートは使用中です。--port で変更してください。':error.message); process.exitCode = 1;
 }

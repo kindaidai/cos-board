@@ -1,7 +1,7 @@
 import {workRunRequest} from './work-run.js';
 import {permissionSendRequest} from './permission-send.js';
 import {slackSeenRequest} from './slack-seen.js';
-import {paneSendRequest} from './pane-send.js';
+import {paneSendRequest,paneSendCancelRequest,createPaneQueuePoller} from './pane-send.js';
 import {answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
 import { LIMITS, VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
@@ -13,7 +13,7 @@ import {pairRequest} from './pair.js';
 import {BoardResponse,clientError,sendBoardResponse} from './response.js';
 import {createReopener} from './reopen.js';
 
-export function createApp({readBoard, readTimeline, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
+export function createApp({paneQueueIntervalMs=5000,readBoard, readTimeline, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
   const reopener=createReopener({directory:stateDir,answers,now,log,...reopen});
   const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
   const logDenied=createAccessLogger({now,log});
@@ -59,6 +59,8 @@ export function createApp({readBoard, readTimeline, onBoard, herdr, terminal, as
       'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
     res.end(typeof body === 'string'||Buffer.isBuffer(body) ? body : JSON.stringify(body));
   };
+  const paneQueue=createPaneQueuePoller({answers,herdr,refresh,invalidate,now,log,sending,notify},paneQueueIntervalMs);
+  ready.then(paneQueue.schedule);
   const server = createServer({ServerResponse:BoardResponse},async (req, res) => {
     await ready;
     const port = server.address().port;
@@ -97,7 +99,8 @@ export function createApp({readBoard, readTimeline, onBoard, herdr, terminal, as
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/work-run')return await workRunRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,running});
       if(req.method==='POST'&&path==='/api/permission-send')return await permissionSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});
-      if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});
+      if(req.method==='POST'&&path==='/api/pane-send')return await paneSendRequest({stopping:paneQueue.stopping,req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending,schedule:paneQueue.schedule});
+      if(req.method==='POST'&&path==='/api/pane-send-cancel')return await paneSendCancelRequest({stopping:paneQueue.stopping,req,res,access,permissions,answers,invalidate,send,log,now,sending});
       if (req.method === 'GET' && Object.hasOwn(assets,path)) return send(res,200,assets[path].body,assets[path].type);
       if(access.via==='remote'&&path.startsWith('/api/'))return send(res,403,remoteForbidden);
       if (req.method !== 'POST' || !['/api/focus','/api/close'].includes(path)) return send(res,404,{error:'見つかりません'});
@@ -157,7 +160,8 @@ export function createApp({readBoard, readTimeline, onBoard, herdr, terminal, as
   server.on('clientError',clientError);
   server.on('close',()=>reopener.close());
   const close=server.close;
-  server.close=function(...args){reopener.close();return close.apply(this,args);};
+  server.paneQueueTick=paneQueue.tick;
+  server.close=function(...args){server.paneQueueStopped=paneQueue.stop();reopener.close();return close.apply(this,args);};
   server.board=board;
   server.initializeRemote=port=>mobile.initialize(port);
   return server;

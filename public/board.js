@@ -4,7 +4,7 @@ import {createPermissionSendStore} from './permission-send.js';
 import {slackView,slackKey} from './slack-view.js';
 import {pairTransition,pollSettings} from './pair.js';
 import {prStageView,prSummary,prFold,detailReferences} from './pr-view.js';
-import {createPaneSendStore,paneSendState,submitPaneSend} from './pane-send.js';
+import {createPaneSendStore,paneSendState,submitPaneSend,cancelPaneSend} from './pane-send.js';
 import {mountPaneSendForm} from './pane-send-form.js';
 import {renderPermission,permissionVersion} from './permission-view.js';
 import {parseMarkdown,renderMarkdown,parseDisplayInline,displayText} from './markdown.js';
@@ -107,11 +107,18 @@ function paneViewFor(turn,openedToken){
   const initial=paneSendState({board:state.data,turn});
   const changed=paneTarget?.token===openedToken&&paneTarget?.changed;
   const view=paneSendState({board:state.data,turn,openedToken:changed?'changed':openedToken,local:paneSendStore.get(openedToken??initial.token)});
+  if(openedToken&&paneTarget?.token===openedToken&&view.kind==='queued'){
+    const local=paneSendStore.get(openedToken);
+    // 応答を失った予約は一覧で初めて ID が分かる。
+    if(local?.phase==='unknown'||local?.phase==='queued'&&local.queueId===view.queueId)paneTarget.queueId??=view.queueId;
+    if(paneTarget.queueId!==view.queueId)return {...view,canCancel:false,message:'予約が別の画面で入れ直されました。開き直してください'};
+  }
+  if(view.kind==='queued'&&paneSendStore.get(view.token)?.phase==='unknown')paneSendStore.set(view.token,{phase:'queued',queueId:view.queueId});
   if(openedToken&&paneTarget?.token===openedToken&&view.kind==='changed')paneTarget.changed=true;
   return view;
 }
-function paneSending(){return paneTarget&&paneSendStore.get(paneTarget.token)?.phase==='sending';}
-function paneActions(turn){const view=paneViewFor(turn);if(['ready','lead-busy'].includes(view.kind))return closeButton('この pane へ送る','pane-send',turn.key,()=>openDetail(turn,'pane'));if(['sent','unknown','blocked'].includes(view.kind))return element('p','turn-meta',view.message);return null;}
+function paneSending(){return paneTarget&&['sending','cancelling'].includes(paneSendStore.get(paneTarget.token)?.phase);}
+function paneActions(turn){const view=paneViewFor(turn);if(['ready','reserve','queued','lead-busy'].includes(view.kind))return closeButton(view.kind==='queued'?'予約中（開く）':'この pane へ送る','pane-send',turn.key,()=>openDetail(turn,'pane'));if(['sent','unknown','blocked'].includes(view.kind))return element('p','turn-meta',view.message);return null;}
 function updatePaneForm(){if(paneForm&&paneTarget)paneForm.update(paneViewFor(paneTarget.turn,paneTarget.token));}
 const answerDrafts=new Map();
 const dialog=document.getElementById('detail');
@@ -179,7 +186,7 @@ function openDetail(turn,answer=false) {
     const focusTarget=turnView({...turn,...target},Date.now()).focusTarget;
     const guidance=[];
     if(detailAsk?.needsMac)guidance.push(element('span','badge','Mac が要る'));
-    if(detailAsk?.paneOnly){const available=['ready','lead-busy'].includes(paneViewFor(turn).kind);guidance.push(element('p','alert warn',available?`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書くか、下の『この pane へ送る』で打ち込みます。答えの記録は主担当が行います`:`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));}
+    if(detailAsk?.paneOnly){const available=['ready','reserve','queued','lead-busy'].includes(paneViewFor(turn).kind);guidance.push(element('p','alert warn',available?`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書くか、下の『この pane へ送る』で打ち込みます。答えの記録は主担当が行います`:`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));}
     if(focusTarget&&state.data.canOperateMac!==false)guidance.push(closeButton('場所 '+(target.workspace.number??target.workspace.id)+' ↗','detail-focus',turn.key,()=>focus(focusTarget)));
     updateDetailLayout=()=>{
       const compact=modalMedia?.matches===true;
@@ -222,12 +229,20 @@ function openDetail(turn,answer=false) {
     }
   }
   const paneView=paneViewFor(turn),paneContainer=document.getElementById('pane-send-form');
-  if((answer==='pane'||['ready','lead-busy','sent','unknown'].includes(paneView.kind))&&paneContainer&&paneView.ask){
-    const token=paneView.token;paneTarget={turn,token};
-    paneForm=mountPaneSendForm({container:paneContainer,view:paneView,draft:paneDrafts.get(token),onDraftChange:value=>paneDrafts.set(token,value),onSubmit:async value=>{
+  if((answer==='pane'||['ready','reserve','queued','lead-busy','sent','unknown'].includes(paneView.kind))&&paneContainer&&paneView.ask){
+    const token=paneView.token;paneTarget={turn,token,queueId:paneView.queueId};
+    paneForm=mountPaneSendForm({container:paneContainer,view:paneView,draft:paneDrafts.get(token),onDraftChange:value=>paneDrafts.set(token,value),
+    onCancel:async current=>{
+      if(!current.canCancel)return;
+      const pending=cancelPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token:current.token,queueId:current.queueId},send:body=>sendWrite('/api/pane-send-cancel',body)});
+      updatePaneForm();await pending;updatePaneForm();render(state);void poller.refresh();
+    },onSubmit:async value=>{
       if(!paneViewFor(turn,token).canSubmit)return;
       const pending=submitPaneSend({store:paneSendStore,token,body:{taskId:turn.taskId,ask:paneView.ask.number,token,...value},send:body=>sendWrite('/api/pane-send',body)});
-      updatePaneForm();await pending;updatePaneForm();render(state);
+      updatePaneForm();await pending;
+      const result=paneSendStore.get(token);
+      if(paneTarget?.token===token&&result?.phase==='queued')paneTarget.queueId=result.queueId;
+      updatePaneForm();render(state);void poller.refresh();
     }});
   }
   const workContainer=document.getElementById('work-run');

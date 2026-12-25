@@ -4,7 +4,7 @@ export const agent={name:'DEMO-101',pane_id:'wD1:p1',workspace_id:'wD1',terminal
 export const eligible=()=>({enabled:true,ledgerReady:true,row:{id:'DEMO-101',workspace:'wD1',ledgerStateRaw:'作業中'},state:{structureTrusted:true,workspace:'wD1',phase:'稼働',lead:{pane:agent.pane_id}},lead:agent.agent_session,herdr:{ok:true,agents:[agent]},ask:{number:1,protocol:2,state:'waiting',openId:'11111111-1111-4111-8111-111111111111',paneOnly:true,stale:false,rewritten:false},record:{open:{session:agent.agent_session}},mixedProtocol:false,taskId:'DEMO-101'});
 test('公開・記録・会話の条件を全て検査する',()=>{
  assert.ok(api);assert.equal(api.paneSendEligibility(eligible()).ok,true);
- for(const [code,patch] of [['disabled',{enabled:false}],['disabled',{ledgerReady:false}],['task_inactive',{state:{structureTrusted:false}}],['lead_missing',{herdr:{ok:true,agents:[]}}],['not_open',{ask:{...eligible().ask,protocol:1}}],['record_error',{ask:{...eligible().ask,error:'壊れた'}}],['open_stale',{record:{open:{session:'old'}}}],['mixed_protocol',{mixedProtocol:true}],['ask_changed',{ask:{...eligible().ask,rewritten:true}}],['not_waiting',{ask:{...eligible().ask,stale:true}}]])assert.equal(api.paneSendEligibility({...eligible(),...patch}).code,code);
+ for(const [code,patch] of [['disabled',{enabled:false}],['disabled',{ledgerReady:false}],['record_error',{state:{structureTrusted:false}}],['lead_missing',{herdr:{ok:true,agents:[]}}],['not_open',{ask:{...eligible().ask,protocol:1}}],['record_error',{ask:{...eligible().ask,error:'壊れた'}}],['open_stale',{record:{open:{session:'old'}}}],['mixed_protocol',{mixedProtocol:true}],['ask_changed',{ask:{...eligible().ask,rewritten:true}}],['not_waiting',{ask:{...eligible().ask,stale:true}}]])assert.equal(api.paneSendEligibility({...eligible(),...patch}).code,code);
  for(const session of [undefined,'','other'])assert.equal(api.paneSendEligibility({...eligible(),herdr:{ok:true,agents:[{...agent,agent_session:session}]}}).code,'session_unknown');
 });
 test('tokenの全材料を結び、履歴を表示する',()=>{
@@ -22,4 +22,15 @@ test('buildBoard が pane-only の問いだけに検証済み paneSend を付け
 
 test('配布する全ての pane-send モジュールが読み込める',async()=>{
  const {readAssets}=await import('../src/io/read-sources.js');const assets=await readAssets();for(const name of ['pane-send-text.js','pane-send.js','pane-send-form.js','answer-form.js'])assert.match(assets['/'+name]?.body??'',/export /);
+});
+
+test('5 送信不能でも予約の時刻と取り消し情報だけを公開する',()=>{
+ const args=eligible(),v=api.paneSendView(args);
+ assert.equal(v.queueable,false);
+ const queued={queueId:'22222222-2222-4222-8222-222222222222',token:v.token,at:'2026-01-01T00:00:00.000Z',expiresAt:'2026-01-02T00:00:00.000Z'};
+ const entry={...queued,note:'秘密',textSha256:'hash',token:v.token};
+ const paneQueue=new Map([['DEMO-101:1:'+args.ask.openId,entry]]);
+ const view=()=>api.paneSendView({...args,paneQueue});
+ assert.equal(view().queueable,true);assert.deepEqual(view().queued,queued);
+ args.lead='other';assert.equal(view().token,null);assert.deepEqual(view().queued,queued);
 });

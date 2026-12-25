@@ -8,3 +8,13 @@ test('永続claimは排他、再起動・破損は再送不可、未送信だけ
  await c.release(key);assert.equal((await c.claim(entry)).created,true);await writeFile(join(directory,(await readdir(directory)).find(n=>n.endsWith('.json'))),'{');assert.equal((await api.createPaneSendLedger({directory})).entries().get(key).state,'unknown');
  const alias=join(root,'alias');await symlink(directory,alias);assert.equal(await api.createPaneSendLedger({directory:alias}),null);
 });
+
+test('9 台帳が壊れても unknown の開始時刻を延ばさず、sent は忘れない',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'pane-reload-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ const ledger=await api.createPaneSendLedger({directory}),file=join(directory,entry.taskId+'.1.'+entry.openId+'.json');
+ const at='2026-01-01T00:00:00.000Z';
+ await ledger.claim({...entry,at});await writeFile(file,'{');
+ assert.equal((await ledger.reload(entry)).at,at);
+ await ledger.settle(key,{moved:true});await rm(file);
+ assert.equal((await ledger.reload(entry))?.state,'sent');
+});
