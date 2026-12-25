@@ -25,5 +25,8 @@ export function paneSendView(args){
  const view={sendable:result.ok,code:result.ok?null:result.code,reason:result.ok?null:result.reason,token:null,paneId:null,workspaceId:null,terminalId:null,attempt:args.attempt?{state:args.attempt.state,moved:args.attempt.moved??null,at:args.attempt.at}:null};
  if(agent)Object.assign(view,{paneId:agent.pane_id,workspaceId:agent.workspace_id,terminalId:agent.terminal_id??null,token:paneSendToken({taskId:args.taskId,number:args.ask.number,openId:args.ask.openId,paneId:agent.pane_id,workspaceId:agent.workspace_id,terminalId:agent.terminal_id,session:agent.agent_session})});
  if(args.attempt){view.sendable=false;view.code=args.attempt.state==='sent'?'already_sent':'send_unknown';view.reason=paneSendReasons[view.code];}
+ view.queueable=args.paneQueue!=null;
+ const entry=args.paneQueue?.get(`${args.taskId}:${args.ask.number}:${args.ask.openId}`);
+ view.queued=view.token&&entry?.token===view.token?{at:entry.at,expiresAt:entry.expiresAt}:null;
  return view;
 }

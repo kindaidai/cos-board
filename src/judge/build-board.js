@@ -34,7 +34,7 @@ const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(sourc
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], warnings:[],dropped:0,errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,permissionSends=null,prStatuses=null,slackSeen=null,check=null}={}) {
+export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,paneQueue=null,permissionSends=null,prStatuses=null,slackSeen=null,check=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -85,7 +85,7 @@ export function buildBoard(sources, now, {answerEnabled=false,ticketBaseUrl=null
     const legacy=legacyAnswers(taskSources.brief,state.value,reports.value,taskSources.records);
     for(const ask of questions.asks){
       const record=taskSources.records?.find(r=>r.number===ask.number);
-      if(ask.paneOnly&&['waiting','error'].includes(ask.state))ask.paneSend=paneSendView({enabled:answerEnabled,ledgerReady:paneSends!==null,row,state:state.value,lead,leadHerdr,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,attempt:paneSends?.get(`${row.id}:${ask.number}:${ask.openId}`)});
+      if(ask.paneOnly&&['waiting','error'].includes(ask.state))ask.paneSend=paneSendView({paneQueue,enabled:answerEnabled,ledgerReady:paneSends!==null,row,state:state.value,lead,leadHerdr,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,attempt:paneSends?.get(`${row.id}:${ask.number}:${ask.openId}`)});
       const run=workRunView({enabled:answerEnabled,ledgerReady:Boolean(sources.workRuns),row,state:state.value,lead,leadHerdr,herdr,ask,record,mixedProtocol:Boolean(record&&!record.answer&&legacy.has(ask.number)),taskId:row.id,records:sources.workRuns?.entries??[],runner:sources.workRuns?.runner,now:+now});if(run)ask.run=run;
       if(!answerEnabled || !['waiting','error'].includes(ask.state))continue;
       const eligibility=answerability({enabled:answerEnabled,row,state:state.value,lead,leadHerdr,herdr,

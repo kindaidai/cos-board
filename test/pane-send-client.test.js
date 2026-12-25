@@ -6,3 +6,32 @@ for(const [status,body,phase] of [[200,{sent:true,moved:true},'sent'],[409,{reas
 test('通信例外は結果不明として固定する',async()=>{const store=api.createPaneSendStore();let calls=0;const args={store,token,body:{},send:async()=>{calls++;throw Error('network');}};await api.submitPaneSend(args);await api.submitPaneSend(args);assert.equal(store.get(token).phase,'unknown');assert.equal(calls,1);});
 
 for(const body of [{},{sent:false},[],{sent:true,moved:'yes'}])test('不正な成功応答は結果不明 '+JSON.stringify(body),async()=>{const store=api.createPaneSendStore();await api.submitPaneSend({store,token,body:{},send:async()=>({status:200,body})});assert.equal(store.get(token).phase,'unknown');});
+
+test('working・blocked は予約可能なときだけ入力できる',()=>{
+ const b=structuredClone(board),card=b.columns[0].cards[0],view=card.asks[0].paneSend;
+ const state=local=>api.paneSendState({board:b,turn,local});
+ for(const status of ['working','blocked']){
+  card.panes[0].status=status;
+  view.queueable=false;assert.equal(state().kind,'lead-busy');
+  view.queueable=true;assert.equal(state().kind,'reserve');assert.equal(state().canSubmit,true);
+ }
+ card.panes[0].status='unknown';assert.equal(state().kind,'lead-busy');
+});
+
+test('予約と取り消しの応答より新しい board だけを採用する',async()=>{
+ const store=api.createPaneSendStore(),b=structuredClone(board),view=b.columns[0].cards[0].asks[0].paneSend;
+ const state=()=>api.paneSendState({board:b,turn,local:store.get(token)});
+ const at='2026-01-01T00:00:00.000Z';
+ b.generatedAt=at;
+ await api.submitPaneSend({store,token,send:async()=>({status:202,body:{queued:true,at}})});
+ assert.deepEqual(store.get(token),{phase:'queued',at});
+ assert.equal(state().canCancel,true);assert.equal(state().canSubmit,false);
+ view.queued={at};
+ await api.cancelPaneSend({store,token,send:async()=>({status:200,body:{cancelled:true,at}})});
+ assert.equal(state().kind,'ready');
+ b.generatedAt='2026-01-01T00:00:01.000Z';assert.equal(state().kind,'queued');
+ await api.cancelPaneSend({store,token,send:async()=>{throw Error();}});
+ assert.equal(store.get(token).phase,'queued');
+ await api.cancelPaneSend({store,token,send:async()=>({status:409,body:{reason:'not_queued',error:'なし'}})});
+ assert.deepEqual(store.get(token),{phase:'idle',message:'なし'});
+});

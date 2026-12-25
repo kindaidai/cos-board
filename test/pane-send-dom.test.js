@@ -9,7 +9,11 @@ async function fixture(t,response={status:200,body:{sent:true,moved:true}}){
  const card={kind:'task',id:'DEMO-101',title:'デモ',area:'',type:'',workspace:turn.workspace,badges:[],asks:[ask],state:'あなた待ち',ledgerState:'作業中',repos:[],prs:[],panes:[{paneId:'wD1:p1',name:'DEMO-101',role:'lead',status:'idle',agent:'claude'}],canFocus:false};
  const data={canWrite:true,canPaneSend:true,settings:{answers:'on'},generatedAt:new Date().toISOString(),ledger:{ok:true},alerts:[],drafts:[],columns:[{key:'your-turn',title:'あなたの番',available:true,cards:[card]}],turns:[turn]};const timers=[];let time=Date.now(),posted=[];
  t.mock.method(Date,'now',()=>time);t.mock.method(globalThis,'setTimeout',(fn,ms)=>{const id={fn,ms};timers.push(id);return id;});t.mock.method(globalThis,'clearTimeout',id=>{const i=timers.indexOf(id);if(i>=0)timers.splice(i,1);});
- t.mock.method(globalThis,'fetch',async(url,options)=>{if(url==='/api/pane-send'){posted.push(JSON.parse(options.body));if(response instanceof Error)throw response;if(typeof response==='function')return response();return {status:response.status,json:async()=>response.body};}return {ok:true,json:async()=>data};});
+ t.mock.method(globalThis,'fetch',async(url,options)=>{if(url==='/api/pane-send-cancel'){
+   posted.push(JSON.parse(options.body));ask.paneSend.queued=null;
+   return {status:200,json:async()=>({cancelled:true,at:data.generatedAt})};
+  }
+  if(url==='/api/pane-send'){posted.push(JSON.parse(options.body));if(response instanceof Error)throw response;if(typeof response==='function')return response();return {status:response.status,json:async()=>response.body};}return {ok:true,json:async()=>data};});
  await import(`../public/board.js?pane-test=${serial++}`);for(let i=0;i<8;i++)await tick();
  return {nodes,ask,data,posted,ready(){time+=400;for(const x of timers.filter(x=>x.ms===400))x.fn();},async poll(){const i=timers.findIndex(x=>x.ms===1000);timers.splice(i,1)[0]?.fn();for(let j=0;j<8;j++)await tick();}};
 }
@@ -40,4 +44,18 @@ for(const start of ['turns','board'])test('詳細からも同じ送信欄を開�
  const f=await fixture(t);button(f.nodes[start],start==='turns'?'全文':'【DEMO-101-1】確認').listeners.click({stopPropagation(){}});
  const form=f.nodes['pane-send-form'];assert.ok(button(form,'この文を打ち込む'));assert.ok(all(f.nodes['detail-body']).some(n=>n.textContent.includes('下の『この pane へ送る』')));
  f.ready();button(form,'1. はい').listeners.click();const text=all(form).find(n=>n.tagName==='pre').textContent;button(form,'この文を打ち込む').listeners.click();for(let i=0;i<8;i++)await tick();assert.equal(f.posted.length,1);assert.equal(f.posted[0].text,text);
+});
+
+test('予約応答を失っても一覧から取り消して再予約できる',async t=>{
+ const f=await fixture(t,Error('network')),form=f.nodes['pane-send-form'];
+ f.data.columns[0].cards[0].panes[0].status='working';f.ask.paneSend.queueable=true;
+ await f.poll();button(f.nodes.turns,'この pane へ送る').listeners.click({stopPropagation(){}});f.ready();
+ const reserve=()=>button(form,'手が空いたら届ける（予約）');
+ assert.ok(reserve());assert.equal(all(form).find(n=>n.tagName==='textarea').disabled,false);
+ button(form,'1. はい').listeners.click();assert.equal(reserve().disabled,false);await reserve().listeners.click();
+ f.ask.paneSend.queued={at:f.data.generatedAt};await f.poll();
+ assert.ok(button(f.nodes.board,'予約中（開く）'));assert.ok(button(f.nodes.turns,'予約中（開く）'));
+ await button(form,'予約を取り消す').listeners.click();
+ assert.deepEqual(f.posted[1],{taskId:'DEMO-101',ask:1,token:f.ask.paneSend.token});
+ await f.poll();await reserve().listeners.click();await tick();assert.equal(f.posted.length,3);
 });

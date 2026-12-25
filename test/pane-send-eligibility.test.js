@@ -23,3 +23,14 @@ test('buildBoard が pane-only の問いだけに検証済み paneSend を付け
 test('配布する全ての pane-send モジュールが読み込める',async()=>{
  const {readAssets}=await import('../src/io/read-sources.js');const assets=await readAssets();for(const name of ['pane-send-text.js','pane-send.js','pane-send-form.js','answer-form.js'])assert.match(assets['/'+name]?.body??'',/export /);
 });
+
+test('同じ token の予約の時刻だけを公開する',()=>{
+ const args=eligible(),v=api.paneSendView(args);
+ assert.equal(v.queueable,false);
+ const queued={at:'2026-01-01T00:00:00.000Z',expiresAt:'2026-01-02T00:00:00.000Z'};
+ const entry={...queued,note:'秘密',textSha256:'hash',token:v.token};
+ const paneQueue=new Map([['DEMO-101:1:'+args.ask.openId,entry]]);
+ const view=()=>api.paneSendView({...args,paneQueue});
+ assert.equal(view().queueable,true);assert.deepEqual(view().queued,queued);
+ entry.token='other';assert.equal(view().queued,null);
+});

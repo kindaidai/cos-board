@@ -55,3 +55,139 @@ test('別paneは予約中でも独立して送信する',async t=>{
 test('agent行の読み飛ばしで同名の主担当が隠れ得る回は入力を送らない',async t=>{
  const f=await fixture(t);f.fresh([agent,{workspace_id:'wD1',name:'DEMO-101'}]);const response=await f.post();assert.equal(response.status,502);assert.equal((await response.json()).code,'herdr_failed');assert.equal(f.calls.includes('prompt'),false);
 });
+
+import {createPaneSendQueue} from '../src/io/pane-send-queue.js';
+import {createPermissionSends} from '../src/answer/permission-send.js';
+import {httpFixture} from './one-tap-helpers.js';
+async function queueFixture(t,options={}){
+ const root=await mkdtemp(join(tmpdir(),'pane-delivery-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const now=()=>state.time,open=()=>createPaneSendQueue({directory:join(root,'queue'),now});
+ const state={time:Date.now(),reads:0,lists:0,prompts:[],notifications:[],status:'working',ok:true,session:agent.agent_session};
+ const answers={paneQueue:await open(),paneSends:await createPaneSendLedger({directory:join(root,'ledger')}),permissionSends:createPermissionSends()};
+ const questions=[1,2].map(number=>({number,file:number+'.md',protocol:2,state:'waiting',form:'question',choices:[],paneOnly:true,openId:String(number)+'1111111-1111-4111-8111-111111111111'}));
+ const view=ask=>paneSendView({enabled:true,ledgerReady:true,taskId:agent.name,row:{id:agent.name,workspace:'wD1',ledgerStateRaw:'作業中'},state:{structureTrusted:true,workspace:'wD1',phase:'稼働',lead:{pane:agent.pane_id}},lead:agent.agent_session,herdr:{ok:true,agents:[agent]},record:{open:{session:agent.agent_session}},ask,paneQueue:answers.paneQueue.entries()});
+ const herdr={
+  async list(){state.lists++;return {ok:!state.failed,stdout:JSON.stringify({result:{agents:[{...agent,agent_status:state.status,agent_session:state.session}]}})};},
+  async prompt(id,text){state.prompts.push(text);await state.hold;return state.result??{ok:true,moved:true};},
+  async notify(args){state.notifications.push(args);return {ok:!state.notifyFailed};},
+  async read(){state.reading=true;await state.hold;throw Error();}
+ };
+ const f=await httpFixture(t,{answers,now,herdr,paneQueueIntervalMs:60000,...options,readBoard:async()=>{
+  state.reads++;
+  return {ledger:{ok:state.ok},columns:[{cards:[{kind:'task',id:agent.name,asks:questions.map(ask=>({...ask,paneSend:view(ask)}))}]}],
+   turns:[...questions.map(q=>({key:'ask:DEMO-101:'+q.file,leadPaneId:agent.pane_id})),{key:'pane:wD1:p1',permissionSend:{sendable:true,token},permission:{options:[{number:1}]}}]};
+ }});
+ const target=(ask=1)=>({taskId:agent.name,ask,token:view(questions[ask-1]).token});
+ const note='非公開の言葉';
+ const reserve=(ask=1)=>f.post('/api/pane-send',{...target(ask),choice:null,note,text:paneSendText({number:ask,choice:null,note})});
+ const cancel=()=>f.post('/api/pane-send-cancel',target());
+ const tick=async(n=1)=>{while(n--)await f.server.paneQueueTick();};
+ return {...f,state,questions,reserve,cancel,tick,entries:()=>answers.paneQueue.entries(),async restart(){await answers.paneQueue.close();f.answers.paneQueue=answers.paneQueue=await open();}};
+}
+for(const status of ['working','blocked'])test('予約受付・重複拒否・秘密保持 '+status,async t=>{
+ const f=await queueFixture(t);f.state.status=status;
+ const r=await f.reserve();assert.equal(r.status,202);assert.equal(r.json().queued,true);
+ assert.equal(Date.parse(r.json().expiresAt)-f.state.time,86400000);
+ assert.equal((await f.reserve()).json().reason,'already_queued');
+ const board=(await f.send('/api/board')).json();
+ assert.ok(board.columns[0].cards[0].asks[0].paneSend.queued);
+ assert.doesNotMatch(JSON.stringify(board)+f.logs.join(''),/非公開|への答え|textSha256/);
+ assert.equal(f.state.prompts.length,0);
+});
+test('unknown は予約不可、同じ key の古い token は置換',async t=>{
+ const f=await queueFixture(t);f.state.status='unknown';assert.equal((await f.reserve()).status,409);
+ f.state.status='working';await f.reserve();
+ const [[key,e]]=f.entries();await f.answers.paneQueue.remove(key);await f.answers.paneQueue.add({...e,token});
+ assert.equal((await f.reserve()).status,202);assert.notEqual(f.entries().get(key).token,token);
+});
+test('巡回は一覧だけを読み、連続 idle/done から古い順に一件ずつ届ける',async t=>{
+ const f=await queueFixture(t),s=f.state;await f.reserve();s.time++;await f.reserve(2);
+ s.reads=s.lists=0;
+ for(const status of ['working','idle','blocked','idle','unknown','done']){s.status=status;await f.tick();}
+ assert.equal(s.lists,6);assert.equal(s.reads,0);assert.equal(s.prompts.length,0);
+ await f.tick();assert.equal(s.prompts.length,1);assert.match(s.prompts[0],/ask\/1/);assert.equal(f.entries().size,1);
+ await f.tick(3);assert.equal(s.prompts.length,2);assert.equal(f.entries().size,0);
+ assert.equal([...f.answers.paneSends.entries().values()][0].state,'sent');assert.match(f.logs.at(-1),/moved queued$/);
+});
+for(const change of ['answered','openId','rewritten','session'])test('先の配達中に変わった問いを外して通知 '+change,async t=>{
+ const f=await queueFixture(t,{notify:'herdr-silent'}),s=f.state;await f.reserve();s.time++;await f.reserve(2);
+ s.status='idle';const hold=Promise.withResolvers();s.hold=hold.promise;
+ const delivery=f.tick(2);await waitUntil(()=>s.prompts.length);
+ if(change==='session')s.session='new';else f.questions[1][change]=change==='openId'?f.questions[0].openId:true;
+ s.notifyFailed=true;hold.resolve();await delivery;await f.tick(3);
+ assert.equal(s.prompts.length,1);assert.equal(f.entries().size,0);assert.equal(s.notifications.length,1);
+ assert.equal(s.notifications[0].sound,'none');assert.match(f.logs.join(''),/notify/);
+});
+for(const failure of ['agent_blocked','agent_not_ready','ledger'])test('一時失敗で約1分待つ '+failure,async t=>{
+ const f=await queueFixture(t),s=f.state;await f.reserve();s.status='idle';
+ s.ok=failure!=='ledger';s.result={ok:false,sent:false,code:failure};await f.tick(2);
+ assert.equal(s.prompts.length,s.ok?1:0);assert.equal(f.entries().size,1);assert.equal(f.answers.paneSends.entries().size,0);
+ const reads=s.reads;s.ok=true;s.result=null;await f.tick(11);assert.equal(s.reads,reads);
+ await f.tick();assert.equal(f.entries().size,0);
+});
+test('許可送信が排他中は配達も取り消しもできない',async t=>{
+ const f=await queueFixture(t),s=f.state;await f.reserve();s.status='idle';
+ const hold=Promise.withResolvers();s.hold=hold.promise;
+ const pending=f.post('/api/permission-send',{paneId:agent.pane_id,number:1,token});
+ try{await waitUntil(()=>s.reading);await f.tick(3);assert.equal(s.prompts.length,0);assert.equal((await f.cancel()).json().reason,'sending');}
+ finally{hold.resolve();await pending;}
+ await f.tick();assert.equal(s.prompts.length,1);
+});
+test('配達中は取り消せない。結果不明は通知して再送しない',async t=>{
+ const f=await queueFixture(t),s=f.state;await f.reserve();s.status='idle';s.result={ok:false,sent:null};
+ const hold=Promise.withResolvers();s.hold=hold.promise;const pending=f.tick(2);
+ try{await waitUntil(()=>s.prompts.length);assert.equal((await f.cancel()).status,409);}
+ finally{hold.resolve();await pending;}
+ await f.tick(3);assert.equal(s.notifications.length,1);assert.equal(s.prompts.length,1);assert.equal(f.entries().size,0);
+ assert.equal([...f.answers.paneSends.entries().values()][0].state,'unknown');
+});
+test('取り消し失敗は見えるまま停止し、再度取り消せる',async t=>{
+ const f=await queueFixture(t),q=f.answers.paneQueue;await f.reserve();const remove=q.remove;
+ q.remove=async()=>{throw Error();};assert.equal((await f.cancel()).status,500);q.remove=remove;
+ const board=(await f.send('/api/board')).json();assert.ok(board.columns[0].cards[0].asks[0].paneSend.queued);
+ f.state.status='idle';await f.tick(3);assert.equal(f.state.prompts.length,0);
+ assert.equal((await f.cancel()).json().cancelled,true);assert.equal((await f.cancel()).json().reason,'not_queued');
+ await f.tick(3);assert.equal(f.state.prompts.length,0);
+});
+test('一覧を取れなくても期限切れを先に消す',async t=>{
+ const f=await queueFixture(t);await f.reserve();f.state.time+=86400000;f.state.failed=true;
+ await f.tick();assert.equal(f.entries().size,0);assert.equal(f.state.lists,1);assert.equal(f.state.notifications.length,1);
+});
+test('再起動しても未配達だけを届け、unknown は消す',async t=>{
+ const f=await queueFixture(t);await f.reserve();await f.reserve(2);
+ const {taskId,ask,openId,paneId,textSha256,at}=[...f.entries().values()][0];
+ await f.answers.paneSends.claim({taskId,ask,openId,paneId,textSha256,at,workspaceId:'wD1'});await f.restart();f.state.status='idle';await f.tick(3);
+ assert.equal(f.state.prompts.length,1);assert.match(f.state.prompts[0],/ask\/2/);assert.equal(f.entries().size,0);
+});
+test('予約後は画面を閉じても自動巡回で届ける',async t=>{
+ const f=await queueFixture(t,{paneQueueIntervalMs:10});await f.reserve();f.state.status='idle';
+ await waitUntil(()=>f.state.prompts.length===1&&f.entries().size===0);
+});
+
+test('同じ時刻に取り消して同じ文を再予約しても idle は数え直す',async t=>{
+ const f=await queueFixture(t),s=f.state;
+ await f.reserve();s.status='idle';await f.tick();
+ await f.cancel();s.status='working';await f.reserve();s.status='idle';await f.tick();
+ assert.equal(s.prompts.length,0);await f.tick();assert.equal(s.prompts.length,1);
+});
+test('失効の削除に失敗しても再配達せず、通知は一度だけ',async t=>{
+ const f=await queueFixture(t),q=f.answers.paneQueue,remove=q.remove;
+ await f.reserve();f.state.status='idle';f.questions[0].rewritten=true;
+ q.remove=async()=>{throw Error();};await f.tick(3);
+ f.questions[0].rewritten=false;q.remove=remove;await f.tick(3);
+ assert.equal(f.entries().size,0);assert.equal(f.state.notifications.length,1);assert.equal(f.state.prompts.length,0);
+});
+test('一覧の連続失敗は一度だけ記録し、復旧後の再発は記録する',async t=>{
+ const f=await queueFixture(t);await f.reserve();f.logs.length=0;
+ f.state.failed=true;await f.tick(3);assert.equal(f.logs.length,1);
+ f.state.failed=false;await f.tick();f.state.failed=true;await f.tick();assert.equal(f.logs.length,2);
+});
+
+test('claim の書き込み中に期限を迎えたら送らず解放する',async t=>{
+ const f=await queueFixture(t),ledger=f.answers.paneSends,claim=ledger.claim;
+ await f.reserve();f.state.status='idle';
+ ledger.claim=async args=>{const result=await claim(args);f.state.time+=86400000;return result;};
+ await f.tick(2);assert.equal(f.state.prompts.length,0);assert.equal(ledger.entries().size,0);
+ assert.equal(f.entries().size,0);assert.equal(f.state.notifications.length,1);
+});

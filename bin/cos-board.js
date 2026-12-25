@@ -4,6 +4,8 @@ import {createPermissionSends} from '../src/answer/permission-send.js';
 import {createCheckExtrasReader} from '../src/check/read-extras.js';
 import {createNotified} from '../src/io/notified.js';
 import {createSlackSeen} from '../src/io/slack-seen.js';
+import {reportPaneDrop} from '../src/server/pane-send.js';
+import {createPaneSendQueue,paneQueueDirectory} from '../src/io/pane-send-queue.js';
 import {createPaneSendLedger} from '../src/io/pane-send-ledger.js';
 import {join} from 'node:path';
 import {readTicketConfig} from '../src/io/ticket-config.js';
@@ -67,6 +69,10 @@ try {
     Object.assign(answers,created,{enabled:options.answers==='on'&&created.enabled});
   }
   if(answers.enabled)answers.paneSends=await createPaneSendLedger({directory:join(stateDirectory(),'pane-sends'),log:console.error});
+  if(answers.paneSends)answers.paneQueue=await createPaneSendQueue({
+    directory:paneQueueDirectory(stateDirectory(),options),log:console.error,
+    onExpired:entry=>reportPaneDrop({notify:options.notify,herdr,log:console.error},entry,'expired'),
+  });
   if(answers.enabled)answers.workRuns=await createWorkRunLedger({directory:join(stateDirectory(),'work-runs'),log:console.error});
   if(answers.reason)console.error(answers.reason);
   initialized();
@@ -75,7 +81,12 @@ try {
   const notified=options.notify==='none'?null:await createNotified({directory:stateDirectory(),port:server.address().port});
   watch=options.notify==='none'?null:createTurnWatch({notified,getBoard:server.board,notify:args=>herdr.notify(args),permission:options.notifyPermission==='on',sound:options.notify==='herdr-silent'?'none':'request'});
   watch?.start();
-  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{watch?.stop();server.close();});
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,async()=>{
+    watch?.stop();server.close();
+    // 残った通信の終わりを待つと、再起動した次のサーバーが予約の所有者になれない
+    await server.paneQueueStopped;
+    await answers.paneQueue?.close().catch(()=>console.error('予約の所有者を解除できません'));
+  });
 } catch (error) {
   console.error(error.code==='EADDRINUSE'?'ポートは使用中です。--port で変更してください。':error.message); process.exitCode = 1;
 }
