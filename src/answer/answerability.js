@@ -1,9 +1,10 @@
-import {STATE,PHASE,COS_TASK_ID} from '../contract.js';
+import {COS_TASK_ID} from '../contract.js';
+import {taskInactive} from './task-inactive.js';
 import {leadAgent} from '../judge/lead-agent.js';
 export function answerability({enabled,row,state,lead,leadHerdr=null,herdr,ask}) {
   const no=(code,reason)=>({ok:false,code,reason});
   if(enabled!==true)return no('disabled','ボードからの回答はまだ有効になっていません');
-  if([STATE.DRAFT,STATE.DONE].includes(row.ledgerStateRaw)||!state?.structureTrusted||state.phase===PHASE.CANCEL)return no('task_inactive','このタスクは回答を受け付けていません');
+  if(taskInactive(row,state))return no('task_inactive','このタスクは回答を受け付けていません');
   if(!leadAgent({row,state,lead,leadHerdr,herdr}))return no('lead_missing','記録に一致する主担当が居ません');
   return questionAnswerability({ask,lead});
 }
