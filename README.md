@@ -302,7 +302,7 @@ FAKE_HERDR_AGENTS="$(node -e 'const j=JSON.parse(require("fs").readFileSync("tes
 | 許可 | `kind=permission` |
 | マージ | `kind=merge` または題の先頭が `[マージ]` |
 | Slack 返信 | 題の先頭が `[Slack…]`、または題に `（Slack）`・`（[Slack]）` がある |
-| Slack 返信 | 題に「送って・送る・送信し・返信し・返して・返す・投稿し・知らせ」のいずれかがあり、本文に Slack 宛ての「送り先:」行がある |
+| Slack 返信 | 題に「送る・返信・返事・返す・投稿・知らせる・伝える・報告・お願い・依頼・頼む・聞く・催促」のどれかの言葉か `[Slack]` があり、本文に Slack 宛ての「送り先:」行がある |
 | 作業 | `form=work` または `kind=manual` |
 | 判断 | その他 |
 

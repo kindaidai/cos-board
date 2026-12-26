@@ -70,6 +70,7 @@ footer { padding:8px 28px 24px; color:var(--muted); font-size:10px; } footer spa
 .turn-filter button[aria-pressed="true"]::before { content:"✓ "; }
 .turn-filter button[data-fresh] { text-decoration:underline; text-underline-offset:3px; }
 .turn-filter-note { margin:8px 0; }
+#turn-filter-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .turn-summary { margin:3px 0; white-space:pre-line; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
 .turn-question { margin:6px 0; font-size:14px; white-space:pre-wrap; }
 .turn-options { margin:4px 0; padding-left:22px; font-size:12px; white-space:pre-wrap; }

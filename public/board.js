@@ -339,6 +339,14 @@ function turnRow(turn) {
   row.append(description,actions);
   return row;
 }
+let previousHiddenFresh=0;
+function updateTurnFilterStatus(count){
+  const status=document.getElementById('turn-filter-status');
+  if(!status||count===previousHiddenFresh)return;
+  if(count>previousHiddenFresh)status.textContent=`隠れている札に新着 ${count} 件`;
+  else if(!count)status.textContent='';
+  previousHiddenFresh=count;
+}
 function filterButtons(buttons){
   const group=element('div','turn-filter');
   group.setAttribute('role','group');group.setAttribute('aria-label','種類で絞り込む');
@@ -372,6 +380,7 @@ function renderTurns(data,connected) {
   if (data.cos&&data.canOperateMac!==false) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
   const {category,known,buttons,visible,hidden,hiddenFresh}=turnFilterView(data.turns,turnFilter);
   turnFilter={category,known};
+  updateTurnFilterStatus(hiddenFresh);
   const content=[heading];
   if(data.turns.length)content.push(filterButtons(buttons));
   const selected=buttons.find(b=>b.pressed);
@@ -627,6 +636,7 @@ function renderPair(){
 }
 function requirePair(){
   turnFilter={category:null,known:new Set()};
+  updateTurnFilterStatus(0);
   pairing=pairTransition(pairing,{type:'required'});poller.pause();operationPoller.stop();workForm?.destroy();workForm=null;workRunStore=createWorkRunStore();
   Object.assign(state,{data:null,fetchedAt:null,connected:null});
   answerForm?.destroy();answerForm=null;paneForm?.destroy();paneForm=null;

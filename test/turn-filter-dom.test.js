@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {setImmediate as tick} from 'node:timers/promises';
 import {DomNode,all,buttons} from './one-tap-helpers.js';
 
@@ -96,13 +97,51 @@ test('選択中に隠れた札だけ消えて戻ると新着になる',async t=>
   assert.equal(button('work').textContent,'作業 1・新着 1');
 });
 
-test('ブラウザ登録をやり直すと絞り込みを解除する',async t=>{
-  const {poll,button,nodes}=await board(t,[merge]);
+test('読み上げ用の status は一覧の外に置く',async()=>{
+  const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+  const status=html.match(/<div id="turn-filter-status"[^>]*>/g);
+  assert.equal(status?.length,1);
+  assert.match(status[0],/role="status"/);
+  assert.doesNotMatch(status[0],/\bhidden\b/);
+  assert.doesNotMatch(html.match(/<section id="turns"[\s\S]*?<\/section>/)[0],/turn-filter-status/);
+});
+
+test('隠れた新着が増えたときだけ読み上げ、0 件と解除で空にする',async t=>{
+  const {poll,button,doc}=await board(t,[merge]);
+  const status=doc.getElementById('turn-filter-status');
+  const writes=t.mock.setter(status,'textContent');
+  button('merge').click();
+  await poll([merge,slack]);
+  assert.equal(status.textContent,'隠れている札に新着 1 件');
+  await poll([merge,slack]);
+  await poll([{...merge,title:'変更'},slack]);
+  assert.equal(writes.mock.callCount(),1);
+  await poll([merge,slack,work]);
+  assert.equal(status.textContent,'隠れている札に新着 2 件');
+  await poll([merge,slack]);
+  assert.equal(writes.mock.callCount(),2);
+  await poll([merge,slack,work]);
+  assert.equal(writes.mock.callCount(),3);
+  await poll([merge]);
+  assert.equal(status.textContent,'');
+  await poll([merge,work]);
+  assert.equal(status.textContent,'隠れている札に新着 1 件');
+  button('all').click();
+  assert.equal(status.textContent,'');
+});
+
+test('ブラウザ登録をやり直すと絞り込みと読み上げを解除する',async t=>{
+  const {poll,button,nodes,doc}=await board(t,[merge]);
+  const status=doc.getElementById('turn-filter-status');
   assert.ok(button('work'));
   button('work').click();
+  await poll([merge,slack]);
+  assert.equal(status.textContent,'隠れている札に新着 1 件');
   await poll(null);
+  assert.equal(status.textContent,'');
   assert.equal(nodes.turns.textContent,'');
   await nodes['pair-form'].listeners.submit[0]({preventDefault(){}});
   await poll([merge]);
   assert.equal(button('all')['aria-pressed'],'true');
+  assert.equal(status.textContent,'');
 });

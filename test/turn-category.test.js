@@ -18,6 +18,9 @@ test('送信の題と Slack の送り先がそろったときだけ拾う',()=>{
     assert.equal(judge('返してよいか',to),'slack',to);
   for(const to of ['admin@example.com','backend#4884','#4884','LINE のスレッド','WhatsApp DM'])
     assert.equal(judge('送ってよいか',to),'decision',to);
+  for(const title of ['佐藤さんへの返信（書き直した版）','佐藤さんに返事してよいか','佐藤さんへ予定を伝えてよいか','確認をお願いしてよいか','確認を依頼してよいか','確認を頼んでよいか','都合を聞いてよいか','佐藤さんに催促するか','結果を報告してよいか','文面を直してよいか（急ぎ・[Slack]）'])
+    assert.equal(judge(title,'#general'),'slack',title);
+  assert.equal(judge('佐藤さんへの返信','顧客のメール'),'decision');
   assert.equal(judge('進めるか','#general'),'decision');
   assert.equal(turnCategory({kind:'ask',title:'返信を送ってよいか'}),'decision');
 });
