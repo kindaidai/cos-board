@@ -12,7 +12,7 @@ import {questionBody} from './question-body.js';
 import {createRenderGate,createActivationGuard,hasReadingSelection,allowActivation,nonemptySelection,addCopyButtons,copyButton} from './reading.js';
 import {readToken} from './token.js';
 import {mountAnswerForm} from './answer-form.js';
-import { COS_TASK_ID, findAsk, deadlineView, askDetailTarget, turnView, detailContent, questionView } from './turn-view.js';
+import { COS_TASK_ID, findAsk, deadlineView, askDetailTarget, turnView, turnFilterView, turnFilterPress, turnFilterReceive, detailContent, questionView } from './turn-view.js';
 import { createPoller } from './poller.js';
 import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
@@ -96,6 +96,7 @@ function closeActions(id, label) {
   } else actions.append(closeButton(`場所 ${label} を閉じる`,'arm',id,()=>closeController.arm(id)));
   return actions;
 }
+let turnFilter={category:null,known:new Set()},filterRevision=0;
 let detailTarget=null,openedReferences=null,referenceVersion=null,prFoldOpen=false;
 let detailKey=null,answerForm=null,answerTarget=null,permissionSnapshot=null;
 let paneSendStore=createPaneSendStore();
@@ -320,8 +321,9 @@ function elapsedNode(turn,view){const node=element('p','turn-meta',view.since+' 
 function turnRow(turn) {
   const view=turnView(turn,Date.now());
   const row=element('div','turn-row');
+  row.dataset.category=view.category;
   const description=element('div','turn-description');
-  description.append(element('strong','turn-kind',view.kindLabel),element('p','turn-summary',summaryLines(view.summary).join('\n')));
+  description.append(element('strong','turn-kind',view.categoryLabel),element('p','turn-summary',summaryLines(view.summary).join('\n')));
   if(turn.needsMac)description.append(element('span','badge','Mac が要る'));
   appendQuestion(description,turn);
   description.append(element('p','turn-meta',turn.title+(turn.taskId && turn.taskId!==COS_TASK_ID ? ' · '+turn.taskId : '')+' · '+view.location),
@@ -337,10 +339,36 @@ function turnRow(turn) {
   row.append(description,actions);
   return row;
 }
+let previousHiddenFresh=0;
+function updateTurnFilterStatus(count){
+  const status=document.getElementById('turn-filter-status');
+  if(!status||count===previousHiddenFresh)return;
+  if(count>previousHiddenFresh)status.textContent=`隠れている札に新着 ${count} 件`;
+  else if(!count)status.textContent='';
+  previousHiddenFresh=count;
+}
+function filterButtons(buttons){
+  const group=element('div','turn-filter');
+  group.setAttribute('role','group');group.setAttribute('aria-label','種類で絞り込む');
+  for(const {category,label,count,fresh,pressed} of buttons){
+    const button=element('button','',label+' '+count+(fresh?'・新着 '+fresh:''));
+    button.type='button';button.setAttribute('aria-pressed',String(pressed));
+    button.dataset.focusId='turn-filter:'+(category??'all');
+    if(category)button.dataset.category=category;
+    if(fresh)button.dataset.fresh=String(fresh);
+    button.addEventListener('click',()=>{
+      updateBoardView(turnFilterPress(state.data.turns,turnFilter,category));
+    });
+    group.append(button);
+  }
+  return group;
+}
 function renderTurns(data,connected) {
   const section=document.getElementById('turns');
   const heading=element('div','turn-heading');
-  heading.append(element('h2','',`あなたの番 ${data.turns.length} 件`),element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: my-task-2 1）'));
+  const title=element('h2','',`あなたの番 ${data.turns.length} 件`);
+  title.tabIndex=-1;title.dataset.focusId='turn-heading';
+  heading.append(title,element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: my-task-2 1）'));
   if(!polling.remote&&!data.canWrite&&data.settings?.answers==='on') {
     const warning=element('div','alert warn');
     warning.append(element('span','',token?'ボードが起動し直されました。':'答えるには開き直してください。'));
@@ -350,7 +378,15 @@ function renderTurns(data,connected) {
     heading.append(warning);
   } else if(!polling.remote&&token&&!data.canWrite)heading.append(element('p','alert warn','回答は無効です。回答を有効にして起動してください。'));
   if (data.cos&&data.canOperateMac!==false) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
-  section.replaceChildren(heading,...(data.turns.length ? data.turns.map(turnRow) : [element('p','empty','いま、あなたの番はありません')]));
+  const {category,known,buttons,visible,hidden,hiddenFresh}=turnFilterView(data.turns,turnFilter);
+  turnFilter={category,known};
+  updateTurnFilterStatus(hiddenFresh);
+  const content=[heading];
+  if(data.turns.length)content.push(filterButtons(buttons));
+  const selected=buttons.find(b=>b.pressed);
+  if(category)content.push(element('p','turn-filter-note','「'+selected.label+'」の '+visible.length+' 件だけ表示しています。ほか '+hidden+' 件は隠れています'+(hiddenFresh?'（新着 '+hiddenFresh+'）':'')));
+  if(!visible.length)content.push(element('p','empty',category?'「'+selected.label+'」の札は、いまありません':'いま、あなたの番はありません'));
+  section.replaceChildren(...content,...visible.map(turnRow));
   const staleAsks=[...data.drafts,...data.columns.flatMap(column=>column.cards)]
     .filter(card=>card.kind==='task')
     .flatMap(card=>card.asks.filter(ask=>!ask.answered && ask.stale).map(ask=>askDetailTarget(card,ask)));
@@ -537,9 +573,15 @@ function render({data,fetchedAt,connected}) {
   if(dialog.open)renderReferences();
   document.title = `(${data.turns.length}) CoS ボード`;
   addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
-  if (focusedId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === focusedId)?.focus({preventScroll:true});
+  const restoreId=focusedId?.startsWith('turn-filter:')&&!data.turns.length?'turn-heading':focusedId;
+  if (restoreId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === restoreId)?.focus({preventScroll:true});
 }
 const renderGate=createRenderGate({selected:()=>pairing.phase==='ready'&&hasReadingSelection(window.getSelection?.(),document),render:()=>render(state)});
+function updateBoardView(filter=turnFilter){
+  // 保留中にデータが元に戻っても、解除や既知の札の消失を反映する。
+  if(filter!==turnFilter){turnFilter=filter;filterRevision++;}
+  renderGate.update({data:state.data,connected:state.connected,filterRevision});
+}
 document.addEventListener('selectionchange',()=>{renderGate.flush();if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(state.data);});
 // 待ち時間だけは本文のノードを交換せずに更新する。
 function updateElapsed(){
@@ -569,8 +611,14 @@ const poller = createPoller({
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   },
-  onData:data=>{if(pairing.phase!=='ready')return;checkPermissionDetail(data);Object.assign(state,{data,fetchedAt:new Date(),connected:true});renderGate.update({data,connected:true});updateElapsed();if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(data);},
-  onError:()=>{if(pairing.phase!=='ready')return;state.connected=false;renderGate.update({data:state.data,connected:false});},
+  onData:data=>{
+    if(pairing.phase!=='ready')return;
+    checkPermissionDetail(data);
+    Object.assign(state,{data,fetchedAt:new Date(),connected:true});
+    updateBoardView(turnFilterReceive(data.turns,turnFilter));updateElapsed();
+    if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(data);
+  },
+  onError:()=>{if(pairing.phase!=='ready')return;state.connected=false;updateBoardView();},
 });
 async function sendWrite(path,input){
   const generation=pairing.generation;
@@ -587,6 +635,8 @@ function renderPair(){
   for(const control of document.getElementById('pair-form').querySelectorAll?.('input,button')??[])control.disabled=pairing.phase==='submitting';
 }
 function requirePair(){
+  turnFilter={category:null,known:new Set()};
+  updateTurnFilterStatus(0);
   pairing=pairTransition(pairing,{type:'required'});poller.pause();operationPoller.stop();workForm?.destroy();workForm=null;workRunStore=createWorkRunStore();
   Object.assign(state,{data:null,fetchedAt:null,connected:null});
   answerForm?.destroy();answerForm=null;paneForm?.destroy();paneForm=null;

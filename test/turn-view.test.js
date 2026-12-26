@@ -5,18 +5,18 @@ const turn={key:'ask:T1:1.md',kind:'ask',taskId:'T1',title:'タスク',summary:'
 const now=Date.parse('2026-11-27T02:01:00Z');
 test('一覧の文言・場所・経過・ボタンを種別から組む',()=>{
   assert.equal(typeof mod.turnView,'function');
-  assert.equal(mod.turnView(turn,now).kindLabel,'質問に答える');
+  assert.equal(mod.turnView(turn,now).categoryLabel,'判断');
   assert.equal(mod.turnView(turn,now).location,'場所 2');
   assert.deepEqual(mod.turnView(turn,now).focusTarget,{workspaceId:'w1'});
   assert.equal(mod.turnView(turn,now).detailLabel,'全文');
   const permission=mod.turnView({...turn,kind:'permission',paneId:'w1:p1',askFile:null,direct:true,sinceSource:'observed'},now);
-  assert.equal(permission.kindLabel,'許可の確認'); assert.equal(permission.detailLabel,'画面を読む');
+  assert.equal(permission.categoryLabel,'許可'); assert.equal(permission.detailLabel,'画面を読む');
   assert.match(permission.location,/この pane で直接答える/);
   assert.match(permission.waited,/121 分以上（ボードが気づいてから）/);
   assert.deepEqual(permission.focusTarget,{workspaceId:'w1',paneId:'w1:p1'});
-  for (const [kind,label] of [['merge','PR をマージ'],['manual','手作業']]) {
+  for (const [kind,label] of [['merge','マージ'],['manual','作業']]) {
     const v=mod.turnView({...turn,kind,askFile:null,canFocus:false},now);
-    assert.equal(v.kindLabel,label); assert.equal(v.detailLabel,null); assert.equal(v.focusTarget,null);
+    assert.equal(v.categoryLabel,label); assert.equal(v.detailLabel,null); assert.equal(v.focusTarget,null);
   }
 });
 test('経過時刻は不明・未来・1分未満を扱う',()=>{
@@ -55,4 +55,48 @@ test('問いの詳細もworkspaceの有無によらずタスクIDと連番を札
     const target=mod.askDetailTarget({id:'T1',workspace},{file:'2.md',number:2});
     assert.equal(target.label,'T1-2');
   }
+});
+
+test('一覧だけで同じ種類の先頭の印を除き、札番号と空になる題を保つ',()=>{
+  for(const [category,summary,expected] of [
+    ['slack','[Slack の送信] 確認','確認'],['merge','[マージ] PR','PR'],['merge','[マージ]','[マージ]'],
+    ['decision','[Slack] 確認','[Slack] 確認'],['slack','[Jira] 確認','[Jira] 確認'],['merge','[PR] 案','[PR] 案'],
+  ])assert.equal(mod.turnView({...turn,category,summary,label:'T1-1'},now).summary,'【T1-1】'+expected);
+  assert.equal(mod.turnView({since:turn.since},now).waited,'2 時間 1 分');
+});
+
+const initial={category:null,known:new Set()};
+test('未知・旧形式の札もラベルと件数と絞り込みが一致する',()=>{
+  const rows=[{kind:'permission'},{kind:'merge',category:'future'},{kind:'ask',category:'slack'},turn,{kind:'manual'},{kind:'ask',form:'work',category:'unknown'}];
+  const view=mod.turnFilterView(rows,initial);
+  assert.deepEqual(view.buttons.map(b=>[b.label,b.count]),[['すべて',6],['許可',1],['マージ',1],['Slack 返信',1],['判断',1],['作業',2]]);
+  for(const button of view.buttons.slice(1)){
+    const selected=mod.turnFilterView(rows,mod.turnFilterPress(rows,initial,button.category));
+    assert.equal(selected.visible.length,button.count);
+    for(const row of selected.visible)assert.equal(mod.turnView(row,now).categoryLabel,button.label);
+  }
+});
+
+test('同じ pane の次の確認と再公開した ask は隠れている間だけ新着を保つ',()=>{
+  const pane={key:'pane:w:p1',kind:'permission',permissionSeq:1},ask={...turn,openId:'old'};
+  const selected=mod.turnFilterPress([pane,ask],initial,'work');
+  const rows=[{...pane,permissionSeq:2},{...ask,openId:'next'}];
+  const view=mod.turnFilterView(rows,selected);
+  assert.deepEqual(view.visible,[]);
+  assert.deepEqual([view.category,view.hidden,view.hiddenFresh],['work',2,2]);
+  assert.deepEqual(view.buttons.filter(b=>b.fresh).map(b=>b.category),['permission','decision']);
+  assert.equal(mod.turnFilterView(rows,view).hiddenFresh,2);
+  const changed=mod.turnFilterPress(rows,view,'permission');
+  assert.equal(mod.turnFilterView(rows,changed).hiddenFresh,0);
+  for(const category of ['permission',null])assert.deepEqual(mod.turnFilterPress(rows,changed,category),initial);
+  assert.equal(mod.turnFilterView([],changed).category,null);
+});
+
+test('見えた札は既知になり消えた札は再登場で新着になる',()=>{
+  const work={key:'work',kind:'manual'};
+  const filter=mod.turnFilterPress([turn],initial,'work');
+  const drawn=mod.turnFilterView([work],filter);
+  const again=mod.turnFilterView([{...work,category:'decision'},turn],drawn);
+  assert.equal(again.hiddenFresh,1);
+  assert.equal(filter.known.size,1);
 });

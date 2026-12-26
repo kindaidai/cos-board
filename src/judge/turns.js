@@ -1,3 +1,4 @@
+import {turnCategory} from './turn-category.js';
 import {liveUserReport} from './current-request.js';
 import {firstCharacters} from '../parse/first-characters.js';
 import {cardForTarget} from '../parse/ticket.js';
@@ -7,8 +8,9 @@ import { ledgerTime } from './updated-at.js';
 export function buildTurns(cards, now, {cosAsks,cos}={}) {
   const turns=new Map();
   // 見出しと同じ問いの文は、同じ行に 2 回出さない。
-  const add=turn=>{
-    turn={needsMac:false,form:null,paneOnly:false,leadPaneId:null,label:null,...turn};
+  const add=(turn,body)=>{
+    const category=turnCategory({kind:turn.kind,form:turn.form,title:turn.summary,body});
+    turn={needsMac:false,form:null,paneOnly:false,leadPaneId:null,label:null,...turn,category};
     if (!turns.has(turn.key)) turns.set(turn.key,turn.question===turn.summary ? {...turn,question:''} : turn);};
   for (const card of cards) {
     const isTask=card.kind==='task';
@@ -20,7 +22,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:card.panes.find(p=>p.role===ROLE.LEAD)?.paneId??null,askFile:ask.file,question:ask.question,options:ask.options,
       label:`${card.id}-${ask.number}`,
       deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
-      summary:firstCharacters(ask.title || ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null});
+      summary:firstCharacters(ask.title || ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null},ask.body);
     const blocked=card.panes.filter(p=>p.status===STATUS.BLOCKED);
     for (const pane of blocked) {
       // 札は agents タブの名前から作る。名前の無い pane は、タスクならタスク ID、CoS 本人の pane なら cos。pane 番号を読めなければ札を付けない。
@@ -59,6 +61,6 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
     openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
     summary:firstCharacters(ask.title||ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since?'file':null,
-  });
+  },ask.body);
   return [...turns.values()].sort((a,b)=>(a.deadline===null)-(b.deadline===null) || (a.deadline&&b.deadline ? Date.parse(a.deadline)-Date.parse(b.deadline) : 0) || (a.since===null)-(b.since===null) || (Date.parse(a.since)-Date.parse(b.since) || 0) || a.key.localeCompare(b.key));
 }
