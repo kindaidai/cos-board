@@ -8,6 +8,7 @@ import {reportPaneDrop} from '../src/server/pane-send.js';
 import {createPaneSendQueue,paneQueueDirectory} from '../src/io/pane-send-queue.js';
 import {createPaneSendLedger} from '../src/io/pane-send-ledger.js';
 import {join} from 'node:path';
+import {mergeTargetUrls} from '../src/judge/merge-auto.js';
 import {readTicketConfig} from '../src/io/ticket-config.js';
 import {readRemoteConfig} from '../src/io/remote-config.js';
 import {createTurnWatch} from '../src/server/turn-watch.js';
@@ -52,9 +53,11 @@ try {
   const readTimeline=({board,hours})=>buildTimeline({
     tasks:timelineSources.get(board)??null,ids:timelineTaskIds(board),now:new Date(board.generatedAt),hours,
   });
-  const server = createApp({readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onBoard:board=>prWatch?.request(board.prStages.map(s=>s.url)),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
+  const mergeAutoEnabled=options.mergeAuto!=='off';
+  const server = createApp({mergeAutoEnabled,readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onMergeTargets:urls=>prWatch?.request(urls),
+    onBoard:board=>prWatch?.request([...board.prStages.map(s=>s.url),...mergeTargetUrls(board)]),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
     const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache,workRuns:answers.workRuns}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
-    const board=buildBoard(sources,new Date(),{check:{extras},answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,paneQueue:answers.paneQueue?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+    const board=buildBoard(sources,new Date(),{check:{extras},mergeAutoEnabled,answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,paneQueue:answers.paneQueue?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
     timelineSources.set(board,sources.tasks);
     return board;
   }});
@@ -92,7 +95,7 @@ try {
   for (const signal of ['SIGINT','SIGTERM']) process.once(signal,async()=>{
     watch?.stop();server.close();
     // 残った通信の終わりを待つと、再起動した次のサーバーが予約の所有者になれない
-    await server.paneQueueStopped;
+    await Promise.all([server.paneQueueStopped,server.mergeAutoStopped]);
     await answers.paneQueue?.close().catch(()=>console.error('予約の所有者を解除できません'));
   });
 } catch (error) {

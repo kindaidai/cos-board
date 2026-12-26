@@ -95,3 +95,43 @@ export function mergeAskPr(text) {
 
 /** @param {import('../contract.js').AskFileSource} source */
 export function askUsable(source){return source?.kind==='text'&&source.text.length>0;}
+
+// PR 欄の代表 1 本とは別に、本人がマージする対象をすべて照合する。
+export function mergeAskTargets(text) {
+  const [first,...lines]=text.split(/\r?\n/);
+  const title=first.replace(/^#{1,6}[ \t]+/,'').replace(/^ask\/\d+(?:\s*[:：]\s*|\s+)/,'').trim();
+  if(!title.startsWith('[マージ]')||parseAskHeader(text).form!=='work')return [];
+  const parts=[title];
+  let active=false;
+  for(const line of lines){
+    if(/^#{1,2}\s/.test(line))active=/^##\s+(作業|手順)\s*#*\s*$/.test(line);
+    else if(active)parts.push(line);
+  }
+  const scope=parts.join('\n');
+  // 取得済みの状態は元の URL をキーにしている。
+  const byPath=new Map();
+  for(const url of prUrlsIn(scope)){
+    const key=url.toLowerCase();
+    if(!byPath.has(key))byPath.set(key,url);
+  }
+  if(!byPath.size||byPath.size>LIMITS.mergeTargets)return [];
+  // 表示用の抽出が前後の文字で除いた PR を、確認済みとして扱わない。
+  const candidates=new Set();
+  for(const [path] of scope.matchAll(/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/gi))
+    candidates.add('https://'+path.toLowerCase());
+  if(candidates.size!==byPath.size||[...candidates].some(url=>!byPath.has(url)))return [];
+  const refs=title.toLowerCase().replace(/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+(?:\/files)?(?:\?[^\s#→]*)?#[\w.-]+/g,'');
+  if(refs.includes('→')&&refs.split('→').some(part=>!/#\d+/.test(part)))return [];
+  const targets=[...byPath.keys()].map(prParts);
+  let previous;
+  for(const [,owner,repo,n] of refs.matchAll(/(?:([\w.-]+)\/)?([\w.-]+)?#(\d+)/g)){
+    const matches=targets.filter(p=>String(p.number)===n&&(!owner||owner===p.owner)&&(!repo||repo===p.repo));
+    if(!repo&&previous){
+      if(!matches.some(p=>p.owner===previous.owner&&p.repo===previous.repo))return [];
+    }else{
+      if(matches.length!==1)return [];
+      previous=matches[0];
+    }
+  }
+  return [...byPath.values()].sort();
+}

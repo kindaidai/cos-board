@@ -3,6 +3,7 @@ import {buildPrQuery,parsePrResponse} from '../parse/pr-status.js';
 
 export function createPrWatch({gh,now=Date.now,log=console.log}) {
   const cache=new Map(),logged=new Set();
+  let ghMissing=false;
   let problem=null,rate=null,pending=null,lastStart=-Infinity,retryAt=0,failures=0,quotaUntil=0;
   const setProblem=value=>{
     problem=value;
@@ -12,8 +13,9 @@ export function createPrWatch({gh,now=Date.now,log=console.log}) {
     let result;
     try{
       const raw=await gh(buildPrQuery(urls));
+      ghMissing=raw.kind==='missing';
       result=raw.kind==='missing'?{problem:'gh が見つかりません'}:raw.kind==='timeout'?{problem:'タイムアウト'}:parsePrResponse(raw,urls);
-    }catch{result={problem:'取得に失敗しました'};}
+    }catch{ghMissing=false;result={problem:'取得に失敗しました'};}
     const time=+now();
     if(result.rate){
       rate=result.rate;
@@ -51,5 +53,5 @@ export function createPrWatch({gh,now=Date.now,log=console.log}) {
     lastStart=time;
     pending=read(due).finally(()=>{pending=null;});
   }
-  return {request,snapshot:()=>({problem,rate:rate?{...rate}:null,entries:new Map([...cache].map(([url,e])=>[url,{status:e.status?{...e.status}:null,error:e.error,checkedAt:e.checkedAt}]))}),idle:()=>pending??Promise.resolve()};
+  return {request,snapshot:()=>({problem,ghMissing,rate:rate?{...rate}:null,entries:new Map([...cache].map(([url,e])=>[url,{status:e.status?{...e.status}:null,error:e.error,checkedAt:e.checkedAt}]))}),idle:()=>pending??Promise.resolve()};
 }

@@ -1,3 +1,4 @@
+import {batchAnswer} from './batch.js';
 import {COS_TASK_ID} from '../contract.js';
 import {taskAsks} from './task-asks.js';
 import {heartbeatAlive} from '../answer/state.js';
@@ -13,6 +14,7 @@ export function buildCosAsks({source,cos,herdr,now,enabled,reserved=false}) {
     const record=records.find(r=>r.number===ask.number);
     const result=cosAnswerability({enabled,cos,lead,herdr,ask:{...ask,open:record?.open}});
     ask.canAnswer=result.ok;
+    if(ask.state==='waiting')ask.batch=batchAnswer(ask,record?.open);
     ask.answerBlocked=result.ok?null:{code:result.code,reason:result.reason};
   }
   const failed=questions.asks.find(a=>a.state==='error');
