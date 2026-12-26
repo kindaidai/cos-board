@@ -35,7 +35,7 @@ for(const point of [...Array.from({length:5},(_,i)=>0x200b+i),0x2060,0xfeff,...A
 test('通常のコードにはコピーを付ける',()=>{const root=renderMarkdown(parseMarkdown('```\ngit status\n```'),doc);addCopyButtons(root,doc);assert.equal(all(root).filter(n=>n.tagName==='BUTTON').length,1);});
 test('作業名・手順ボタン・主担当paneの移動先を返す',()=>{
  const turn={kind:'ask',form:'work',canAnswer:false,askFile:'1.md',canFocus:true,workspace:{id:'wD1',number:1},leadPaneId:'wD1:p1'};
- const view=turnView(turn,Date.now());assert.equal(view.kindLabel,'あなたの作業');assert.equal(view.detailLabel,'手順');assert.deepEqual(view.focusTarget,{workspaceId:'wD1',paneId:'wD1:p1'});
+ const view=turnView(turn,Date.now());assert.equal(view.categoryLabel,'作業');assert.equal(view.detailLabel,'手順');assert.deepEqual(view.focusTarget,{workspaceId:'wD1',paneId:'wD1:p1'});
  const target=askDetailTarget({id:'DEMO-101',workspace:turn.workspace,canFocus:true,panes:[{role:'lead',paneId:'wD1:p1'}]},{file:'1.md',number:1,form:'work',paneOnly:true});assert.equal(target.form,'work');assert.equal(target.paneOnly,true);assert.equal(target.leadPaneId,'wD1:p1');assert.deepEqual(target.workspace,turn.workspace);
 });
 test('作業フォームは補足が開き、できない理由を検査し済んだを一度送る',async t=>{

@@ -1,4 +1,4 @@
-:root { color-scheme:light dark; --bg:#f3f3ee; --surface:#fffefa; --ink:#262e2a; --muted:#68716c; --line:#d7dcd5; --soft:#e9ece5; --accent:#235748; --warn:#8f4a0d; --warn-bg:#fff1d9; --error:#9f352b; --error-bg:#fff0ec; }
+:root { color-scheme:light dark; --k-slack:#7a3e9d; --k-merge:#1f6f43; --k-work:#9a5200; --k-decision:#1d5fa8; --k-permission:#b3261e; --bg:#f3f3ee; --surface:#fffefa; --ink:#262e2a; --muted:#68716c; --line:#d7dcd5; --soft:#e9ece5; --accent:#235748; --warn:#8f4a0d; --warn-bg:#fff1d9; --error:#9f352b; --error-bg:#fff0ec; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.65 "Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif; }
 .masthead { display:flex; align-items:flex-end; justify-content:space-between; gap:24px; padding:30px 32px 22px; border-bottom:1px solid var(--line); }
@@ -47,7 +47,7 @@ button:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
 #drafts h2 { font-size:14px; margin:0 0 12px; } #drafts .card { display:inline-block; width:290px; vertical-align:top; margin:0 12px 12px 0; }
 footer { padding:8px 28px 24px; color:var(--muted); font-size:10px; } footer span { padding:0 7px; }
 [hidden] { display:none !important; }
-@media (prefers-color-scheme:dark) { :root { --bg:#161d1a; --surface:#202924; --ink:#e3e9e3; --muted:#9aaba0; --line:#3b4940; --soft:#2d3931; --accent:#9bcab6; --warn:#edb36e; --warn-bg:#3a2d1c; --error:#f1a295; --error-bg:#392420; } }
+@media (prefers-color-scheme:dark) { :root { --k-slack:#d3a6ee; --k-merge:#86d3a5; --k-work:#f0b46c; --k-decision:#93c0f5; --k-permission:#f5a39b; --bg:#161d1a; --surface:#202924; --ink:#e3e9e3; --muted:#9aaba0; --line:#3b4940; --soft:#2d3931; --accent:#9bcab6; --warn:#edb36e; --warn-bg:#3a2d1c; --error:#f1a295; --error-bg:#392420; } }
 @media (max-width:700px) { .masthead { align-items:flex-start; flex-direction:column; padding:22px 18px 16px; gap:14px; } .status { text-align:left; } main { padding:16px 14px; } .board { grid-template-columns:repeat(7,minmax(80vw,1fr)); } footer { padding:0 18px 20px; } }
 #turns { margin-bottom:24px; padding:16px; border:1px solid var(--line); border-top:3px solid var(--warn); border-radius:6px; background:var(--surface); }
 .turn-heading { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
@@ -57,7 +57,19 @@ footer { padding:8px 28px 24px; color:var(--muted); font-size:10px; } footer spa
 .turn-row { display:flex; align-items:center; gap:16px; padding:12px 0; border-top:1px solid var(--line); }
 .turn-row:first-of-type { margin-top:12px; }
 .turn-description { min-width:0; flex:1; overflow-wrap:anywhere; }
-.turn-kind { color:var(--warn); font-size:12px; }
+[data-category="permission"] { --k:var(--k-permission); }
+[data-category="merge"] { --k:var(--k-merge); }
+[data-category="slack"] { --k:var(--k-slack); }
+[data-category="decision"] { --k:var(--k-decision); }
+[data-category="work"] { --k:var(--k-work); }
+.turn-row[data-category] { border-left:5px solid var(--k); padding-left:14px; }
+.turn-kind { display:inline-block; min-width:6.5em; text-align:center; padding:2px 10px; font-size:13px; font-weight:700; border-radius:4px; color:var(--surface); background:var(--k); }
+.turn-filter { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.turn-filter button { border:1px solid var(--k,var(--line)); color:var(--k,var(--ink)); background:var(--surface); border-radius:24px; padding:4px 12px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+.turn-filter button[aria-pressed="true"] { background:var(--ink); color:var(--surface); }
+.turn-filter button[aria-pressed="true"]::before { content:"✓ "; }
+.turn-filter button[data-fresh] { text-decoration:underline; text-underline-offset:3px; }
+.turn-filter-note { margin:8px 0; }
 .turn-summary { margin:3px 0; white-space:pre-line; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
 .turn-question { margin:6px 0; font-size:14px; white-space:pre-wrap; }
 .turn-options { margin:4px 0; padding-left:22px; font-size:12px; white-space:pre-wrap; }

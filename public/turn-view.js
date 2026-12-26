@@ -1,5 +1,41 @@
 export const COS_TASK_ID = 'cos';
-const labels={ask:'質問に答える',permission:'許可の確認',merge:'PR をマージ',manual:'手作業'};
+const categories={permission:'許可',merge:'マージ',slack:'Slack 返信',decision:'判断',work:'作業'};
+function categoryOf({category,kind,form}){
+  if(Object.hasOwn(categories,category))return category;
+  if(kind==='permission'||kind==='merge')return kind;
+  return kind==='manual'||form==='work'?'work':'decision';
+}
+const turnKey=turn=>JSON.stringify([turn.key,turn.permissionSeq,turn.openId]);
+
+// 選択中は描画が保留される。受信時には消えた札だけを忘れ、見ていない札は加えない。
+export function turnFilterReceive(turns,filter){
+  if(!filter.category)return filter;
+  if(!turns.length)return {category:null,known:new Set()};
+  const known=new Set(turns.map(turnKey).filter(key=>filter.known.has(key)));
+  return known.size===filter.known.size?filter:{category:filter.category,known};
+}
+
+export function turnFilterPress(turns,filter,category){
+  if(category===null||category===filter.category)return {category:null,known:new Set()};
+  return {category,known:new Set(turns.map(turnKey))};
+}
+
+export function turnFilterView(turns,filter){
+  const category=turns.length?filter.category:null,known=new Set(),visible=[];
+  const byCategory=new Map(Object.entries(categories).map(([key,label])=>[key,{category:key,label,count:0,fresh:0,pressed:key===category}]));
+  let hiddenFresh=0;
+  for(const turn of turns){
+    const button=byCategory.get(categoryOf(turn));
+    button.count++;
+    if(category===null||button.pressed)visible.push(turn);
+    if(category===null)continue;
+    const key=turnKey(turn);
+    if(button.pressed||filter.known.has(key))known.add(key);
+    else{button.fresh++;hiddenFresh++;}
+  }
+  const all={category:null,label:'すべて',count:turns.length,fresh:0,pressed:category===null};
+  return {category,known,buttons:[all,...byCategory.values()],visible,hidden:turns.length-visible.length,hiddenFresh};
+}
 const format=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 
 export function waited(since, nowMs) {
@@ -13,7 +49,10 @@ export function waited(since, nowMs) {
 export function turnView(turn, nowMs) {
   const place=turn.workspace ? '場所 '+(turn.workspace.number ?? turn.workspace.id) : '場所不明';
   const observed=turn.sinceSource==='observed';
-  return {kindLabel:turn.kind==='ask'&&turn.form==='work'?'あなたの作業':labels[turn.kind],summary:withLabel(turn.summary,turn.label),
+  const category=categoryOf(turn);
+  const mark=category==='slack'?/^\s*\[Slack[^\]]*\]\s*/i:category==='merge'?/^\s*\[マージ\]\s*/:null;
+  const summary=mark?turn.summary?.replace(mark,'')||turn.summary:turn.summary;
+  return {category,categoryLabel:categories[category],summary:withLabel(summary,turn.label),
     location:place+(turn.direct ? ' · この pane で直接答える' : ''),
     since:turn.since ? format.format(new Date(turn.since)) : '時刻不明',
     waited:observed && turn.since ? Math.max(0,Math.floor((nowMs-Date.parse(turn.since))/60000))+' 分以上（ボードが気づいてから）' : waited(turn.since,nowMs),

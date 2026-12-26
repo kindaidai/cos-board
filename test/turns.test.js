@@ -11,8 +11,18 @@ test('4種別、報告優先の時刻、古い順、固有キー',()=>{
   const b={...task(),id:'T2',nextAction:'あなた：場所を閉じる'};
   const rows=mod.buildTurns([a,b],now);
   assert.deepEqual(rows.map(r=>r.kind),['ask','permission','manual','merge','manual']);
+  assert.deepEqual(rows.map(r=>r.category),['decision','permission','work','merge','work']);
   assert.equal(rows[2].sinceSource,'report'); assert.equal(rows[3].sinceSource,'ledger');
   assert.equal(new Set(rows.map(r=>r.key)).size,5);
+});
+test('タスクと CoS の全文を判定だけに使い、期限順と作業の種別を保つ',()=>{
+  const merge={...ask,title:'[マージ] PR',form:'work'};
+  const send={...ask,file:'2.md',number:2,title:'案',body:'# ask/2 案を送るか\n送り先: #general',since:null,deadline:'2026-11-28T00:00:00Z'};
+  const rows=mod.buildTurns([{...task(),asks:[merge,send]}],now,{cosAsks:{asks:[{...send,deadline:null}]}});
+  assert.deepEqual(rows.map(r=>[r.taskId,r.kind,r.form,r.category,r.summary]),[
+    ['T1','ask','question','slack','案'],['T1','ask','work','merge','[マージ] PR'],['cos','ask','question','slack','案'],
+  ]);
+  assert.ok(rows.every(r=>!('body' in r)));
 });
 test('問いを参照する台帳・報告は回答済みか一覧にある問いが全てあれば抑止する',()=>{
   assert.equal(typeof mod.buildTurns,'function');
