@@ -2,7 +2,7 @@ import {hasAwsLogin,isPhoneAwsLogin} from './work-run.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {unlink,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {ANSWER,VALID_ID,VALID_ASK_NUMBER} from '../contract.js';
+import {ANSWER,validAuto,VALID_ID,VALID_ASK_NUMBER} from '../contract.js';
 import {readSafe,listSafe} from '../io/read-sources.js';
 import {parseCosSession} from '../parse/cos-state.js';
 import {parseTaskState} from '../parse/task-state.js';
@@ -44,7 +44,8 @@ async function perform(args,roles,fn,{number=true}={}) {
 const base=(args,kind,openId)=>({version:1,kind,task:args.id,ask:Number(args.ask),openId,session:args.actor.session??null,at:when(args.now)});
 async function recordFor(args){return (await readAskRecords(args.cosRoot,args.id)).find(r=>r.number===Number(args.ask));}
 async function save(args,dir,kind,value) {
-  const {created}=await createOnce(dir,`${args.ask}.${kind}.json`,value);
+  const {created,stopped}=await createOnce(dir,`${args.ask}.${kind}.json`,value,value.auto?args.stopping:undefined);
+  if(stopped)return invalid('stopping');
   const record=await recordFor(args);
   if(record?.error)return invalid(record.error);
   return {code:created?'ok':'already',[kind]:record?.[kind],record};
@@ -77,6 +78,7 @@ export async function putAnswer(args) {
     if(args.expectOpenId!==undefined&&args.expectOpenId!==record.open.openId)return invalid('open_mismatch');
     if(record.open.paneOnly&&args.actor.role!=='lead')return invalid('pane_only');
     const choice=args.choice??null;const option=record.open.options.find(o=>o.id===choice);
+    if(args.auto!==undefined&&(record.open.form!=='work'||!validAuto({auto:args.auto,by:args.actor.role,choice})))return invalid('自動の答えが不正です');
     if(choice!==null&&!option)return invalid('選択肢の範囲外です');
     if(args.note!==undefined&&typeof args.note!=='string')return invalid('補足は文字列が必要です');
     const note=cleanNote(args.note??'');
@@ -85,7 +87,8 @@ export async function putAnswer(args) {
       if(choice===2&&!note)return invalid('できない理由を補足に書いてください');
     }
     if(choice===null&&!note)return invalid('選択肢または補足が必要です');
-    return save(args,dir,'answer',{...base(args,'answer',record.open.openId),answerId:randomUUID(),by:args.actor.role==='lead'?'pane':args.actor.role,choice,choiceText:option?.text??'',note,withdrawn:false});
+    if(args.auto&&args.stopping?.())return invalid('stopping');
+    return save(args,dir,'answer',{...base(args,'answer',record.open.openId),answerId:randomUUID(),by:args.actor.role==='lead'?'pane':args.actor.role,...(args.auto?{auto:args.auto}:{}),choice,choiceText:option?.text??'',note,withdrawn:false});
   });
 }
 async function advance(args,kind,extra={}) {

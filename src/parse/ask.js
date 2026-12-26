@@ -95,3 +95,31 @@ export function mergeAskPr(text) {
 
 /** @param {import('../contract.js').AskFileSource} source */
 export function askUsable(source){return source?.kind==='text'&&source.text.length>0;}
+
+// PR 欄の代表 1 本とは別に、本人がマージする対象をすべて照合する。
+export function mergeAskTargets(text) {
+  const [first,...lines]=text.split(/\r?\n/);
+  const title=first.replace(/^#{1,6}[ \t]+/,'').replace(/^ask\/\d+(?:\s*[:：]\s*|\s+)/,'').trim();
+  if(!title.startsWith('[マージ]')||parseAskHeader(text).form!=='work')return [];
+  const parts=[title];
+  let active=false;
+  for(const line of lines){
+    if(/^#{1,2}\s/.test(line))active=/^##\s+(作業|手順)\s*#*\s*$/.test(line);
+    else if(active)parts.push(line);
+  }
+  const urls=prUrlsIn(parts.join('\n')).sort();
+  if(!urls.length||urls.length>LIMITS.mergeTargets)return [];
+  if(title.includes('→')&&title.split('→').some(part=>!/#\d+/.test(part)))return [];
+  const targets=urls.map(prParts);
+  let previous;
+  for(const [,owner,repo,n] of title.matchAll(/(?:([\w.-]+)\/)?([\w.-]+)?#(\d+)/g)){
+    const matches=targets.filter(p=>String(p.number)===n&&(!owner||owner===p.owner)&&(!repo||repo===p.repo));
+    if(!repo&&previous){
+      if(!matches.some(p=>p.owner===previous.owner&&p.repo===previous.repo))return [];
+    }else{
+      if(matches.length!==1)return [];
+      previous=matches[0];
+    }
+  }
+  return urls;
+}

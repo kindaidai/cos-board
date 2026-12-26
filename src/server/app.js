@@ -1,8 +1,9 @@
+import {createMergePoller} from './merge-auto.js';
 import {workRunRequest} from './work-run.js';
 import {permissionSendRequest} from './permission-send.js';
 import {slackSeenRequest} from './slack-seen.js';
 import {paneSendRequest,paneSendCancelRequest,createPaneQueuePoller} from './pane-send.js';
-import {answerRequest, tokenMatches} from './answer.js';
+import {answerBatchRequest,answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
 import { LIMITS, VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
@@ -13,7 +14,7 @@ import {pairRequest} from './pair.js';
 import {BoardResponse,clientError,sendBoardResponse} from './response.js';
 import {createReopener} from './reopen.js';
 
-export function createApp({paneQueueIntervalMs=5000,readBoard, readTimeline, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
+export function createApp({mergeAutoEnabled=true,mergeAutoIntervalMs=15000,onMergeTargets,paneQueueIntervalMs=5000,readBoard, readTimeline, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
   const reopener=createReopener({directory:stateDir,answers,now,log,...reopen});
   const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
   const logDenied=createAccessLogger({now,log});
@@ -61,6 +62,8 @@ export function createApp({paneQueueIntervalMs=5000,readBoard, readTimeline, onB
   };
   const paneQueue=createPaneQueuePoller({answers,herdr,refresh,invalidate,now,log,sending,notify},paneQueueIntervalMs);
   ready.then(paneQueue.schedule);
+  const mergeAuto=createMergePoller({enabled:mergeAutoEnabled,answers,board,refresh,onMergeTargets,invalidate,log,now},mergeAutoIntervalMs);
+  ready.then(mergeAuto.schedule);
   const server = createServer({ServerResponse:BoardResponse},async (req, res) => {
     await ready;
     const port = server.address().port;
@@ -96,6 +99,7 @@ export function createApp({paneQueueIntervalMs=5000,readBoard, readTimeline, onB
         return sendBoardResponse({req,res,access,value:timeline,send});
       }
       if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,access,permissions,answers,refresh,invalidate,send,now});
+      if(req.method==='POST'&&path==='/api/answer-batch')return await answerBatchRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/work-run')return await workRunRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,running});
       if(req.method==='POST'&&path==='/api/permission-send')return await permissionSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});
@@ -161,7 +165,8 @@ export function createApp({paneQueueIntervalMs=5000,readBoard, readTimeline, onB
   server.on('close',()=>reopener.close());
   const close=server.close;
   server.paneQueueTick=paneQueue.tick;
-  server.close=function(...args){server.paneQueueStopped=paneQueue.stop();reopener.close();return close.apply(this,args);};
+  server.mergeAutoTick=mergeAuto.tick;
+  server.close=function(...args){server.mergeAutoStopped=mergeAuto.stop();server.paneQueueStopped=paneQueue.stop();reopener.close();return close.apply(this,args);};
   server.board=board;
   server.initializeRemote=port=>mobile.initialize(port);
   return server;

@@ -1,3 +1,5 @@
+import {batchLimit,batchKey,selectable,selectBatch,reconcileBatch,batchSnapshot} from './batch.js';
+import {showBatch} from './batch-form.js';
 import {createWorkRunStore,createOperationPoller} from './work-run.js';
 import {mountWorkRunForm} from './work-run-form.js';
 import {createPermissionSendStore} from './permission-send.js';
@@ -12,7 +14,7 @@ import {questionBody} from './question-body.js';
 import {createRenderGate,createActivationGuard,hasReadingSelection,allowActivation,nonemptySelection,addCopyButtons,copyButton} from './reading.js';
 import {readToken} from './token.js';
 import {mountAnswerForm} from './answer-form.js';
-import { COS_TASK_ID, findAsk, deadlineView, askDetailTarget, turnView, turnFilterView, turnFilterPress, turnFilterReceive, detailContent, questionView } from './turn-view.js';
+import { COS_TASK_ID, findAsk, deadlineView, askDetailTarget, turnView, groupMergeTurns, turnFilterView, turnFilterPress, turnFilterReceive, detailContent, questionView } from './turn-view.js';
 import { createPoller } from './poller.js';
 import { createFocusController, focusKey } from './focus.js';
 import { createCloseController } from './close.js';
@@ -318,6 +320,35 @@ function appendQuestion(parent, source) {
 }
 function deadlineNode(value,due){const node=element('p','deadline '+due.className,due.text);node.dataset.deadline=value;return node;}
 function elapsedNode(turn,view){const node=element('p','turn-meta',view.since+' · '+view.waited);if(turn.since){node.dataset.since=turn.since;node.dataset.sinceSource=turn.sinceSource??'';}return node;}
+let selectedBatch=new Map(),batchForm=null;
+function changeSelection(next){
+  selectedBatch=next;
+  renderTurns(state.data,state.connected,groupMergeTurns(state.data.turns));
+}
+function confirmBatch(){
+  const rows=batchSnapshot(state.data,selectedBatch);
+  if(!rows.length)return;
+  batchForm?.destroy();
+  batchForm=showBatch({document,rows,send:input=>sendWrite('/api/answer-batch',input),
+    onResults(results,active){
+      results.forEach((result,i)=>{if(result.status===201)selectedBatch.delete(active[i].key);});
+      changeSelection(selectedBatch);
+      void poller.refresh();
+    }});
+}
+function batchCheck(turn){
+  const key=batchKey(turn),label=element('label','batch-check'),box=element('input');
+  box.type='checkbox';box.checked=selectedBatch.has(key);
+  box.dataset.focusId='batch:'+key;
+  box.disabled=!box.checked&&selectedBatch.size>=batchLimit;
+  box.addEventListener('change',()=>{
+    const next=new Map(selectedBatch);
+    if(!box.checked)next.delete(key);
+    changeSelection(box.checked?selectBatch(next,[turn]):next);
+  });
+  label.append(box,element('span','','推奨でまとめる'));
+  return label;
+}
 function turnRow(turn) {
   const view=turnView(turn,Date.now());
   const row=element('div','turn-row');
@@ -326,12 +357,20 @@ function turnRow(turn) {
   description.append(element('strong','turn-kind',view.categoryLabel),element('p','turn-summary',summaryLines(view.summary).join('\n')));
   if(turn.needsMac)description.append(element('span','badge','Mac が要る'));
   appendQuestion(description,turn);
+  if(turn.merge)description.append(element('p','turn-meta',turn.merge.auto?
+    'マージされると、ボードが自動で「済んだ」を入れます':'自動では閉じません: '+turn.merge.blocked.reason));
+  if(turn.others?.length){
+    const links=element('p','turn-meta','同じ PR の札がほか '+turn.others.length+' 枚: ');
+    for(const other of turn.others)links.append(detailButton(other,'【'+other.label+'】','merge'));
+    description.append(links);
+  }
   description.append(element('p','turn-meta',turn.title+(turn.taskId && turn.taskId!==COS_TASK_ID ? ' · '+turn.taskId : '')+' · '+view.location),
     elapsedNode(turn,view));
   const due=deadlineView(turn.deadline,Date.now());
   if(due)description.append(deadlineNode(turn.deadline,due));
   if(turn.answerBlocked)description.append(element('p','turn-meta',turn.answerBlocked));
   const actions=element('div','turn-actions');
+  if(state.data.canWrite&&selectable(turn))actions.append(batchCheck(turn));
   if(!turn.paneOnly&&turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
   const paneAction=paneActions(turn);if(paneAction)actions.append(paneAction);
   if (view.detailLabel) actions.append(detailButton(turn,turn.kind==='permission'&&turn.permissionSend?.sendable&&state.data.canPermissionSend?'読んで答える':view.detailLabel));
@@ -357,16 +396,16 @@ function filterButtons(buttons){
     if(category)button.dataset.category=category;
     if(fresh)button.dataset.fresh=String(fresh);
     button.addEventListener('click',()=>{
-      updateBoardView(turnFilterPress(state.data.turns,turnFilter,category));
+      updateBoardView(turnFilterPress(groupMergeTurns(state.data.turns),turnFilter,category));
     });
     group.append(button);
   }
   return group;
 }
-function renderTurns(data,connected) {
+function renderTurns(data,connected,rows) {
   const section=document.getElementById('turns');
   const heading=element('div','turn-heading');
-  const title=element('h2','',`あなたの番 ${data.turns.length} 件`);
+  const title=element('h2','',`あなたの番 ${rows.length} 件`);
   title.tabIndex=-1;title.dataset.focusId='turn-heading';
   heading.append(title,element('p','',data.canWrite?'答えられる問いには「答える」が表示されます':'答えるのは CoS の画面です（札と番号を書く。例: my-task-2 1）'));
   if(!polling.remote&&!data.canWrite&&data.settings?.answers==='on') {
@@ -378,10 +417,17 @@ function renderTurns(data,connected) {
     heading.append(warning);
   } else if(!polling.remote&&token&&!data.canWrite)heading.append(element('p','alert warn','回答は無効です。回答を有効にして起動してください。'));
   if (data.cos&&data.canOperateMac!==false) heading.append(closeButton(`CoS（場所 ${data.cos.number ?? data.cos.workspaceId}）を開く ↗`,'cos-focus',data.cos.paneId,()=>focus({workspaceId:data.cos.workspaceId,paneId:data.cos.paneId})));
-  const {category,known,buttons,visible,hidden,hiddenFresh}=turnFilterView(data.turns,turnFilter);
+  const {category,known,buttons,visible,hidden,hiddenFresh}=turnFilterView(rows,turnFilter);
   turnFilter={category,known};
   updateTurnFilterStatus(hiddenFresh);
   const content=[heading];
+  if(selectedBatch.size&&data.canWrite){
+    const bar=element('div','turn-actions');
+    bar.append(closeButton('選んだ '+selectedBatch.size+' 件を確かめる','batch','confirm',confirmBatch),
+      closeButton('選べる札を選ぶ（30 件まで）','batch','all',()=>changeSelection(selectBatch(selectedBatch,visible))),
+      closeButton('選択を外す','batch','clear',()=>changeSelection(new Map())));
+    content.push(bar);
+  }
   if(data.turns.length)content.push(filterButtons(buttons));
   const selected=buttons.find(b=>b.pressed);
   if(category)content.push(element('p','turn-filter-note','「'+selected.label+'」の '+visible.length+' 件だけ表示しています。ほか '+hidden+' 件は隠れています'+(hiddenFresh?'（新着 '+hiddenFresh+'）':'')));
@@ -568,10 +614,11 @@ function render({data,fetchedAt,connected}) {
     else if (!column.cards.length) section.append(element('p','empty','なし'));
     section.append(...column.cards.map(card)); return section;
   }));
-  renderTurns(data,connected);
+  const rows=groupMergeTurns(data.turns);
+  renderTurns(data,connected,rows);
   renderSlackDetail(data);
   if(dialog.open)renderReferences();
-  document.title = `(${data.turns.length}) CoS ボード`;
+  document.title = `(${rows.length}) CoS ボード`;
   addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
   const restoreId=focusedId?.startsWith('turn-filter:')&&!data.turns.length?'turn-heading':focusedId;
   if (restoreId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === restoreId)?.focus({preventScroll:true});
@@ -613,9 +660,11 @@ const poller = createPoller({
   },
   onData:data=>{
     if(pairing.phase!=='ready')return;
+    selectedBatch=reconcileBatch(selectedBatch,data.turns,data.canWrite);
+    batchForm?.sync(selectedBatch);
     checkPermissionDetail(data);
     Object.assign(state,{data,fetchedAt:new Date(),connected:true});
-    updateBoardView(turnFilterReceive(data.turns,turnFilter));updateElapsed();
+    updateBoardView(turnFilterReceive(groupMergeTurns(data.turns),turnFilter));updateElapsed();
     if(!hasReadingSelection(window.getSelection?.(),document))renderSlackDetail(data);
   },
   onError:()=>{if(pairing.phase!=='ready')return;state.connected=false;updateBoardView();},
@@ -635,6 +684,7 @@ function renderPair(){
   for(const control of document.getElementById('pair-form').querySelectorAll?.('input,button')??[])control.disabled=pairing.phase==='submitting';
 }
 function requirePair(){
+  selectedBatch.clear();batchForm?.destroy();batchForm=null;
   turnFilter={category:null,known:new Set()};
   updateTurnFilterStatus(0);
   pairing=pairTransition(pairing,{type:'required'});poller.pause();operationPoller.stop();workForm?.destroy();workForm=null;workRunStore=createWorkRunStore();

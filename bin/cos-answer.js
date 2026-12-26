@@ -71,6 +71,7 @@ async function main(){
   if(command==='ack'){
     console.log(`ack\t${id}\t${ask}\t${result.answer.answerId}\t${created}`);console.log('answer\t'+JSON.stringify(result.answer));
     if(result.code==='already')console.log('applied\t'+(result.applied?'yes':'no'));
+    if(result.answer.auto)console.log('# 自動で入った答え: 本人は押していない。確かめたのは PR のマージだけ');
     console.log('# 受領の報告: '+receipt(ask,result.answer.answerId));
   }
   if(['applied','abandon'].includes(command))console.log(`applied\t${id}\t${ask}\t${result.answer.answerId}\t${created}`);

@@ -5,7 +5,7 @@ export function parseOptions(args, home = homedir()) {
   const options = {port:4270, cosRoot:`${home}/develop/.cos`, herdrPath:'herdr', skillPath:`${home}/.claude/skills/chief-of-staff/SKILL.md`, terminalApp:undefined, answers:'on', notify:'herdr', notifyPermission:'on'};
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i], value = args[i + 1];
-    if (!['--port','--cos-root','--herdr','--gh','--skill-path','--terminal-app','--answers','--notify','--notify-permission','--slack-heartbeat'].includes(key) || !value || value.startsWith('--')) throw new Error(`引数が不正です: ${key}`);
+    if (!['--port','--cos-root','--herdr','--gh','--skill-path','--terminal-app','--answers','--merge-auto','--notify','--notify-permission','--slack-heartbeat'].includes(key) || !value || value.startsWith('--')) throw new Error(`引数が不正です: ${key}`);
     if (key === '--port') {
       if (!/^\d+$/.test(value) || +value > 65535) throw new Error('port は 0〜65535 の整数です');
       options.port = +value;
@@ -15,6 +15,9 @@ export function parseOptions(args, home = homedir()) {
     } else if (key === '--notify-permission') {
       if(!['on','off'].includes(value))throw new Error('notify-permission は on または off です');
       options.notifyPermission=value;
+    } else if (key === '--merge-auto') {
+      if(!['on','off'].includes(value))throw new Error('merge-auto は on または off です');
+      options.mergeAuto=value;
     } else if (key === '--answers') {
       if(!['on','off'].includes(value))throw new Error('answers は on または off です');
       options.answers=value;

@@ -294,3 +294,9 @@ a { color:var(--accent); }
 
 .work-login-link { display:inline-flex; align-items:center; min-block-size:44px; padding:8px 16px; border:1px solid var(--accent); border-radius:6px; color:var(--accent); overflow-wrap:anywhere; }
 .work-login-code { font-family:monospace; font-size:1.5rem; overflow-wrap:anywhere; }
+
+#batch { width:min(46rem,96vw); max-height:90dvh; background:var(--surface); color:var(--ink); border:1px solid var(--line); overflow-wrap:anywhere; }
+#batch section { border-top:1px solid var(--line); padding-block:12px; }
+#batch pre { white-space:pre-wrap; font:inherit; }
+#batch label, .batch-check { display:inline-flex; align-items:center; gap:6px; min-height:44px; cursor:pointer; }
+#batch input, .batch-check input { width:18px; height:18px; accent-color:var(--accent); }

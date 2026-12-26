@@ -4,11 +4,12 @@ import {randomUUID} from 'node:crypto';
 import {readSafe,listSafe} from '../io/read-sources.js';
 import {ANSWER,VALID_ID,VALID_OPEN_FILE,validateAnswerRecord} from '../contract.js';
 import {askState} from './state.js';
-export async function createOnce(directory,name,object) {
+export async function createOnce(directory,name,object,stopping) {
   const temp=join(directory,`.tmp-${process.pid}-${randomUUID()}`);
   try {
     const file=await open(temp,'wx',0o600);
     try {await file.writeFile(JSON.stringify(object)+'\n');await file.sync();}finally{await file.close();}
+    if(stopping?.())return {created:false,stopped:true};
     try {await link(temp,join(directory,name));return {created:true};}
     catch(error){if(error.code==='EEXIST')return {created:false};throw error;}
   } finally {await unlink(temp).catch(error=>{if(error.code!=='ENOENT')throw error;});}

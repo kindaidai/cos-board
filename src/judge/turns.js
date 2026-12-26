@@ -19,7 +19,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
       permission:null,deadline:null,canAnswer:false,openId:null,answerBlocked:null,paneId:null,askFile:null,question:'',options:[],canFocus:isTask ? card.canFocus : true,direct:!isTask,since:null,sinceSource:null};
     const asks=isTask ? card.asks ?? [] : [];
     const pending=asks.filter(a=>!a.answered && !a.stale);
-    for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:card.panes.find(p=>p.role===ROLE.LEAD)?.paneId??null,askFile:ask.file,question:ask.question,options:ask.options,
+    for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,merge:ask.merge,batch:ask.batch,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:card.panes.find(p=>p.role===ROLE.LEAD)?.paneId??null,askFile:ask.file,question:ask.question,options:ask.options,
       label:`${card.id}-${ask.number}`,
       deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
       summary:firstCharacters(ask.title || ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null},ask.body);
@@ -56,7 +56,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     }
   }
   for(const ask of cosAsks?.asks??[])if(!ask.answered)add({
-    permission:null,ticket:cardForTarget(ask.body,cards)?.ticket??null,prs:cardForTarget(ask.body,cards)?.prs??[],key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:cos?.paneId??null,askFile:ask.file,
+    permission:null,ticket:cardForTarget(ask.body,cards)?.ticket??null,prs:cardForTarget(ask.body,cards)?.prs??[],key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,merge:ask.merge,batch:ask.batch,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:cos?.paneId??null,askFile:ask.file,
     workspace:cos?{id:cos.workspaceId,number:cos.number}:null,canFocus:Boolean(cos),direct:false,paneId:null,
     question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
     openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,

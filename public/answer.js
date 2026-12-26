@@ -5,7 +5,7 @@ export function answerMessage(status,body,taskId) {
   if(status===201)return `記録しました。${taskId==='cos'?'CoS が':'主担当が'}受け取ります`;
   if(status===409&&body.code==='already_answered') {
     const a=body.answer,who={board:'ボード',cos:'CoS',pane:'主担当',lead:'主担当'};
-    return a?`先に記録された答え: ${who[a.by]??a.by}・${a.at}・${a.choiceText||a.note}`:'この問いは答え済みです';
+    return a?`先に記録された答え: ${a.auto?'ボード（自動・マージを確認）':who[a.by]??a.by}・${a.at}・${a.choiceText||a.note}`:'この問いは答え済みです';
   }
   return body.error??`送信できませんでした（HTTP ${status}）`;
 }

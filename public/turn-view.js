@@ -93,3 +93,18 @@ export function deadlineView(deadline,nowMs) {
   return {text:`期限 ${format.format(new Date(deadline))}${remaining<=0?'（期限切れ）':`（あと ${Math.ceil(remaining/60000)} 分）`}`,
     className:remaining<=0?'overdue':remaining<3600000?'due-soon':''};
 }
+
+export function groupMergeTurns(turns){
+  const groups=new Map(),rows=[];
+  for(const turn of turns){
+    if(turn.paneOnly||!turn.merge?.auto||!turn.merge.urls.length){rows.push(turn);continue;}
+    const key=JSON.stringify(turn.merge.urls);
+    if(groups.has(key))groups.get(key).others.push(turn);
+    else{
+      const row={...turn,others:[]};
+      groups.set(key,row);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
