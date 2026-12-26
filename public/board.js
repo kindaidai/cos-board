@@ -321,9 +321,14 @@ function appendQuestion(parent, source) {
 function deadlineNode(value,due){const node=element('p','deadline '+due.className,due.text);node.dataset.deadline=value;return node;}
 function elapsedNode(turn,view){const node=element('p','turn-meta',view.since+' · '+view.waited);if(turn.since){node.dataset.since=turn.since;node.dataset.sinceSource=turn.sinceSource??'';}return node;}
 let selectedBatch=new Map(),batchForm=null;
+function restoreFocus(id){
+  if(id)[...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId===id)?.focus({preventScroll:true});
+}
 function changeSelection(next){
+  const focusedId=document.activeElement?.dataset.focusId;
   selectedBatch=next;
   renderTurns(state.data,state.connected,groupMergeTurns(state.data.turns));
+  restoreFocus(focusedId);
 }
 function confirmBatch(){
   const rows=batchSnapshot(state.data,selectedBatch);
@@ -621,7 +626,7 @@ function render({data,fetchedAt,connected}) {
   document.title = `(${rows.length}) CoS ボード`;
   addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
   const restoreId=focusedId?.startsWith('turn-filter:')&&!data.turns.length?'turn-heading':focusedId;
-  if (restoreId) [...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId === restoreId)?.focus({preventScroll:true});
+  restoreFocus(restoreId);
 }
 const renderGate=createRenderGate({selected:()=>pairing.phase==='ready'&&hasReadingSelection(window.getSelection?.(),document),render:()=>render(state)});
 function updateBoardView(filter=turnFilter){

@@ -15,8 +15,9 @@ export function createMergePoller({enabled=true,answers,board,refresh,onMergeTar
     const current=autoAsks(value);
     const keys=new Set(current.map(item=>item.key));
     for(const key of failures.keys())if(key!=='board'&&!keys.has(key))failures.delete(key);
-    if(!keys.size)return;
-    await onMergeTargets?.(mergeTargetUrls(value));
+    const targets=mergeTargetUrls(value);
+    if(!targets.length)return;
+    await onMergeTargets?.(targets);
     if(stopping())return;
     const ready=new Set(current.filter(({key,ask})=>ask.merge.merged&&!(failures.get(key)?.retryAt>now())).map(item=>item.key));
     if(!ready.size)return;

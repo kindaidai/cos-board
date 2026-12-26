@@ -107,12 +107,24 @@ export function mergeAskTargets(text) {
     if(/^#{1,2}\s/.test(line))active=/^##\s+(作業|手順)\s*#*\s*$/.test(line);
     else if(active)parts.push(line);
   }
-  const urls=prUrlsIn(parts.join('\n')).sort();
-  if(!urls.length||urls.length>LIMITS.mergeTargets)return [];
-  if(title.includes('→')&&title.split('→').some(part=>!/#\d+/.test(part)))return [];
-  const targets=urls.map(prParts);
+  const scope=parts.join('\n');
+  // 取得済みの状態は元の URL をキーにしている。
+  const byPath=new Map();
+  for(const url of prUrlsIn(scope)){
+    const key=url.toLowerCase();
+    if(!byPath.has(key))byPath.set(key,url);
+  }
+  if(!byPath.size||byPath.size>LIMITS.mergeTargets)return [];
+  // 表示用の抽出が前後の文字で除いた PR を、確認済みとして扱わない。
+  const candidates=new Set();
+  for(const [path] of scope.matchAll(/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/gi))
+    candidates.add('https://'+path.toLowerCase());
+  if(candidates.size!==byPath.size||[...candidates].some(url=>!byPath.has(url)))return [];
+  const refs=title.toLowerCase().replace(/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+(?:\/files)?(?:\?[^\s#→]*)?#[\w.-]+/g,'');
+  if(refs.includes('→')&&refs.split('→').some(part=>!/#\d+/.test(part)))return [];
+  const targets=[...byPath.keys()].map(prParts);
   let previous;
-  for(const [,owner,repo,n] of title.matchAll(/(?:([\w.-]+)\/)?([\w.-]+)?#(\d+)/g)){
+  for(const [,owner,repo,n] of refs.matchAll(/(?:([\w.-]+)\/)?([\w.-]+)?#(\d+)/g)){
     const matches=targets.filter(p=>String(p.number)===n&&(!owner||owner===p.owner)&&(!repo||repo===p.repo));
     if(!repo&&previous){
       if(!matches.some(p=>p.owner===previous.owner&&p.repo===previous.repo))return [];
@@ -121,5 +133,5 @@ export function mergeAskTargets(text) {
       previous=matches[0];
     }
   }
-  return urls;
+  return [...byPath.values()].sort();
 }

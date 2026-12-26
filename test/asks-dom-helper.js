@@ -1,16 +1,17 @@
 import {setImmediate as tick} from 'node:timers/promises';
-import {DomNode} from './one-tap-helpers.js';
+import {DomNode,all} from './one-tap-helpers.js';
 
 export async function showBoard(t,turns,send){
   const nodes={},events={};
   class Element extends DomNode{
     showModal(){this.open=true;}
     close(){this.open=false;}
-    focus(){}
+    focus(){doc.activeElement=this;}
   }
   const doc=globalThis.document={hidden:true,createElement:tag=>new Element(tag),
     getElementById:id=>nodes[id]??=new Element('div'),
-    addEventListener:(type,fn)=>{events[type]=fn;},querySelectorAll:()=>[]};
+    addEventListener:(type,fn)=>{events[type]=fn;},
+    querySelectorAll:selector=>selector==='[data-focus-id]'?all(nodes.turns).filter(n=>n.dataset.focusId):[]};
   globalThis.window={addEventListener(){},getSelection:()=>null};
   let data;
   t.mock.method(globalThis,'fetch',async(path,options)=>path==='/api/board'?

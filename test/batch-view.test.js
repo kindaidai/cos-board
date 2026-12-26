@@ -6,6 +6,16 @@ import {row,showBoard} from './asks-dom-helper.js';
 const rows=[1,2].map(n=>({...row(n),batch:{eligible:true,choice:1,needsRead:n===2}}));
 const button=(node,text)=>buttons(node).find(b=>b.textContent.includes(text));
 const checks=node=>all(node).filter(n=>n.type==='checkbox');
+test('6 選択・解除の描画後も同じ札のチェックにフォーカスが残る',async t=>{
+  const {nodes,doc}=await showBoard(t,rows);
+  checks(nodes.turns)[1].focus();
+  for(const checked of [true,false]){
+    const box=doc.activeElement;
+    box.checked=checked;
+    for(const handler of box.listeners.change)handler();
+    assert.equal(doc.activeElement,checks(nodes.turns)[1]);
+  }
+});
 function check(node){
   node.checked=true;
   for(const handler of node.listeners.change)handler();

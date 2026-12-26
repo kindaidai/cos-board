@@ -39,7 +39,9 @@ export async function answerBatchRequest(ctx){
     return send(res,400,{error:'まとめて送る回答の形が不正です'});
   const board=await refresh(),results=[];
   for(const item of items){
-    const result=await answerOne(ctx,board,{...item,note:''},true);
+    const result=access.via==='remote'&&!ctx.currentPermissions().write
+      ?reply(403,remoteForbidden)
+      :await answerOne(ctx,board,{...item,note:''},true);
     results.push({taskId:item.taskId,ask:item.ask,...result});
   }
   return send(res,200,{results});
