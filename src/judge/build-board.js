@@ -126,7 +126,7 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
         .reverse().map(r=>r.text) : [];
       const refs = inspectPrs ? collectPrSources(row.prs,texts.join('\n'),prRepos,prMarks)
         : {prUrls:[],unresolvedPr:false};
-      checkTasks.push({id:row.id,requests:(state.value?.requests??[]).map(({number,delivery})=>({number,delivery})),...refs,cancel:state.value?.phase===PHASE.CANCEL,
+      checkTasks.push({id:row.id,requests:(state.value?.requests??[]).map(({number,delivery})=>({number,delivery})),...refs,resident:Boolean(state.value?.resident),cancel:state.value?.phase===PHASE.CANCEL,
         draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
         stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),reportsReadable:reports.errors.length===0,currentRequest:current,currentReport,latestReport:card.latestReport,reports:reports.value,
         asks:questions.asks,askFiles:(taskSources.checkAsks??(taskSources.asks?.kind==='list'?taskSources.asks.files:[])).map(file=>({number:Number.parseInt(file.name),readable:askUsable(file.source)})),records:taskSources.records??[],reportText:taskSources.report?.text??null,stateText:taskSources.state?.text??null,briefText:taskSources.brief?.text??null});

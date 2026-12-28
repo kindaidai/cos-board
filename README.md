@@ -152,6 +152,9 @@ bin/cos-check [--cos-root PATH] [--herdr PATH] [--gh PATH|none] [--slack-heartbe
 | `workspace-missing` | タスク ID | 下書き以外の有効な workspace が Herdr に無い。片付けて台帳から外すか、記録を直す。一覧に読めない行がある回は出さない |
 | `stalled` | タスク ID | 最終規則14の working 報告から30分超。主担当が進み具合か待っている理由を報告し直す |
 | `wait-idle` | タスク ID | 最終規則10cの `need-external` から60分超で、中止予定でなく、自分が作った open の PR がない。片付けを済ませ、残りを台帳に控えて閉じる |
+| `wait-unasked` | タスク ID | 人待ちの報告に依頼の証拠がない。Slack で頼んだ発言の permalink か、本人が待つ方針を選んだ ask を添えて報告し直す |
+| `wait-overdue` | タスク ID | 報告にある最新の発言または対象の ask の回答から24時間超。催促の文面を ask で確認し、送ったら新しい permalink を添えて報告する |
+| `wait-peer` | タスク ID | 本文に書いた担当が報告後に `done` を書いたか、片付けられた。または待ちの報告から24時間を超え、相手に新しい状態報告がある。相手の状況を確認して報告し直す |
 | `inbox-pending` | ジョブの key | [受け箱](docs/inbox.md)に未処理の知らせがある。対応後に `cos-inbox done` で印を付ける |
 | `relay-open` | `<送り元>/relay/<連番>` | [中継](docs/relay.md)が開いたまま15分超。台帳から送り元が消えても出る。`cos-relay done` または `drop` で閉じる |
 | `ack-not-applied` | タスク ID / `cos` | 答えの受領（ack）から15分超、適用が未完了。主担当が applied / abandon するか、片付けて台帳から外す |
@@ -185,6 +188,8 @@ done
 「生きている need-user」は最新の状態報告が need-user で、その依頼番号が現在の依頼以上（現在の依頼が無ければ対象）であるものです。台帳が完了の行と下書きは外します。問いが未公開であることだけでは行にしません。表示用に省かれた古い参照先も検査し、カードの問い一覧は増やしません。
 
 タスクの経過時間は現在の依頼の報告から数え、補正後の最終規則をそのまま使います。未回答の問いで規則11になったタスクには cleanup-unsent・stalled・wait-idle を出しません。常駐の規則5b・10iには cleanup-unsent も wait-idle も出ません。片付け中の need-external は常駐でも規則10cで、wait-idle の対象です。規則14と stalled は同じ `CHECK.stalledMs`（30分）を使います。いずれの時間の検査も、閾値ちょうどでは行を出しません。
+
+`wait-unasked`・`wait-overdue`・`wait-peer` は最終規則10cの現在の依頼の `need-external` を調べます。常駐（片付け中を含む）・中止予定・未回答の問いがあるタスクには出しません。この3種類は GitHub を読みません。人待ちの証拠は報告ごとにまとめて扱い、Slack の発言内容や宛先は確認しません。`wait-peer` は `archive/tasks/<ID>` フォルダの ctime を片付けの時刻として使うため、片付け後にフォルダを変更すると再び出ることがあります。
 
 #### Slack の件の判定
 
@@ -662,6 +667,8 @@ alive なら、すでに待ち受けています。CoS のセッションが自�
 ## 報告 `cos-report`
 
 主担当から CoS に 1 行を記録します。保存先は `~/develop/.cos/tasks/<ID>/report.log` に固定です。別の台帳に誤って報告しないよう、引数や専用の環境変数で保存先を変更できません。
+
+常駐以外の `need-external` で「〜さん」を待つ報告に依頼の証拠がないと、記録したうえで警告します（終了コード0）。ひらがなだけの名前と「さん」が付かない名前は人待ちの判定対象外です。送り先としてだけ名前を書き、待つ言葉がなければ対象外です。Slack で頼んだ発言の permalink か、本人が「まだ待つ」または「自分で伝える」（補足が必要）を選んだ `ask/<連番>.md` を本文に書いてください。まだ頼んでいない場合は文面を ask にして `need-user` で報告します。人を待っていない場合は「人待ちなし」と書いてください。
 
 ```sh
 bin/cos-report DEMO-101 1 working "調査中"

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {relayRequest} from '../src/judge/relay-text.js';
+import {mentionedIds,relayRequest} from '../src/judge/relay-text.js';
 import {requestSections} from '../src/parse/brief.js';
 
 const ids=["demo-b","demo-shop","demo-pay-b","demo-docs","demo-101-b","demo-list","demo-shop-check"];
@@ -57,4 +57,8 @@ test('ID は単語だけ。自分、cos、パス、拡張子、部分一致を�
 test('依頼は重複も残し不正な日付は null、次の節の本文を含めない',()=>{
  const sections=requestSections('## 依頼 2（2026-02-28 12:01）\n本文\n## 依頼 2（2026-02-29 01:00）\n次');
  assert.deepEqual(sections.map(s=>[s.number,s.at,s.body.trim()]),[[2,new Date(2026,1,28,12,1).toISOString(),'本文'],[2,null,'次']]);
+});
+
+test('頼みの言葉がなくても本文に出た ID を候補順に一度だけ拾う',()=>{
+ assert.deepEqual(mentionedIds('DEMO-102 cos DEMO-101 DEMO-103 DEMO-102 DEMO-104-b',['DEMO-103','DEMO-101','cos','DEMO-102','DEMO-102','DEMO-104'],'DEMO-101'),['DEMO-103','DEMO-102']);
 });

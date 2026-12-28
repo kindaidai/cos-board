@@ -6,7 +6,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm,symlink,utimes,rename,chmod} from 'n
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {writeReport,showReports} from '../src/report/report.js';
-import {openAsk} from '../src/answer/operations.js';
+import {openAsk,putAnswer} from '../src/answer/operations.js';
 import {question} from './answer-helpers.js';
 import {parseReportTime} from '../src/parse/date.js';
 
@@ -118,4 +118,41 @@ for(const replacement of ['observed guard','owned guard','main lock'])test('fix1
  });syncBuiltinESMExports();
  try{const r=await write('working','競合');assert.equal(r.code,3,r.stderr);assert.equal(await readFile(replacement==='main lock'?lock:guard,'utf8'),'fresh replacement');await assert.rejects(readFile(join(dir,'report.log')),{code:'ENOENT'});}
  finally{t.mock.restoreAll();syncBuiltinESMExports();}
+});
+
+test('証拠の無い人待ちは記録して直し方を警告する',async t=>{
+ const {dir,write}=await setup(t),text='山田さんの返事待ち';
+ const result=await write('need-external',text);
+ assert.equal(result.code,0);
+ assert.match(await readFile(join(dir,'report.log'),'utf8'),/need-external.*山田さんの返事待ち/);
+ assert.match(result.stderr,/permalink.*need-user.*ask\/.*人待ちなし/);
+});
+
+test('permalink、対象外の明示、ほかの状態、常駐では人待ちを警告しない',async t=>{
+ const {dir,write}=await setup(t),text='山田さんの返事待ち';
+ for(const suffix of [' https://example.slack.com/archives/C123/p1796083200000000',' 人待ちなし'])assert.equal((await write('need-external',text+suffix)).stderr,'');
+ for(const state of ['working','note','done'])assert.equal((await write(state,text)).stderr,'');
+ await writeFile(join(dir,'state.md'),'- 常駐: はい\n');
+ assert.equal((await write('need-external',text)).stderr,'');
+});
+
+test('報告で参照した ask に「まだ待つ」の答えがあれば警告しない',async t=>{
+ const {dir,write}=await setup(t),text='山田さんの返事待ち ask/1.md';
+ const args={cosRoot:join(dir,'../..'),id:'DEMO-101',ask:1,actor:{role:'lead',session:'lead-session'},now:new Date('2026-11-30T00:00:00Z')};
+ await writeFile(join(dir,'ask/1.md'),question.replace('はい','まだ待つ'));
+ assert.equal((await openAsk(args)).code,'ok');
+ assert.match((await write('need-external',text)).stderr,/permalink/);
+ assert.equal((await putAnswer({...args,choice:1})).code,'ok');
+ assert.equal((await write('need-external',text)).stderr,'');
+ assert.match((await write('need-external','Aさん待ち task/1')).stderr,/permalink/);
+});
+
+test('参照した ask の一覧を読めないときは警告しない',async t=>{
+ const {dir,write}=await setup(t);
+ await rename(join(dir,'ask'),join(dir,'backup'));
+ await symlink(join(dir,'backup'),join(dir,'ask'));
+ const result=await write('need-external','Aさん待ち ask/1.md');
+ assert.equal(result.code,0);
+ assert.equal(result.stderr,'');
+ assert.match((await write('need-external','Aさん待ち')).stderr,/permalink/);
 });

@@ -5,13 +5,18 @@ const handoff=/(?:別|ほか|他|新しい)の?(?:タスク|セッション|担�
 
 export const hasRequestLanguage=text=>request.test(text);
 
-export function relayRequest(text,{self,ids,state}){
- if(!hasRequestLanguage(text))return null;
+export function mentionedIds(text,ids,self){
  const hints=[];
  for(const id of new Set(ids)){
   if(id===self||id==='cos'||!text.includes(id))continue;
   const word=new RegExp('(?<![A-Za-z0-9._/-])'+id.replaceAll('.','\\.')+'(?![A-Za-z0-9_/-]|\\.[A-Za-z0-9])');
   if(word.test(text))hints.push(id);
  }
+ return hints;
+}
+
+export function relayRequest(text,{self,ids,state}){
+ if(!hasRequestLanguage(text))return null;
+ const hints=mentionedIds(text,ids,self);
  return strong.test(text)||handoff.test(text)||(state!=='need-user'&&hints.length)?{hints}:null;
 }
