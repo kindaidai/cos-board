@@ -12,7 +12,7 @@ import {createEventStore} from './store.js';
 /** @returns {Promise<{code:number,stdout:string,stderr:string}>} */
 export async function runEvents(options,{read=readSnapshot,now=Date.now,sleep=ms=>delay(ms,undefined,{signal:options.signal}),pid=process.pid,onWarning}={}) {
  const {cosRoot,intervalMs=1000,settleMs=1000,maxFailures=300,maxLedgerFailures=30,startupRetries=5,batchCooldownMs=30000,answerRepeatMs=120000}=options;
- const readOptions={...options,recordCache:createRecordCache()};
+ const readOptions={...options,recordCache:createRecordCache(),relayCache:new Map()};
  let warnings=[],failures=0,ledgerFailures=0;
  const nextSnapshot=async()=>{const value=await read(readOptions);if(value.ledger.ok){ledgerFailures=0;failures=value.herdr?0:failures+1;}else ledgerFailures++;return value;};
  const result=(code,stdout='',error='')=>({code,stdout,stderr:[...warnings,error].filter(Boolean).join('\n')});

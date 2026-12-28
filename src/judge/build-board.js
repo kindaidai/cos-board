@@ -128,7 +128,7 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
         .reverse().map(r=>r.text) : [];
       const refs = inspectPrs ? collectPrSources(row.prs,texts.join('\n'),prRepos,prMarks)
         : {prUrls:[],unresolvedPr:false};
-      checkTasks.push({id:row.id,...refs,cancel:state.value?.phase===PHASE.CANCEL,
+      checkTasks.push({id:row.id,requests:(state.value?.requests??[]).map(({number,delivery})=>({number,delivery})),...refs,cancel:state.value?.phase===PHASE.CANCEL,
         draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
         stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),reportsReadable:reports.errors.length===0,currentRequest:current,currentReport,latestReport:card.latestReport,reports:reports.value,
         asks:questions.asks,askFiles:(taskSources.checkAsks??(taskSources.asks?.kind==='list'?taskSources.asks.files:[])).map(file=>({number:Number.parseInt(file.name),readable:askUsable(file.source)})),records:taskSources.records??[],reportText:taskSources.report?.text??null,stateText:taskSources.state?.text??null,briefText:taskSources.brief?.text??null});
@@ -184,7 +184,7 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
       const candidates=new Set(board.checks.filter(row=>row.kind==='wait-idle').map(row=>row.id));
       check.onWaitIdleUrls([...new Set(checkTasks.filter(task=>candidates.has(task.id)).flatMap(task=>task.prUrls))]);
     }
-    const lines=board.checks.filter(row=>row.kind!=='unreadable'||row.id==='inbox'),limit=check.limits?.bandLines??CHECK.bandLines,visible=lines.length>limit?Math.max(0,limit-1):limit;
+    const lines=board.checks.filter(row=>row.kind!=='unreadable'||row.id==='inbox'||row.id==='relay'),limit=check.limits?.bandLines??CHECK.bandLines,visible=lines.length>limit?Math.max(0,limit-1):limit;
     for(const row of lines.slice(0,visible))board.alerts.push({level:['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind)?'error':'warn',message:`見落としの検査: ${row.id} ${row.message}`});
     if(lines.length>limit)board.alerts.push({level:lines.slice(visible).some(row=>['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind))?'error':'warn',message:`見落としの検査: ほか ${lines.length-visible} 件`});
   }

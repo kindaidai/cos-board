@@ -142,16 +142,18 @@ bin/cos-check [--cos-root PATH] [--herdr PATH] [--gh PATH|none] [--slack-heartbe
 | `watch-dead` | `-` | 見張りが停止し、pid 記録と最新の控えの遅い方から5分超。控えか確認済みの印があるのに pid が無い場合はすぐ出す。`cos-events` を走らせ直す |
 | `slack-watch-stale` | `-` | `slack/feed/` があり、監視記録が無いか更新から5分超。Slack の監視を動かし直す |
 | `check-gap` | `-` | 前回の検査から3分超。初回は出さず、次の実行で消える |
-| `unreadable` | `ledger` / `herdr` / タスク ID | 台帳・Herdr 一覧・下書き以外の state.md の構造や依頼表・report.log が信頼できない。該当ファイルを直す |
+| `unreadable` | `ledger` / `herdr` / タスク ID / `inbox` / `relay` | 台帳・Herdr 一覧・下書き以外の state.md の構造や依頼表・report.log・受け箱・中継を読めない。置き場とファイルを確認する。中継の破損は[閉じ直す](docs/relay.md) |
 | `batch-pending` | 控え ID | 出力から10分超、現在の台帳（`cos` と `-` も含む）の未確認キーが残る。確認して `cos-events --done ID` |
 | `id-reused` | タスク ID | 台帳と `archive/tasks/` で ID が重複。どちらかを改名する |
 | `need-user-no-ask` | タスク ID | 生きている need-user が問いを指さない、または参照先が無い・読めない・空。見出しの有無は問わない。主担当が問いを書き、報告し直す |
 | `cleanup-unsent` | タスク ID | 最終規則10gの done 報告から10分超。片付けの依頼を送る |
 | `ledger-not-done` | タスク ID | 最終規則10dの done 報告から2分超。台帳を完了にする |
+| `request-unsent` | タスク ID | 下書きを除き、未送信・送信中で `brief.md` の見出しから30分を超えた依頼が対象。見出しの時刻が読めない場合や重複はすぐに知らせ、見出しがなければ除く。対象の最小番号だけを表示する。未送信は送るか取り消す。送信中は同じ依頼に `note` 以外の報告があれば送信済みに直し、なければ主担当の画面を確認する |
 | `workspace-missing` | タスク ID | 下書き以外の有効な workspace が Herdr に無い。片付けて台帳から外すか、記録を直す。一覧に読めない行がある回は出さない |
 | `stalled` | タスク ID | 最終規則14の working 報告から30分超。主担当が進み具合か待っている理由を報告し直す |
 | `wait-idle` | タスク ID | 最終規則10cの `need-external` から60分超で、中止予定でなく、自分が作った open の PR がない。片付けを済ませ、残りを台帳に控えて閉じる |
 | `inbox-pending` | ジョブの key | [受け箱](docs/inbox.md)に未処理の知らせがある。対応後に `cos-inbox done` で印を付ける |
+| `relay-open` | `<送り元>/relay/<連番>` | [中継](docs/relay.md)が開いたまま15分超。台帳から送り元が消えても出る。`cos-relay done` または `drop` で閉じる |
 | `ack-not-applied` | タスク ID / `cos` | 答えの受領（ack）から15分超、適用が未完了。主担当が applied / abandon するか、片付けて台帳から外す |
 | `slack-unreported` | Slack の件 ID | 投稿から2分超でも状態報告に無い、または該当報告が10分超未確認。下記の方法で報告・確認する |
 | `slack-unrouted` | タスク ID | 投稿から5分超でも関係タスクの依頼・報告に無い。依頼に書く |
@@ -675,6 +677,7 @@ alive なら、すでに待ち受けています。CoS のセッションが自�
 
 ```sh
 bin/cos-report DEMO-101 1 working "調査中"
+bin/cos-report DEMO-101 1 relay DEMO-102,cos "試算を共有し、台帳を更新してください"
 bin/cos-report DEMO-101 1 need-user "ask/1.md 方針を選んでください"
 bin/cos-report show DEMO-101
 bin/cos-report show
@@ -685,6 +688,10 @@ bin/cos-report show
 `need-user` は `ask/<連番>.md` で始めます。先に `tasks/<ID>/ask/<連番>.md` を書き、`cos-answer open` で公開してください。指した問いが無い・空・通常のファイルでない場合は断ります。公開されていなければ記録したうえで stderr に警告します。それ以外の状態では本文の `ask/` を検査しません。依頼番号が `state.md` の今の依頼（送信中・送信済み・受領済みの最大）と違う場合も記録後に警告します。状態ファイルを信頼できない場合は警告せず記録します。
 
 終了コードは `0` 成功（警告を含む）、`2` 引数・問い参照の誤り、`3` 保存先が無い・通常のファイルでない・書けない・ロック取得失敗、`4` 主担当でない、です。symlink の保存先や問いは拒否します。`show` は最新の状態報告とメモを表示します。
+
+別のタスクや CoS への頼みは `cos-report <ID> <依頼番号> relay <宛先[,宛先…]> "<1 行>"` で出します。宛先は自分以外の進行中のタスク ID（大文字・小文字を区別）または `cos` を5件まで指定できます。中継は `~/develop/.cos/relay/` に記録し、報告ログに行を足しません。
+
+常駐以外の通常の報告が頼みに見える場合も、報告の追記前に CoS の確認待ちに入れます。標準エラーに「知らせ」が出て終了コードが 0 なら出し直しは不要です。保存に失敗したら同じ報告を再実行します。[中継の判定と閉じ方](docs/relay.md)を参照してください。
 
 既存のコマンドを置き換える場合は、内容を確認してからリポジトリのラッパーへの symlink にします。
 
@@ -745,6 +752,7 @@ ledger-error -  行番号  理由
 ask       ID  問い番号  方式(1/2)  題
 ask-error ID  問い番号  理由
 report    ID  通し番号  依頼番号   状態  本文
+relay     ID  連番      宛先（カンマ区切り、未指定は -）  本文
 blocked   ID  workspace  pane      state_change_seq
 closed    ID  workspace
 answer    ID  問い番号  answerId   alive/none
@@ -754,6 +762,7 @@ batch     控えのID
 - `ledger-error` は台帳の崩れた行です。表が読める回はほかの行の見張りを続けます。鍵は `ledger-error:-:<行番号>:<台帳の更新時刻>` で、確認後も台帳の更新時刻が変わり崩れが残っていれば再出力します。確認印の掃除でも `-` は残します。崩れた台帳行がある間は、読めなかったタスクの印を誤って消さないよう、確認印の掃除を保留します。
 - `ask` は未回答、`ask-error` は記録エラーです。旧方式は本文のmtime、新方式はopenIdで区別します。
 - `report` はタスクごとに、現在のログ内で `--done` により確認済みのnote以外の完全な報告の最大通し番号を区切りとし、それより後のneed-user・need-external・doneをすべて出します。確認済みの報告が現在のログにない場合（初回・ログの書き直し）は、従来どおりnote以外の最後の完全な報告がこの3状態のときだけ出します。working・noteは出さず、need-userがaskを指していても抑止しません。末尾の不完全行は読みません。最後の完全行が壊れている場合は依頼番号 `-`、状態 `unreadable` で知らせます。
+- `relay` は送り元が台帳にある開いた中継です。鍵は `relay:<ID>:<連番>:<at>` です。`--done` で通知を確認した後も、CoS が中継を閉じるまでは `cos-check` の検査対象です。
 - `blocked` と `closed` はHerdrの両一覧が取得できた回だけ計算します。workspace の行を読み飛ばした回は `closed` を出しません。番号が読めない workspace は ID を残し、`closed` を誤って出さないようにします。
 - `answer` は未受領の回答が作られて45秒以上経過し、主担当のpaneがworkingでない場合です。本文は出さず、待ち受けの生存状態を添えます。ack後は対象から消えます。一覧が取得できない場合はworkingでないものとして判定します。
 - CoS の確認も、答えが45秒以上未受領で CoS の pane が working でなければ `answer\tcos\t<N>\t<answerId>\t<alive|none>` を出します。CoS の ask・ask-error・report・blocked・closed は出しません。台帳が空でも cos の確認済みの印を保ち、`--done` 後は通常の answer と同じ間隔で再通知します。

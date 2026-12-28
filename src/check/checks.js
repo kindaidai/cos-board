@@ -1,4 +1,5 @@
-import {CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
+import {requestSections} from '../parse/brief.js';
+import {DELIVERY,CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
 import {referencedAsks,liveUserReport} from '../judge/current-request.js';
 import {askState} from '../answer/state.js';
 import {reportKey} from '../watch/items.js';
@@ -12,10 +13,10 @@ export const checkError=reason=>({kind:'check-error',id:'-',message:cleanCheck(r
 export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecords=[],slack=null,extras}) {
  const threshold={...CHECK,...limits},result=[],age=at=>Number(now)-Date.parse(at);
  const add=(kind,id,message)=>result.push({kind,id,message});
- for(const [name,value] of Object.entries(extras??{}))if(name!=='inbox'&&value?.ok===false)result.push(checkError(`${name}: ${value.reason}`));
+ for(const [name,value] of Object.entries(extras??{}))if(name!=='inbox'&&name!=='relays'&&value?.ok===false)result.push(checkError(`${name}: ${value.reason}`));
  const missing=['watch','events','slackWatch','lastCheck','archive'].filter(name=>extras?.[name]==null);
  if(missing.length)return [...result,checkError('追加の記録が欠けています: '+missing.join('、'))];
- const {watch,events,slackWatch,lastCheck,archive,inbox}=extras;
+ const {watch,events,slackWatch,lastCheck,archive,inbox,relays}=extras;
  if(watch.ok&&events.ok) {
   const last=Math.max(Date.parse(watch.startedAt)||0,Date.parse(events.latestEmittedAt)||0,...events.batches.map(b=>Date.parse(b.emittedAt)));
   if(watch.pid===null?events.used:!watch.alive&&Number(now)-last>threshold.watchDeadMs)add('watch-dead','-','見張りが停止しています。cos-events を走らせ直してください');
@@ -34,6 +35,8 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
    const refs=referencedAsks(latest),missing=refs.filter(number=>task.askFiles!==undefined?!task.askFiles.some(file=>file.number===number&&file.readable):!(task.asks??[]).some(ask=>ask.number===number&&!ask.error));
    if(!refs.length||missing.length)add('need-user-no-ask',task.id,refs.length?`報告が指す ${[...new Set(missing)].map(n=>'ask/'+n).join('、')} が無いか読めません`:'need-user の報告が問いを指していません');
   }
+  const pending=unsentMessage(task,age,threshold.requestUnsentMs);
+  if(pending)add('request-unsent',task.id,pending);
   const report=task.currentReport;
   for(const [kind,rule,state,ms,message] of [
    ['cleanup-unsent','10g',REPORT.DONE,threshold.cleanupUnsentMs,'片付けの依頼が未送信です'],
@@ -54,6 +57,15 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
  if(inbox&&(!inbox.ok||inbox.unreadable))add('unreadable','inbox','受け箱の一覧または写しを読めません');
  if(inbox?.ok)for(const {key,kind,title,name} of inbox.items){
   add('inbox-pending',key,`${kind} 「${title}」が受け箱にあります（${name}）。cos-inbox done で印を付けるまで出ます`);
+ }
+ if(relays&&!relays.ok)add('unreadable','relay','中継の置き場を読めません');
+ if(relays?.ok){
+  const {unreadable,items}=relays;
+  if(unreadable.length)add('unreadable','relay','中継の記録を読めません: '+cleanCheck(unreadable[0])+(unreadable.length>1?`（ほか ${unreadable.length-1} 件）`:''));
+  for(const item of items){
+   const elapsed=age(item.at);
+   if(elapsed>threshold.relayOpenMs)add('relay-open',`${item.task}/relay/${item.number}`,relayMessage(item,elapsed,ids.has(item.task)));
+  }
  }
  const ackRecords=new Map(tasks.map(task=>[task.id,task.records??[]]));
  if(!ackRecords.has(COS_TASK_ID))ackRecords.set(COS_TASK_ID,cosRecords);
@@ -78,4 +90,35 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
   }
  }
  return result.sort((a,b)=>CHECK_KINDS.indexOf(a.kind)-CHECK_KINDS.indexOf(b.kind)||a.id.localeCompare(b.id,'en'));
+}
+
+function unsentMessage(task,age,limit){
+ if(task.draft||!task.briefText||!task.requests?.length)return null;
+ const pending=task.requests.filter(r=>[DELIVERY.UNSENT,DELIVERY.SENDING].includes(r.delivery));
+ if(!pending.length)return null;
+ const sections=requestSections(task.briefText);
+ for(const {number,delivery} of pending.sort((a,b)=>a.number-b.number)){
+  const matches=sections.filter(s=>s.number===number);
+  // 依頼表に行を足してから依頼書を書くまでの間は知らせない。
+  if(!matches.length)continue;
+  if(matches.length>1||!matches[0].at){
+   const reason=matches.length>1?'見出しが複数あります':'見出しの時刻を読めません';
+   return `依頼 ${number} は${delivery}ですが、brief.md の${reason}。見出しを直してください`;
+  }
+  const elapsed=age(matches[0].at);
+  if(elapsed<=limit)continue;
+  const prefix=`依頼 ${number} が ${Math.floor(elapsed/60000)} 分、`;
+  if(delivery===DELIVERY.UNSENT)return prefix+'未送信のままです。主担当が空いたら送り、要らなければ送達を取り消しにしてください';
+  if(task.reports?.some(r=>r.request===number&&r.state!==REPORT.NOTE))return prefix+'送信中のままですが、受領の報告があります。送達を送信済みに直してください';
+  return prefix+'送信中のままです。主担当の画面で届いたかを確かめ、届いていなければ送り直してください';
+ }
+ return null;
+}
+
+function relayMessage(item,elapsed,inLedger){
+ const explicit=item.kind==='relay';
+ const subject=explicit?`中継の頼み（宛先 ${item.to.join('、')}）`:`頼みに見える報告（通し番号 ${item.seq}）`;
+ const drop=explicit?'渡さないなら':'頼みでなければ';
+ return `${subject}から ${Math.floor(elapsed/60000)} 分、閉じていません。cos-relay list ${item.task} で読み、渡したら cos-relay done、${drop} cos-relay drop`+
+  (inLedger?'':'（送り元は台帳にありません）');
 }

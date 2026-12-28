@@ -1,3 +1,4 @@
+import {readRelays} from '../io/relay.js';
 import {parseCosState} from '../parse/cos-state.js';
 import {createHash} from 'node:crypto';
 import {readSafe,listSafe} from '../io/read-sources.js';
@@ -9,11 +10,11 @@ import {readAskRecords,readHeartbeat} from '../answer/store.js';
 import {taskAsks} from '../judge/task-asks.js';
 import {COS_TASK_ID,VALID_ASK_FILE,LIMITS} from '../contract.js';
 
-export async function readSnapshot({cosRoot,herdr,recordCache}) {
+export async function readSnapshot({cosRoot,herdr,recordCache,relayCache}) {
  const ledger=await readSafe(cosRoot,[],'ledger.md');
- if(ledger.kind!=='text')return {ledger:{ok:false,missing:ledger.kind==='missing',reason:'台帳がありません、または読めません'},rows:[],tasks:{},herdr:null};
+ if(ledger.kind!=='text')return {ledger:{ok:false,missing:ledger.kind==='missing',reason:'台帳がありません、または読めません'},rows:[],relays:[],tasks:{},herdr:null};
  const parsed=parseLedger(ledger.text);
- if(!parsed.value)return {ledger:{ok:false,reason:'台帳を解釈できません'},rows:[],tasks:{},herdr:null};
+ if(!parsed.value)return {ledger:{ok:false,reason:'台帳を解釈できません'},rows:[],relays:[],tasks:{},herdr:null};
  const rows=parsed.value.rows,tasks=Object.create(null);
  const commands=Promise.all(['workspace','agent'].map(async kind=>{
   const response=await herdr.list(kind);
@@ -48,5 +49,6 @@ export async function readSnapshot({cosRoot,herdr,recordCache}) {
   }
  }
  const [workspaces,agents]=await commands,errors=[...workspaces.errors,...agents.errors];
- return {ledger:{ok:true,errors:parsed.errors,mtime:ledger.mtime},rows,tasks,...(cos?{cos}:{}),herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value,workspacesPartial:workspaces.dropped>0,agentsPartial:agents.dropped>0},herdrError:errors.map(e=>e.message).join(' / ')};
+ const relays=await readRelays(cosRoot,{cache:relayCache,verifyClosed:false}).then(r=>r.items,()=>[]);
+ return {relays,ledger:{ok:true,errors:parsed.errors,mtime:ledger.mtime},rows,tasks,...(cos?{cos}:{}),herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value,workspacesPartial:workspaces.dropped>0,agentsPartial:agents.dropped>0},herdrError:errors.map(e=>e.message).join(' / ')};
 }
