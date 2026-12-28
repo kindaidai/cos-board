@@ -14,7 +14,7 @@ class Node {
   click() {const event={stopped:false,stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parent){n.listeners.click?.(event);if(event.stopped)break;}}
 }
 const descendants=n=>[n,...n.children.flatMap(descendants)];
-test('問い枠と一覧と詳細の Mac が要る印を表示し再描画でフォーカスを保つ',async t=>{
+async function mountBoard(t) {
   const ids=['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-title','detail-subtitle','detail-body','detail-stale'];
   const doc={hidden:false,listeners:{},activeElement:null,addEventListener(type,fn){this.listeners[type]=fn;},createElement(tag){return new Node(tag,this);},getElementById(id){return this.nodes[id];},querySelectorAll(){return Object.values(this.nodes).flatMap(descendants).filter(n=>n.dataset.focusId);}};
   doc.nodes=Object.fromEntries(ids.map(id=>[id,new Node('div',doc)]));
@@ -28,10 +28,35 @@ test('問い枠と一覧と詳細の Mac が要る印を表示し再描画でフ
   const requests=[];
   t.mock.method(globalThis,'fetch',async(url)=>{requests.push(url);return {ok:true,json:async()=>board};});
   globalThis.document=doc; globalThis.window=win;
-  await import('../public/board.js');
+  await import('../public/board.js?'+encodeURIComponent(t.name));
   const settle=async()=>{for(let i=0;i<6;i++) await tick();doc.hidden=true;doc.listeners.visibilitychange();};
   t.after(()=>{doc.hidden=true;doc.listeners.visibilitychange();delete globalThis.document;delete globalThis.window;});
   await settle();
+  return {doc,win,board,card,ask,turn,requests,settle};
+}
+test('迷子は再描画で0→1→0件と出入りし、取得できないときは元の位置に残る',async t=>{
+  const {doc,win,board,card,settle}=await mountBoard(t);
+  const lost={key:'lost',title:'迷子',available:true,cards:[]};
+  board.columns=[{key:'done',title:'完了',available:true,cards:[]},lost,
+    {key:'unlisted',title:'台帳に無いセッション',available:true,cards:[]}];
+  const redraw=async()=>{
+    doc.hidden=false;win.listeners.pageshow();await settle();
+    return doc.nodes.board.children.map(n=>n.className);
+  };
+  const empty=['column done','column unlisted'];
+  const visible=['column done','column lost','column unlisted'];
+  assert.deepEqual(await redraw(),empty);
+  lost.cards=[card];
+  assert.deepEqual(await redraw(),visible);
+  assert.ok(descendants(doc.nodes.board.children[1]).some(n=>n.tagName==='article'));
+  lost.cards=[];
+  assert.deepEqual(await redraw(),empty);
+  lost.available=false;
+  assert.deepEqual(await redraw(),visible);
+  assert.ok(descendants(doc.nodes.board.children[1]).some(n=>n.textContent==='取得できません'));
+});
+test('問い枠と一覧と詳細の Mac が要る印を表示し再描画でフォーカスを保つ',async t=>{
+  const {doc,win,ask,turn,requests,settle}=await mountBoard(t);
   const article=descendants(doc.nodes.board).find(n=>n.tagName==='article');
   const box=descendants(article).find(n=>n.className==='ask-box');
   const description=descendants(doc.nodes.turns).find(n=>n.className==='turn-description');
