@@ -214,3 +214,25 @@ test('archive の移動時刻にはフォルダの mtime ではなく ctime を�
  assert.equal(archive.movedAt?.['DEMO-102'],(await lstat(path)).ctime.toISOString());
  assert.equal(Object.getPrototypeOf(archive.movedAt),null);
 });
+
+test('起点以降かつ14日以内のarchiveの3本文を毎回読み、見張り・中止・欠落・読めないファイルを区別',async t=>{
+ const f=await fixture(t),dir=join(f.cosRoot,'archive','tasks'),file=join(f.cosRoot,'slack','triage.jsonl');
+ const url=n=>'https://a.slack.com/archives/C'+n+'/p1798199591421519',id=n=>'C'+n+':1798199591.421519';
+ for(const name of ['a','bad','cancel','slack-mention-watch'])await mkdir(join(dir,name),{recursive:true});
+ for(const [i,name] of ['brief.md','state.md','report.log'].entries())await writeFile(join(dir,'a',name),url(i));
+ await writeFile(join(dir,'cancel','state.md'),'- 段階: 中止予定\n'+url(4));await writeFile(join(dir,'slack-mention-watch','report.log'),url(5));
+ await symlink(join(dir,'a','brief.md'),join(dir,'bad','brief.md'));
+ const e=await read(f);assert.equal(e.slackTriage.since,null);assert.equal(e.archive.slackIds,undefined);
+ await mkdir(join(f.cosRoot,'slack'));const start=ms=>writeFile(file,JSON.stringify({v:1,kind:'since',at:new Date(ms).toISOString()}));
+ await start(Date.now()+1000);assert.deepEqual((await read(f)).archive.slackIds,[]);
+ await start(Date.now()-86400000);assert.deepEqual((await read(f,{now:()=>Date.now()+15*86400000})).archive.slackIds,[]);
+ const load=extraModule.createCheckExtrasReader({...f,cacheMs:0}),a=(await load()).archive;
+ assert.deepEqual(a.slackIds.sort(),[0,1,2].map(id));assert.deepEqual(a.slackUnreadable,['bad']);
+ await writeFile(join(dir,'a','brief.md'),url(3)+' '+url(1));assert.deepEqual((await load()).archive.slackIds.sort(),[1,2,3].map(id));
+ await writeFile(file,'{');assert.equal((await read(f)).slackTriage.ok,false);
+});
+test('現役を読み終えてから追加記録を読む',async t=>{
+ const f=await fixture(t),order=[];
+ await run(f,{read:async()=>{await Promise.resolve();order.push('read');},readExtras:async()=>{order.push('extras');},build:()=>({checks:[]})});
+ assert.deepEqual(order,['read','extras']);
+});

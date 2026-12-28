@@ -193,3 +193,12 @@ for (const [name, changes, message] of [
   assert.deepEqual(rows,message?[{kind:'done-reopened',id:'DEMO-101',message}]:[]);
  });
 }
+
+test('本文の無い待ち札はbuildBoardからslack-openの行Bに戻る',()=>{
+ const s=sources(),e=extras(),{id,url}=slackRecord();
+ s.cos={records:[{number:1,open:{openId:'one',request:null}}],asks:{kind:'list',files:[{name:'1.md',source:{kind:'missing'}}]}};
+ s.slackFeed={kind:'list',records:[],errors:[],fileProblems:[]};
+ e.slackTriage={ok:true,since:at(1),marks:new Map([[id,{kind:'ask',ask:1,openId:'one',url,at:at(1)}]])};
+ const board=buildBoard(s,now,{check:{extras:e}});
+ assert.equal(board.cosAsks.asks[0].state,'error');assert.match(board.checks.find(r=>r.kind==='slack-open'&&r.id===id)?.message??'',/cos\/ask\/1 が無い/);
+});
