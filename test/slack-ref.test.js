@@ -11,3 +11,7 @@ test('発言のpermalinkだけを件IDにし、親のthread_tsは拾わない',(
   assert.equal(slackRecordId(bad),null);assert.deepEqual(slackRefIds(bad),[]);
  }
 });
+test('余分なパスは除き、リンクの囲み・句読点・クエリは許す',()=>{
+ for(const suffix of ['-foo','.html',',abc','%20','~bar','/x'])assert.deepEqual(slackRefIds(url+suffix),[],suffix);
+ for(const text of ['[投稿]('+url+')','<'+url+'|題>','（'+url+'）',url+'、次',url+'。',url+'.',url+', 次',url+'?thread_ts=1'])assert.deepEqual(slackRefIds(text),[id],text);
+});

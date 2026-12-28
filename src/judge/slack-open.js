@@ -11,18 +11,17 @@ const [,self,skip]=slackChoices;
 const none=Object.freeze({message:null,quiet:false}),quiet=Object.freeze({message:null,quiet:true});
 
 /** @returns {{message:string|null,quiet:boolean}} */
-export function judgeSlackOpen({item,now,limits,triage,routed,cosRecords,brokenAsks}){
+export function judgeSlackOpen({item,now,limits,triage,routed,cosByNumber,brokenAsks}){
  const {id,url,needs,replied,reacted,postedAt,lastAt}=item,mark=triage.marks.get(id);
- const row=text=>({message:text+' '+url,quiet:false});
+ const row=text=>routed.has(id)?none:({message:text+' '+url,quiet:false});
  if(replied||reacted)return none;
  if(mark?.kind==='no-reply'||mark?.kind==='replied')return quiet;
- if(routed.has(id))return none;
  const age=now-lastAt;
  if(!mark){
   if(!['me','group'].includes(needs)||postedAt<Date.parse(triage.since)||age<=limits.slackOpenMs||age>limits.slackOpenMaxAgeMs)return none;
   return row(`投稿から ${Math.floor(age/60000)} 分、担当にも札にも「返事不要」の記録にもありません`);
  }
- const record=cosRecords.find(r=>r.number===mark.ask),label='cos/ask/'+mark.ask;
+ const record=cosByNumber.get(mark.ask),label='cos/ask/'+mark.ask;
  if(!record||record.error||record.ambiguous||record.open?.openId!==mark.openId||(!record.answer&&brokenAsks.has(mark.ask)))
   return row(`札 ${label} が無いか、読めないか、登録したときの札と違います`);
  const {answer}=record;

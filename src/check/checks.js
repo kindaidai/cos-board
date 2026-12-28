@@ -97,17 +97,19 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
  if(unreadable?.length)add('unreadable','archive','片付いたタスクを読めません: '+cleanCheck(unreadable[0])+(unreadable.length>1?`（ほか ${unreadable.length-1} 件）`:''));
  if(triage?.ok&&triage.since!==null&&archive.ok&&slack?.source?.kind==='list'){
   const routed=new Set([...(archive.slackIds??[]),...tasks.flatMap(routedSlackIds)]),brokenAsks=new Set(cosBrokenAsks);
-  const inFeed=new Set();
+  const inFeed=new Set(),cosByNumber=new Map(cosRecords.map(r=>[r.number,r]));
   function inspect(item){
-   const result=judgeSlackOpen({item,now:Number(now),limits:threshold,triage,routed,cosRecords,brokenAsks});
+   const result=judgeSlackOpen({item,now:Number(now),limits:threshold,triage,routed,cosByNumber,brokenAsks});
    if(result.message)add('slack-open',item.id,result.message);
    if(result.quiet)quiet.add(item.id);
   }
-  for(const record of slack.source.records){
-   inFeed.add(record.id);
-   inspect({...record,postedAt:Date.parse(record.postedAt),lastAt:Date.parse(record.postedUntil??record.postedAt),inFeed:true});
+  function inspectRecord(record){
+   inspect({...record,postedAt:Date.parse(record.postedAt),lastAt:Date.parse(record.postedUntil??record.postedAt),inFeed:inFeed.has(record.id)});
   }
+  for(const record of slack.source.records){inFeed.add(record.id);inspectRecord(record);}
   for(const [id,mark] of triage.marks)if(mark.kind==='ask'&&!inFeed.has(id)){
+   const history=extras.slackHistory?.records?.get(id);
+   if(history){inspectRecord(history);continue;}
    const postedAt=Number(id.split(':')[1])*1000;
    inspect({id,url:mark.url,needs:null,replied:false,reacted:false,postedAt,lastAt:postedAt,inFeed:false});
   }

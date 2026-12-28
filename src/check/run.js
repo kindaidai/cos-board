@@ -41,7 +41,7 @@ export async function runCheck(options,{
   try{prRepos=(await readConfig()).prRepos??{};}catch{}
   async function inspect(){
    // archive への移動中に両方で根拠を見落とさないよう、現役を先に読む。
-   const sources=await read(readOptions),extras=await readExtras(args);
+   const sources=await read(readOptions),extras=await readExtras({...args,slackFeed:sources?.slackFeed});
    const time=new Date(now()),slackSeen=seen?.entries()??null;
    const assemble=(prFacts,onWaitIdleUrls)=>build(sources,time,{prRepos,slackSeen,check:{extras,prFacts,onWaitIdleUrls}});
    urls=[];

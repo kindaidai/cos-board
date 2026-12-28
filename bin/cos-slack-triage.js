@@ -7,7 +7,7 @@ import {readAskRecords} from '../src/answer/store.js';
 import {readSafe} from '../src/io/read-sources.js';
 import {appendSlackTriage,readSlackTriage} from '../src/io/slack-triage.js';
 import {slackRecordId,slackRefIds} from '../src/parse/slack-ref.js';
-import {validReason} from '../src/parse/slack-triage.js';
+import {laterReply,validReason} from '../src/parse/slack-triage.js';
 import {slackChoices} from '../src/judge/slack-open.js';
 
 async function published(root,value,targets){
@@ -57,8 +57,8 @@ async function main(args){
   }else if(kind==='replied'){
    const reply=slackRecordId(value);
    if(!reply)throw Error('返信の permalink が不正です');
-   const host=new URL(value).hostname,ts=reply.split(':')[1];
-   if(targets.some(({id,url})=>new URL(url).hostname!==host||id.split(':')[1]>=ts))throw Error('同じ workspace で対象より後の返信を指定してください');
+   const host=new URL(value).hostname;
+   if(targets.some(({id,url})=>new URL(url).hostname!==host||!laterReply(id,reply)))throw Error('同じ workspace で対象より後の返信を指定してください');
    lines=targets.map(({id})=>({...base,id,ref:value}));
   }else throw Error('命令が不正です');
  }

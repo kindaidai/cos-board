@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CHECK} from '../src/contract.js';
 import {runChecks} from '../src/check/checks.js';
+import {setup} from './answer-helpers.js';
+import {mkdir,writeFile,unlink,symlink} from 'node:fs/promises';
+import {join} from 'node:path';
+import {readCheckExtras} from '../src/check/read-extras.js';
+import {readSlackFeed} from '../src/io/read-sources.js';
 const now=Date.parse('2026-12-28T00:00:00Z'),at=ms=>new Date(now-ms).toISOString(),day=86400000;
 const id='C01:1798199591.421519',url='https://a.slack.com/archives/C01/p1798199591421519';
 const item={id,url,needs:'me',postedAt:now-960000,lastAt:now-960000,replied:false,reacted:false,inFeed:true,summary:'秘密'};
@@ -38,7 +43,7 @@ for(const [name,mark,cos,expected,fields={},extra={}] of [
  ['6 unknown',null,null,null,{needs:'unknown'}],
 ])test(name,async()=>{
  const {judgeSlackOpen}=await import('../src/judge/slack-open.js');
- const result=judgeSlackOpen({item:{...item,...fields},now,limits:CHECK,triage:triage(mark),routed:new Set(),brokenAsks:new Set(),cosRecords:cos?[cos]:[],...extra});
+ const result=judgeSlackOpen({item:{...item,...fields},now,limits:CHECK,triage:triage(mark),routed:new Set(),brokenAsks:new Set(),cosByNumber:new Map(cos?[[cos.number,cos]]:[]),...extra});
  assert.deepEqual(result,{quiet:expected==='quiet',message:messages[expected]?messages[expected]+url:null});
 });
 function input(mark,cos){
@@ -73,4 +78,64 @@ test('見た・24時間超・下書き・中止では残り、現役とarchive�
  s.tasks=[task];assert.deepEqual(kinds(s),[]);s.tasks=[];
  s.extras.archive.slackUnreadable=['bad','bad2'];assert.match(runChecks(s).find(r=>r.kind==='unreadable'&&r.id==='archive').message,/bad.*ほか 1 件/);assert.deepEqual(kinds(s),['slack-open']);
  s.extras.archive.slackIds=[id];assert.deepEqual(kinds(s),[]);
+});
+test('担当に回しても待ち・返さない・24時間以内は静か。壊れた札・期限超過・札なしは従来どおり',()=>{
+ for(const cos of [record,answer('返さない',1),answer('自分で返す',day),self,undefined,{...record,error:'破損'}]){
+  const s=input(ask,cos);s.extras.archive.slackIds=[id];
+  assert.deepEqual(kinds(s),!cos||cos.error||cos===self?old:[]);
+ }
+});
+test('同じ札に複数の投稿があっても連番は一度だけ読む',()=>{
+ let reads=0;
+ const s=input(ask,{...record,get number(){reads++;return 1;}});
+ s.extras.slackTriage.marks.set(id.replace('01','02'),ask);
+ assert.deepEqual(kinds(s),[]);assert.equal(reads,1);
+});
+
+async function history(t){
+ const {root}=await setup(t),dir=join(root,'slack','feed'),file=n=>join(dir,at((3-n)*day).slice(0,10)+'.jsonl');
+ await mkdir(dir,{recursive:true});
+ const line=row=>JSON.stringify({v:1,at:at(0),id,...row})+'\n';
+ await writeFile(join(dir,'../triage.jsonl'),line(ask)+JSON.stringify({v:1,kind:'since',at:at(0)}));
+ const base=line({to:'me',channel:'a',external:false,postedAt:at(3*day),url:url+'?x',needs:'other'});
+ await writeFile(file(0),base);
+ for(let i=1;i<=14;i++)await writeFile(file(i),'');
+ async function check(cos=self){
+  const s=input(ask,cos);s.now=now+12*day;s.cosRecords=[{...cos,answer:{...cos.answer,at:new Date(s.now-(cos===self?day+1:900001)).toISOString()}}];
+  s.slack.source=await readSlackFeed(root);
+  s.extras=await readCheckExtras({cosRoot:root,stateDir:join(root,'state')});
+  return runChecks(s).filter(r=>r.kind==='slack-open');
+ }
+ return {file,line,base,check,root};
+}
+test('14ファイル外の投稿に対する差分だけの返信・反応も追い、欠落・読めない場合は隠さない',async t=>{
+ const {file,line,check}=await history(t);
+ for(const patch of [{replied:true},{reacted:true}]){
+  await writeFile(file(14),line(patch));assert.deepEqual(await check(),[]);
+ }
+ await unlink(file(0));
+ const fallback=[{kind:'slack-open',id,message:messages.D+url}];
+ assert.deepEqual(await check(),fallback);
+ await symlink(file(14),file(0));assert.deepEqual(await check(),fallback);
+});
+test('古い投稿の最後の投稿時刻とURLを復元し、needsに関係なく追う',async t=>{
+ const {file,line,check}=await history(t);
+ await writeFile(file(2),line({postedUntil:at(day)}));
+ assert.deepEqual(await check(delegate),[{kind:'slack-open',id,message:messages.E+url+'?x'}]);
+});
+test('履歴は新しい90ファイルまで。古い返信済みの記録も範囲外なら復元しない',async t=>{
+ const {file,line,base,check}=await history(t);
+ await writeFile(file(0),base+line({replied:true}));
+ for(let i=15;i<90;i++)await writeFile(file(i),'');
+ assert.deepEqual(await check(),[]);
+ await writeFile(file(90),'');assert.deepEqual(await check(),[{kind:'slack-open',id,message:messages.D+url}]);
+});
+test('履歴の対象は直近に本体がない札だけ。日本時間の投稿日より前は読まない',async t=>{
+ const {file,line,base,root}=await history(t);
+ const next='C01:1798210800.000000',link=url.replace('1798199591421519','1798210800000000');
+ await writeFile(join(root,'slack/triage.jsonl'),JSON.stringify({v:1,kind:'since',at:at(0)})+'\n'+line(ask)+line({...ask,id:next,url:link}));
+ await writeFile(file(0),base.replace(id,next).replace(url,link));
+ await writeFile(file(14),base);
+ const extras=await readCheckExtras({cosRoot:root,stateDir:join(root,'state')});
+ assert.deepEqual([...extras.slackHistory.records.keys()],[]);
 });

@@ -71,3 +71,8 @@ test('公開札と本文、選択肢、取り下げを照合し、複数URLを�
  assert.equal((await withdrawAsk({...params,reason:'終了'})).code,'ok');cli(root,2,'ask','1',url);
  await writeFile(join(dir,'1.open.json'),'{');cli(root,2,'ask','1',url);assert.equal(await readFile(path(root),'utf8'),saved);
 });
+test('同時刻・過去の返信はチャンネルを問わず記録全体を不正にする',async()=>{
+ const {parseSlackTriage}=await import('../src/parse/slack-triage.js');
+ for(const ref of [other,url.replace('519','518')])
+  assert.deepEqual(parseSlackTriage([since,ask,{...done,ref}].map(row=>json(row)).join('\n')),{ok:false,reason:'triage.jsonl の 3 行目が不正です'});
+});
