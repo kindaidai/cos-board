@@ -6,7 +6,11 @@ import {dirname,basename,join} from 'node:path';
 import {readInbox} from '../io/inbox.js';
 import {readSafe,listSafe} from '../io/read-sources.js';
 import {createEventStore,eventDirectory} from '../watch/store.js';
-import {CHECK,SLACK_HEARTBEAT,isTimestamp} from '../contract.js';
+import {readSlackHistory} from '../io/slack-history.js';
+import {readSlackTriage} from '../io/slack-triage.js';
+import {parseTaskState} from '../parse/task-state.js';
+import {routedSlackIds} from '../judge/slack-open.js';
+import {CHECK,LIMITS,PHASE,SLACK_HEARTBEAT,isTimestamp} from '../contract.js';
 const exec=promisify(execFile);
 const defaultCommandOf=async pid=>{try{return (await exec('ps',['-o','command=','-p',String(pid)],{timeout:2000,maxBuffer:65536})).stdout;}catch(error){if(error.code===1)return '';throw error;}};
 const failure=error=>({ok:false,reason:String(error.message??error).replace(/[\r\n]/g,' ')});
@@ -17,7 +21,7 @@ const sourceError=source=>{if(source.kind==='error')throw Error(source.reason);r
 export async function readCheckExtras(options){return createCheckExtrasReader({...options,cacheMs:0})();}
 
 /** ボードでは追加IOを10秒、pidのコマンド名を30秒再利用する。置き場が無ければ作らない。 */
-export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,commandOf=defaultCommandOf,now=Date.now,cacheMs=CHECK.extrasCacheMs}) {
+export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,slackFeed,commandOf=defaultCommandOf,now=Date.now,cacheMs=CHECK.extrasCacheMs}) {
  let cached=null,cachedAt=-Infinity,inFlight=null,store=null;
  const commands=new Map(),emissions=new Map(),relayCache=new Map();
  async function alive(pid){
@@ -27,7 +31,8 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,command
   return /(?:^|[\s/])cos-(?:events|watch)(?:\.js)?(?:\s|$)/.test(entry.command);
  }
  async function load(){
-  const [watch,events,slackWatch,lastCheck,archive,inbox,relays]=await Promise.all([
+  const slackTriage=await readSlackTriage(cosRoot);
+  const [watch,events,slackWatch,lastCheck,archive,inbox,relays,slackHistory]=await Promise.all([
    attempt(async()=>{
     const source=sourceError(await readSafe(cosRoot,[],'watch.pid'));
     if(source.kind==='missing')return {pid:null,alive:false,startedAt:null};
@@ -70,12 +75,25 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,command
      const info=await lstat(join(cosRoot,'archive','tasks',id)).catch(()=>null);
      if(info?.isDirectory())movedAt[id]=info.ctime.toISOString();
     }));
-    return {ids,movedAt};
+    if(!slackTriage.ok||slackTriage.since===null)return {ids,movedAt};
+    const cutoff=Math.max(Date.parse(slackTriage.since),now()-CHECK.slackOpenMaxAgeMs);
+    const slackIds=new Set(),slackUnreadable=[];
+    for(const id of ids){
+     if(!movedAt[id]||Date.parse(movedAt[id])<cutoff)continue;
+     const path=['archive','tasks',id];
+     const files=await Promise.all([readSafe(cosRoot,path,'brief.md',{maxBytes:LIMITS.briefBytes}),readSafe(cosRoot,path,'state.md'),readSafe(cosRoot,path,'report.log')]);
+     if(files.some(file=>file.kind==='error'))slackUnreadable.push(id);
+     const [briefText,stateText,reportText]=files.map(file=>file.text??'');
+     const cancel=parseTaskState(stateText).value?.phase===PHASE.CANCEL;
+     for(const key of routedSlackIds({id,cancel,briefText,stateText,reportText}))slackIds.add(key);
+    }
+    return {ids,movedAt,slackIds:[...slackIds],slackUnreadable};
    }),
    attempt(()=>readInbox(cosRoot)),
    attempt(()=>readRelays(cosRoot,{cache:relayCache,verifyClosed:true})),
+   attempt(async()=>({records:await readSlackHistory(cosRoot,slackTriage,slackFeed)})),
   ]);
-  return {watch,events,slackWatch,lastCheck,archive,inbox,relays};
+  return {watch,events,slackWatch,slackTriage,slackHistory,lastCheck,archive,inbox,relays};
  }
  return async()=>{
   if(cached&&now()-cachedAt<cacheMs)return cached;

@@ -189,7 +189,7 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
   }
   if(board.slack?.ok===false)board.alerts.push({level:'warn',message:'Slack の記録を読めません: '+board.slack.reason});
   if(check!==null){
-    try{board.checks=runChecks({now,limits:check.limits,prFacts:check.prFacts,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
+    try{board.checks=runChecks({now,limits:check.limits,prFacts:check.prFacts,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],cosBrokenAsks:board.cosAsks.asks.filter(a=>a.state==='error'||a.rewritten).map(a=>a.number),slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
     catch(error){board.checks=[checkError('検査を処理できません: '+error.message)];}
     if(check.onWaitIdleUrls){
       const candidates=new Set(board.checks.filter(row=>row.kind==='wait-idle').map(row=>row.id));
