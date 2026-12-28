@@ -45,8 +45,8 @@ test('問いの表示モデルは空欄と推奨の強調を扱い、元デー�
   ]});
 });
 
-test('札を一覧の見出しの先頭に安全な文字列として組む',()=>{
-  assert.equal(mod.turnView({...turn,label:'T1-2'},now).summary,'【T1-2】質問');
+test('札を一覧の見出しから分ける',()=>{
+  assert.equal(mod.turnView({...turn,label:'T1-2'},now).summary,'質問');
   assert.equal(mod.turnView({...turn,label:null},now).summary,'質問');
 });
 
@@ -57,11 +57,11 @@ test('問いの詳細もworkspaceの有無によらずタスクIDと連番を札
   }
 });
 
-test('一覧だけで同じ種類の先頭の印を除き、札番号と空になる題を保つ',()=>{
+test('一覧だけで同じ種類の先頭の印を除き、印だけの題を保つ',()=>{
   for(const [category,summary,expected] of [
     ['slack','[Slack の送信] 確認','確認'],['merge','[マージ] PR','PR'],['merge','[マージ]','[マージ]'],
     ['decision','[Slack] 確認','[Slack] 確認'],['slack','[Jira] 確認','[Jira] 確認'],['merge','[PR] 案','[PR] 案'],
-  ])assert.equal(mod.turnView({...turn,category,summary,label:'T1-1'},now).summary,'【T1-1】'+expected);
+  ])assert.equal(mod.turnView({...turn,category,summary,label:'T1-1'},now).summary,expected);
   assert.equal(mod.turnView({since:turn.since},now).waited,'2 時間 1 分');
 });
 

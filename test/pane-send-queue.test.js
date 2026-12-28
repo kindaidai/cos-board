@@ -98,7 +98,7 @@ test('3 旧所有者が5秒を超えて残っても実物のボードが予約�
  await set('working');await writeFile(calls,'');
  await writeFile(herdr,`#!/bin/bash\nexport FAKE_HERDR_AGENTS="$(cat '${agentsFile}')" FAKE_HERDR_CALLS='${calls}'\nexec '${process.execPath}' '${process.cwd()}/test/fixtures/fake-herdr.js' "$@"\n`);await chmod(herdr,0o755);
  await mkdir(join(cos,'tasks/DEMO-101/ask'),{recursive:true});
- await writeFile(join(cos,'tasks/DEMO-101/ask/1.md'),'# ask/1 表示\n- 依頼: 1\n- 本人: pane\n## 問い\nどちらにしますか？\n## 選択肢\n1. 一覧（推奨）\n2. カード\n');
+ await writeFile(join(cos,'tasks/DEMO-101/ask/1.md'),'# ask/1 表示\n- 件: 表示の相談\n- 依頼: 1\n- 本人: pane\n## 問い\nどちらにしますか？\n## 選択肢\n1. 一覧（推奨）\n2. カード\n');
  execFileSync(process.execPath,['bin/cos-answer.js','--cos-root',cos,'open','DEMO-101','1'],{env:{...process.env,CLAUDE_CODE_SESSION_ID:'fixture-demo-session'}});
  const directory=api.paneQueueDirectory(state,{cosRoot:cos}),owner=join(directory,'owner');
  await mkdir(directory,{recursive:true,mode:0o700});

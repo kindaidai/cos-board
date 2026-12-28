@@ -75,3 +75,35 @@ test('解決済みの記録をキャッシュから返す間はファイルを�
  await readAskRecords(root,args.id,{cache});assert.equal(reads,0);
  await readAskRecords(root,args.id);assert.equal(reads,4);
 });
+
+const oldQuestion=question.replace(/^- 件:.*\n/m,'');
+const missing='件がありません。最初の見出し（## ）より前に『- 件: <誰の・何の件か>』を 1 行書いてください（例: 谷口さんの依頼: 赤のサンクスカードの当選者に 3,000pt を配る）';
+for(const [name,source,reason] of [
+ ['なし',oldQuestion,missing],
+ ['空',oldQuestion.replace('- 依頼','- 件:　\n- 依頼'),missing],
+ ['本文だけ',oldQuestion.replace('質問','質問\n- 件: 本文'),missing],
+ ['101字',oldQuestion.replace('- 依頼','- 件: '+'🍎'.repeat(101)+'\n- 依頼'),'件が長すぎます（100 字まで）'],
+])test('件の検査（'+name+'）では読み取りを許し新規公開を断る',async t=>{
+ const {dir,args}=await setup(t);
+ assert.equal(parseAskContract(source).ok,true);
+ await writeFile(join(dir,'1.md'),source);
+ assert.deepEqual(await ops.openAsk(args),{code:'invalid',reason});
+});
+test('件は100コードポイントまで。記録には足さず、再公開時は件を検査しない',async t=>{
+ const {dir,args}=await setup(t);
+ await writeFile(join(dir,'1.md'),oldQuestion.replace('- 依頼','- 件：　'+'🍎'.repeat(100)+' \n- 依頼'));
+ assert.equal((await ops.openAsk(args)).code,'ok');
+ assert.equal('subject' in JSON.parse(await readFile(join(dir,'1.open.json'),'utf8')),false);
+ await writeFile(join(dir,'1.md'),oldQuestion);
+ assert.equal((await ops.openAsk(args)).code,'already');
+});
+
+for(const action of ['回答','取り下げ'])test('件なしで公開済みの問いを読み直して'+action+'できる',async t=>{
+ const {dir,args}=await setup(t);
+ const {open}=await ops.openAsk(args);
+ await writeFile(join(dir,'1.md'),oldQuestion);
+ await writeFile(join(dir,'1.open.json'),JSON.stringify({...open,askSha256:ops.hashAsk(oldQuestion)}));
+ assert.equal((await ops.openAsk(args)).code,'already');
+ const result=action==='回答'?await ops.putAnswer({...args,choice:1}):await ops.withdrawAsk({...args,reason:'解決済み'});
+ assert.equal(result.code,'ok');
+});

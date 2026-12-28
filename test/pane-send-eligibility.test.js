@@ -54,7 +54,7 @@ test('続送の契約',async()=>{
  const {validateBoard,COLUMNS}=await import('../src/contract.js');
  const at='2026-01-01T00:00:00.000Z',args=eligible();
  const paneSend={...api.paneSendView(args),round:2,attempt:{state:'sent',at,moved:true,chose:false,round:1,resendable:true}};
- const ask={...args.ask,paneSend,needsMac:false,deadline:null,choices:[],answer:null,canAnswer:false,answerBlocked:null,file:'1.md',answered:false,title:'題',question:'問い',options:[],request:null,since:null,body:'全文',error:null};
+ const ask={...args.ask,subject:null,paneSend,needsMac:false,deadline:null,choices:[],answer:null,canAnswer:false,answerBlocked:null,file:'1.md',answered:false,title:'題',question:'問い',options:[],request:null,since:null,body:'全文',error:null};
  const board={generatedAt:at,refreshSeconds:1,ledger:{ok:true,lastSync:null,limit:8,activeCount:0},herdr:{ok:true},cosAsks:{asks:[ask],error:null,needsCheck:null,waiter:{alive:false}},turns:[],cos:null,alerts:[],drafts:[],columns:COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]}))};
  assert.deepEqual(validateBoard(board),[]);
  for(const obj of [paneSend,paneSend.attempt]){

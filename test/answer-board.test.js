@@ -138,10 +138,22 @@ test('未定義の POST は書き込み権限があっても回答を記録し�
 
 test('/api/board は問いと札に個別回答用の項目だけを返す',async t=>{
  const {turn,ask}=await recommendedAsk(t);
- const fields='form paneOnly needsMac title question options since openId deadline canAnswer answerBlocked';
+ const fields='form paneOnly needsMac subject title question options since openId deadline canAnswer answerBlocked';
  const extra=(value,names)=>Object.keys(value).filter(k=>!(fields+' '+names).split(' ').includes(k));
  assert.deepEqual({
    turn:extra(turn,'leadPaneId permission key ticket prs label kind category taskId summary workspace paneId askFile canFocus direct sinceSource'),
    ask:extra(ask,'file number answered stale request body error protocol state rewritten choices answer')
  },{turn:[],ask:[]});
+});
+
+test('件を問いから札へ渡し、件のない札は契約違反にする',async t=>{
+ const {root,args,dir}=await boardFixture(t);
+ await writeFile(join(dir,'1.md'),question.replace(/^- 件:.*\n/m,'').replace('- 依頼','- 件: 配布の件\n- 依頼'));
+ await ops.openAsk(args);
+ const board=await getBoard(root);
+ assert.deepEqual(validateBoard(board),[]);
+ assert.equal(cardOf(board).asks[0].subject,'配布の件');
+ assert.equal(board.turns[0].subject,'配布の件');
+ delete board.turns[0].subject;
+ assert.match(validateBoard(board).join(),/turns.*subject/);
 });

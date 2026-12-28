@@ -12,7 +12,7 @@ test('空白・ゼロ幅・向き・Default_Ignorableだけの補足は空とみ
  assert.equal(cleanNote(' 理由\u200bあり '),'理由\u200bあり');
 });
 for(const work of [false,true])test(`見えない文字だけでは${work?'できない理由':'自由記述回答'}を記録できない`,async t=>{
- const f=await setup(t);if(work)await writeFile(join(f.dir,'1.md'),'# ask/1 作業\n- 種類: 作業\n## 作業\n実行する\n');
+ const f=await setup(t);if(work)await writeFile(join(f.dir,'1.md'),'# ask/1 作業\n- 件: 作業の確認\n- 種類: 作業\n## 作業\n実行する\n');
  await openAsk(f.args);const result=await putAnswer({...f.args,choice:work?2:null,note:invisible});assert.equal(result.code,'invalid');
  assert.equal(result.reason,work?'できない理由を補足に書いてください':'選択肢または補足が必要です');
  assert.equal((await putAnswer({...f.args,choice:1,note:invisible})).answer.note,'');
