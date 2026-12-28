@@ -1,3 +1,4 @@
+import {readRelays} from '../io/relay.js';
 import {lstat} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -18,7 +19,7 @@ export async function readCheckExtras(options){return createCheckExtrasReader({.
 /** ボードでは追加IOを10秒、pidのコマンド名を30秒再利用する。置き場が無ければ作らない。 */
 export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,commandOf=defaultCommandOf,now=Date.now,cacheMs=CHECK.extrasCacheMs}) {
  let cached=null,cachedAt=-Infinity,inFlight=null,store=null;
- const commands=new Map(),emissions=new Map();
+ const commands=new Map(),emissions=new Map(),relayCache=new Map();
  async function alive(pid){
   try{process.kill(pid,0);}catch(error){if(error.code==='ESRCH')return false;if(error.code!=='EPERM')throw error;}
   let entry=commands.get(pid);
@@ -26,7 +27,7 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,command
   return /(?:^|[\s/])cos-(?:events|watch)(?:\.js)?(?:\s|$)/.test(entry.command);
  }
  async function load(){
-  const [watch,events,slackWatch,lastCheck,archive,inbox]=await Promise.all([
+  const [watch,events,slackWatch,lastCheck,archive,inbox,relays]=await Promise.all([
    attempt(async()=>{
     const source=sourceError(await readSafe(cosRoot,[],'watch.pid'));
     if(source.kind==='missing')return {pid:null,alive:false,startedAt:null};
@@ -66,8 +67,9 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,command
     const list=sourceError(await listSafe(cosRoot,['archive','tasks']));return {ids:list.kind==='missing'?[]:list.names};
    }),
    attempt(()=>readInbox(cosRoot)),
+   attempt(()=>readRelays(cosRoot,{cache:relayCache,verifyClosed:true})),
   ]);
-  return {watch,events,slackWatch,lastCheck,archive,inbox};
+  return {watch,events,slackWatch,lastCheck,archive,inbox,relays};
  }
  return async()=>{
   if(cached&&now()-cachedAt<cacheMs)return cached;

@@ -1,15 +1,15 @@
 /** @typedef {{entries:()=>Map<string,string>,save:(keys:Map<string,string>)=>Promise<void>}} NotifiedStore */
 import {prFromUrl} from './parse/pr.js';
 import {VALID_TICKET_KEY,validTicketBase} from './parse/ticket.js';
-export const CHECK=Object.freeze({watchDeadMs:300000,slackWatchStaleMs:300000,checkGapMs:180000,cleanupUnsentMs:600000,ledgerNotDoneMs:120000,stalledMs:1800000,waitIdleMs:3600000,prFactsTtlMs:600000,prFactsMaxAgeMs:6*3600000,prFactsRetentionMs:7*86400000,prFactsTimeoutMs:5000,ackNotAppliedMs:900000,slackUnreportedMs:120000,slackUnroutedMs:300000,slackWindowMs:86400000,batchPendingMs:600000,bandLines:6,extrasCacheMs:10000});
-export const CHECK_KINDS=Object.freeze(['check-error','watch-dead','slack-watch-stale','check-gap','unreadable','batch-pending','id-reused','need-user-no-ask','cleanup-unsent','ledger-not-done','workspace-missing','stalled','wait-idle','inbox-pending','ack-not-applied','slack-unreported','slack-unrouted']);
+export const CHECK=Object.freeze({relayOpenMs:900000,requestUnsentMs:1800000,watchDeadMs:300000,slackWatchStaleMs:300000,checkGapMs:180000,cleanupUnsentMs:600000,ledgerNotDoneMs:120000,stalledMs:1800000,waitIdleMs:3600000,prFactsTtlMs:600000,prFactsMaxAgeMs:6*3600000,prFactsRetentionMs:7*86400000,prFactsTimeoutMs:5000,ackNotAppliedMs:900000,slackUnreportedMs:120000,slackUnroutedMs:300000,slackWindowMs:86400000,batchPendingMs:600000,bandLines:6,extrasCacheMs:10000});
+export const CHECK_KINDS=Object.freeze(['check-error','watch-dead','slack-watch-stale','check-gap','unreadable','batch-pending','id-reused','need-user-no-ask','cleanup-unsent','ledger-not-done','request-unsent','workspace-missing','stalled','wait-idle','inbox-pending','relay-open','ack-not-applied','slack-unreported','slack-unrouted']);
 export const SLACK_HEARTBEAT=Object.freeze(['tasks','slack-mention-watch','watch','last_checked.txt']);
-/** @typedef {{kind:'check-error'|'watch-dead'|'slack-watch-stale'|'check-gap'|'unreadable'|'batch-pending'|'id-reused'|'need-user-no-ask'|'cleanup-unsent'|'ledger-not-done'|'workspace-missing'|'stalled'|'wait-idle'|'inbox-pending'|'ack-not-applied'|'slack-unreported'|'slack-unrouted',id:string,message:string}} CheckRow */
+/** @typedef {{kind:'check-error'|'watch-dead'|'slack-watch-stale'|'check-gap'|'unreadable'|'batch-pending'|'id-reused'|'need-user-no-ask'|'cleanup-unsent'|'ledger-not-done'|'request-unsent'|'workspace-missing'|'stalled'|'wait-idle'|'inbox-pending'|'relay-open'|'ack-not-applied'|'slack-unreported'|'slack-unrouted',id:string,message:string}} CheckRow */
 /** @template T @typedef {({ok:true}&T)|{ok:false,reason:string}} CheckExtra */
 /** @typedef {{key:string,name:string,title:string,kind:string}} InboxItem */
-/** @typedef {{inbox?:CheckExtra<{items:InboxItem[],unreadable:boolean}>,watch:CheckExtra<{pid:number|null,alive:boolean,startedAt:string|null}>,events:CheckExtra<{used:boolean,latestEmittedAt?:string|null,batches:{id:string,emittedAt:string,keys:string[]}[],seen:Map<string,number>}>,slackWatch:CheckExtra<{enabled:boolean,at:string|null}>,lastCheck:CheckExtra<{at:string|null}>,archive:CheckExtra<{ids:string[]}>}} CheckExtras */
+/** @typedef {{relays?:CheckExtra<{items:RelayItem[],unreadable:string[]}>,inbox?:CheckExtra<{items:InboxItem[],unreadable:boolean}>,watch:CheckExtra<{pid:number|null,alive:boolean,startedAt:string|null}>,events:CheckExtra<{used:boolean,latestEmittedAt?:string|null,batches:{id:string,emittedAt:string,keys:string[]}[],seen:Map<string,number>}>,slackWatch:CheckExtra<{enabled:boolean,at:string|null}>,lastCheck:CheckExtra<{at:string|null}>,archive:CheckExtra<{ids:string[]}>}} CheckExtras */
 /** @typedef {{state:'open'|'merged'|'closed',mine:boolean}} PrFact */
-/** @typedef {{id:string,draft:boolean,done:boolean,prUrls:string[],unresolvedPr:boolean,cancel:boolean,rule:string,workspace:string,workspacePresent:boolean|null,stateTrusted:boolean,reportsReadable:boolean,currentRequest:number|null,currentReport:Report|null,latestReport:Report|null,reports:Report[],asks:Ask[],askFiles?:{number:number,readable:boolean}[],records:CheckAnswerRecord[],reportText:string|null,stateText:string|null,briefText:string|null}} CheckTask */
+/** @typedef {{id:string,requests:{number:number,delivery:string}[],draft:boolean,done:boolean,prUrls:string[],unresolvedPr:boolean,cancel:boolean,rule:string,workspace:string,workspacePresent:boolean|null,stateTrusted:boolean,reportsReadable:boolean,currentRequest:number|null,currentReport:Report|null,latestReport:Report|null,reports:Report[],asks:Ask[],askFiles?:{number:number,readable:boolean}[],records:CheckAnswerRecord[],reportText:string|null,stateText:string|null,briefText:string|null}} CheckTask */
 /** @typedef {{number:number,answer?:{withdrawn:boolean}|null,ack?:{at:string}|null,applied?:object|null,error?:string|null}} CheckAnswerRecord */
 /** @typedef {{id:string,postedAt:string,postedUntil:string|null,needs:'me'|'group'|'other'|'fyi'|'unknown'|null,replied:boolean,reacted:boolean,related:string[]|null,url:string}} CheckSlackRecord */
 /** @typedef {{source:{kind:'list',records:CheckSlackRecord[],errors?:object[],fileProblems?:object[]}|{kind:'missing'}|{kind:'error',reason:string}|null,seen:Map<string,string>}} CheckSlack */
@@ -238,6 +238,27 @@ export const isTimestamp = v => typeof v==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d
 const shortText=(v,max,empty=true)=>typeof v==='string' && (empty || v.trim().length>0) && [...v].length<=max;
 const sessionValue=v=>v===null || typeof v==='string';
 const natural=v=>Number.isSafeInteger(v)&&v>=0;
+export const RELAY=Object.freeze({textChars:500,noteChars:200,targets:5,bytes:65536,kinds:['relay','text'],results:['done','dropped']});
+export const VALID_RELAY_FILE=/^(.+)\.([1-9]\d{0,5})\.json$/;
+export const VALID_RELAY_CLOSED_FILE=/^(.+)\.([1-9]\d{0,5})\.closed(?:-([2-9]))?\.json$/;
+/** @typedef {{version:1,task:string,number:number,kind:'relay'|'text',to:string[],hints:string[],request:number,seq:number|null,state:string|null,text:string,at:string,session:string|null}} RelayItem */
+const relayId=id=>typeof id==='string'&&VALID_ID.test(id);
+const requestNumber=n=>Number.isInteger(n)&&VALID_ASK_NUMBER.test(String(n));
+export function validateRelay(v,kind){
+ if(!v||v.version!==1||!relayId(v.task)||!sessionValue(v.session)||!isTimestamp(v.at)||
+    !Number.isInteger(v.number)||v.number<1||v.number>999999)return false;
+ if(kind==='closed'){
+  if(!RELAY.results.includes(v.result)||!shortText(v.note,RELAY.noteChars)||!Array.isArray(v.delivered)||
+     !v.delivered.every(d=>relayId(d?.to)&&requestNumber(d.request)))return false;
+  return v.result==='dropped'?v.delivered.length===0&&!!v.note.trim():v.delivered.length>0||!!v.note.trim();
+ }
+ if(kind!=='open'||!RELAY.kinds.includes(v.kind)||!requestNumber(v.request)||
+    !shortText(v.text,RELAY.textChars,false)||/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(v.text)||
+    !Array.isArray(v.to)||!Array.isArray(v.hints)||!v.hints.every(relayId))return false;
+ if(v.kind==='text')return !v.to.length&&natural(v.seq)&&v.seq>0&&Object.values(REPORT).includes(v.state);
+ return v.seq===null&&v.state===null&&!v.hints.length&&v.to.length>0&&v.to.length<=RELAY.targets&&
+   v.to.every(id=>relayId(id)&&id!==v.task);
+}
 export const validChoices=v=>Array.isArray(v)&&v.length>=2&&v.length<=8&&v.every((o,i)=>o && o.id===i+1 && shortText(o.text,500,false) && typeof o.recommended==='boolean');
 export function validateAnswerRecord(v,kind) {
   if (!v || v.version!==1 || !VALID_ID.test(v.task) || !sessionValue(v.session) || !isTimestamp(v.at)) return false;

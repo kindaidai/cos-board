@@ -4,7 +4,7 @@ import {askState,heartbeatAlive} from '../answer/state.js';
 
 const clean=value=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 export const reportKey=(id,report)=>`report:${id}:${report.seq}:${report.at}`;
-const order=['ledger-error','ask','ask-error','report','blocked','closed','answer'];
+const order=['ledger-error','ask','ask-error','report','relay','blocked','closed','answer'];
 
 /** 現在の材料と確認済みキーから、CoSの処理を待つ項目を毎回全部計算する。
  * @param {{has(key:string):boolean}} [seen] 確認済みキーの集合（Map / Setなど）。
@@ -38,6 +38,10 @@ export function items(snapshot,now,seen=new Set()) {
   }
   const working=row.workspace&&snapshot.herdr?.agents.some(a=>a.agent_status==='working'&&a.workspace_id===row.workspace&&(task.leadPane?a.pane_id===task.leadPane:a.name===id));
   for(const record of task.records??[])if(!working&&askState(record)==='answered'&&Number(now)-Date.parse(record.answer.at)>=45000)add('answer',`answer:${id}:${record.number}:${record.answer.answerId}`,[id,record.number,record.answer.answerId,heartbeatAlive(task.heartbeat,task.lead,now)?'alive':'none']);
+ }
+ const ids=new Set(snapshot.rows.map(row=>row.id));
+ for(const {task,number,to,text,at} of snapshot.relays??[]){
+  if(ids.has(task))add('relay',`relay:${task}:${number}:${at}`,[task,number,to.join(',')||'-',text]);
  }
  if(snapshot.cos) {
   const {pane,lead,records,heartbeat}=snapshot.cos;
