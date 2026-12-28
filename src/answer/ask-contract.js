@@ -76,6 +76,13 @@ export function parseAskContract(source) {
   return {ok:true,value:{title,question,options,request,deadline,form,paneOnly}};
 }
 
+export function subjectProblem(text) {
+  const {subject}=parseAskHeader(text);
+  if(!subject)return '件がありません。最初の見出し（## ）より前に『- 件: <誰の・何の件か>』を 1 行書いてください（例: 谷口さんの依頼: 赤のサンクスカードの当選者に 3,000pt を配る）';
+  if(length(subject)>ANSWER.limits.subject)return '件が長すぎます（100 字まで）';
+  return null;
+}
+
 export function selfTellOptions(value) {
   return value.form==='work' ? [] : value.options.filter(({text})=>selfTellOption(text));
 }

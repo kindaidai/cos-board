@@ -45,8 +45,8 @@ test('問いの表示モデルは空欄と推奨の強調を扱い、元デー�
   ]});
 });
 
-test('札を一覧の見出しの先頭に安全な文字列として組む',()=>{
-  assert.equal(mod.turnView({...turn,label:'T1-2'},now).summary,'【T1-2】質問');
+test('札を一覧の見出しから分ける',()=>{
+  assert.equal(mod.turnView({...turn,label:'T1-2'},now).summary,'質問');
   assert.equal(mod.turnView({...turn,label:null},now).summary,'質問');
 });
 
@@ -57,11 +57,11 @@ test('問いの詳細もworkspaceの有無によらずタスクIDと連番を札
   }
 });
 
-test('一覧だけで同じ種類の先頭の印を除き、札番号と空になる題を保つ',()=>{
+test('一覧だけで同じ種類の先頭の印を除き、印だけの題を保つ',()=>{
   for(const [category,summary,expected] of [
     ['slack','[Slack の送信] 確認','確認'],['merge','[マージ] PR','PR'],['merge','[マージ]','[マージ]'],
     ['decision','[Slack] 確認','[Slack] 確認'],['slack','[Jira] 確認','[Jira] 確認'],['merge','[PR] 案','[PR] 案'],
-  ])assert.equal(mod.turnView({...turn,category,summary,label:'T1-1'},now).summary,'【T1-1】'+expected);
+  ])assert.equal(mod.turnView({...turn,category,summary,label:'T1-1'},now).summary,expected);
   assert.equal(mod.turnView({since:turn.since},now).waited,'2 時間 1 分');
 });
 
@@ -99,4 +99,16 @@ test('見えた札は既知になり消えた札は再登場で新着になる',
   const again=mod.turnFilterView([{...work,category:'decision'},turn],drawn);
   assert.equal(again.hiddenFresh,1);
   assert.equal(filter.known.size,1);
+});
+
+test('件が無い古い問いの詳細はタスクの題を件にする',()=>{
+  const card={id:'T1',title:'タスクの題',workspace:null};
+  assert.equal(mod.askDetailTarget(card,{file:'2.md',number:2,subject:null}).subject,'タスクの題');
+  assert.equal(mod.askDetailTarget(card,{file:'2.md',number:2,subject:'件'}).subject,'件');
+});
+test('許可の確認の詳細は、件も副題もいまのボードから取る',()=>{
+  const old={key:'pane:p',kind:'permission',paneId:'p',title:'旧題',subject:'旧件'};
+  const board={drafts:[],turns:[{...old,title:'新題',subject:'新件'}],columns:[{cards:[{panes:[{paneId:'p',prompt:{ok:true,text:'新しい確認'}}]}]}]};
+  assert.deepEqual(mod.detailContent(board,old),{subject:'新件',title:'許可の確認',subtitle:'新題 · p',body:'新しい確認'});
+  assert.equal(mod.detailContent({...board,turns:[]},old).subject,'旧件');
 });

@@ -71,6 +71,7 @@ footer { padding:8px 28px 24px; color:var(--muted); font-size:10px; } footer spa
 .turn-filter button[data-fresh] { text-decoration:underline; text-underline-offset:3px; }
 .turn-filter-note { margin:8px 0; }
 #turn-filter-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.turn-subject { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; margin-top:4px; }
 .turn-summary { margin:3px 0; white-space:pre-line; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; line-clamp:4; overflow:hidden; }
 .turn-question { margin:6px 0; font-size:14px; white-space:pre-wrap; }
 .turn-options { margin:4px 0; padding-left:22px; font-size:12px; white-space:pre-wrap; }
@@ -89,6 +90,7 @@ footer { padding:8px 28px 24px; color:var(--muted); font-size:10px; } footer spa
 .pane.waiting .turn-detail { width:auto; margin:0; }
 #detail { width:min(760px,calc(100% - 32px)); max-height:85dvh; overflow:auto; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:24px; }
 #detail-header { display:contents; }
+#detail-subject { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #detail-header > * { flex-shrink:0; }
 #detail form { text-align:right; }
 #detail button { background:var(--soft); color:var(--ink); border:1px solid var(--line); border-radius:4px; padding:8px 16px; cursor:pointer; }
@@ -252,8 +254,9 @@ a { color:var(--accent); }
     max-inline-size:none; background:var(--surface); border-bottom:1px solid var(--line);
   }
   #detail-header form { order:1; flex:0 0 auto; }
+  #detail-header .detail-heading { flex:1; min-inline-size:0; }
   #detail-header h2 {
-    flex:1; min-inline-size:0; margin:0; font-size:16px; line-height:1.5; text-wrap:wrap;
+    margin:0; font-size:16px; line-height:1.5; text-wrap:wrap;
     display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden;
   }
   #detail-subtitle { max-block-size:none; overflow:visible; font-size:13px; }

@@ -155,6 +155,10 @@ function arrangeDetail(compact=false) {
   dialog.append(...ids.map(id=>document.getElementById(id)).filter(Boolean));
   dialog.dataset.compactAnswer=String(compact);
 }
+function setDetailSubject(subject='') {
+  const node=document.getElementById('detail-subject');
+  if(node)node.textContent=node.title=subject??'';
+}
 function openDetail(turn,answer=false) {
   if(answerForm?.phase==='sending'||paneSending())return;
   workForm?.destroy();workForm=null;document.getElementById('work-run')?.replaceChildren();
@@ -168,6 +172,7 @@ function openDetail(turn,answer=false) {
   updateDetailLayout=null;
   arrangeDetail(compact);
   const content=detailContent(state.data,turn);
+  setDetailSubject(content.subject);
   document.getElementById('detail-title').textContent=content.title;
   document.getElementById('detail-subtitle').textContent=content.subtitle;
   delete document.getElementById('detail-subtitle').dataset.deadline;
@@ -296,6 +301,7 @@ function openCardDetail(card,mode) {
   updateDetailLayout=null;arrangeDetail();
   detailKey=null;detailTarget={mode,taskId:card.id};
   openedReferences={ticket:card.ticket??null,prs:card.prs??[]};referenceVersion=null;
+  setDetailSubject();
   document.getElementById('detail-title').textContent=mode==='slack'?'Slack の件':'PR の段階';
   const subtitle=document.getElementById('detail-subtitle');subtitle.textContent=card.title+' · '+card.id;
   delete subtitle.dataset.deadline;delete subtitle.dataset.deadlinePrefix;
@@ -327,7 +333,12 @@ function turnRow(turn) {
   const row=element('div','turn-row');
   row.dataset.category=view.category;
   const description=element('div','turn-description');
-  description.append(element('strong','turn-kind',view.categoryLabel),element('p','turn-summary',summaryLines(view.summary).join('\n')));
+  // 再起動の前の古いサーバーは件を返さない。
+  const subjectText=turn.subject??turn.title??'';
+  const subject=element('strong','turn-subject',subjectText);
+  subject.title=subjectText;
+  description.append(element('strong','turn-kind',view.categoryLabel),subject);
+  if(subjectText!==view.summary)description.append(element('p','turn-summary',summaryLines(view.summary).join('\n')));
   if(turn.needsMac)description.append(element('span','badge','Mac が要る'));
   appendQuestion(description,turn);
   if(turn.merge)description.append(element('p','turn-meta',turn.merge.auto?
@@ -337,7 +348,9 @@ function turnRow(turn) {
     for(const other of turn.others)links.append(detailButton(other,'【'+other.label+'】','merge'));
     description.append(links);
   }
-  description.append(element('p','turn-meta',turn.title+(turn.taskId && turn.taskId!==COS_TASK_ID ? ' · '+turn.taskId : '')+' · '+view.location),
+  const label=turn.label?'【'+turn.label+'】':turn.taskId;
+  const meta=[label,subjectText!==turn.title?turn.title:null,view.location].filter(Boolean);
+  description.append(element('p','turn-meta',meta.join(' · ')),
     elapsedNode(turn,view));
   const due=deadlineView(turn.deadline,Date.now());
   if(due)description.append(deadlineNode(turn.deadline,due));
@@ -655,6 +668,7 @@ function requirePair(){
   if(dialog.open)dialog.close();
   answerTarget=null;paneTarget=null;detailTarget=null;detailKey=null;permissionSnapshot=null;openedReferences=null;referenceVersion=null;
   answerDrafts.clear();paneDrafts.clear();paneSendStore=createPaneSendStore();permissionSendStore=createPermissionSendStore();slackFailures.clear();slackPending.clear();slackVersion=null;
+  setDetailSubject();
   for(const id of ['board','turns','drafts','alerts','focus-status','answer-form','pane-send-form','work-run','permission-actions','detail-title','detail-subtitle','detail-stale','detail-body','detail-ticket'])document.getElementById(id)?.replaceChildren();
   for(const id of ['turns','drafts','board','alerts','offline']){const node=document.getElementById(id);if(node)node.hidden=true;}
   document.title='CoS ボード';document.getElementById('summary').textContent='';document.getElementById('connection').textContent='ブラウザ登録が必要です';

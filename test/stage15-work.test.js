@@ -8,7 +8,7 @@ import {parseAsk} from '../src/parse/ask.js';
 import {parseAskContract} from '../src/answer/ask-contract.js';
 import {openAsk,putAnswer} from '../src/answer/operations.js';
 import {validateAnswerRecord} from '../src/contract.js';
-const work='# ask/1 マージ\n- 種類: 作業\n- 依頼: 2\n## 作業\ngh pr merge 1 を実行してください\n';
+const work='# ask/1 マージ\n- 件: 作業の確認\n- 種類: 作業\n- 依頼: 2\n## 作業\ngh pr merge 1 を実行してください\n';
 const options=[{id:1,text:'済んだ',recommended:false},{id:2,text:'できない',recommended:false}];
 const run=(root,args,session='lead-session')=>new Promise((resolve,reject)=>{
  const child=spawn(process.execPath,['bin/cos-answer.js','--cos-root',root,...args],{env:{...process.env,CLAUDE_CODE_SESSION_ID:session}});let stderr='';child.stderr.on('data',b=>stderr+=b);child.on('error',reject);child.on('close',code=>resolve({code,stderr}));

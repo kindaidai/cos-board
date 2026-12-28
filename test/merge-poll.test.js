@@ -17,7 +17,7 @@ function fixture(t,submit,options={}){
 }
 test('巡回は対象だけを要求し「済んだ」を一度だけ記録する',async t=>{
   const {args,dir,root}=await setup(t);
-  await writeFile(dir+'/1.md','# ask/1 [マージ] r#1\n- 種類: 作業\n## 作業\n'+url);
+  await writeFile(dir+'/1.md','# ask/1 [マージ] r#1\n- 件: 作業の確認\n- 種類: 作業\n## 作業\n'+url);
   const {open}=await openAsk(args);
   let reads=0;
   const {server,logs,requests}=fixture(t,input=>putAnswer({...input,cosRoot:root}),{readBoard:()=>{

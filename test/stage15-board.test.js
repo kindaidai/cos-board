@@ -11,7 +11,7 @@ import {buildTurns} from '../src/judge/turns.js';
 import {createApp} from '../src/server/app.js';
 import {createTurnWatch} from '../src/server/turn-watch.js';
 const now=new Date('2026-11-30T00:00:00Z');
-const work='# ask/1 手作業\n- 種類: 作業\n## 作業\nコマンドを実行してください\n';
+const work='# ask/1 手作業\n- 件: 作業の確認\n- 種類: 作業\n## 作業\nコマンドを実行してください\n';
 function asks(text,records=[]){return taskAsks({asks:{kind:'list',files:[{name:'1.md',source:{kind:'text',text},sha256:hashAsk(text)}]},brief:{kind:'text',text:''},state:{requestsTrusted:true,requests:[]},records}).asks;}
 const card=items=>({kind:'task',id:'DEMO-101',title:'デモ',workspace:{id:'wD1',number:1},canFocus:true,asks:items,panes:[{role:'sibling',paneId:'wD1:p2',status:'idle'},{role:'lead',paneId:'wD1:p1',status:'idle'}]});
 test('未公開でも本人指定を回答不可理由にする',()=>{

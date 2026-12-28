@@ -26,7 +26,7 @@ export function taskAsks({asks,brief,state,currentRequest,report,reports=[],reco
   if(legacy&&files.length&&brief?.kind!=='text'&&!state?.requestsTrusted)errors.push('答え済みを見分けられません（brief.md と state.md が読めません）');
   const values=files.map(({name,source,sha256})=>{
     const number=Number.parseInt(name),record=byNumber.get(number),protocol=record?2:1;
-    const parsed=source.kind==='text'?parseAsk(source.text):{title:'',question:'',options:[],request:null};
+    const parsed=source.kind==='text'?parseAsk(source.text):{subject:null,title:'',question:'',options:[],request:null};
     let status=record?askState(record):answered.has(number)?'legacy-answered':'waiting';
     const mixed=record && !record.answer && answered.has(number);
     if(mixed)diagnostics.push(`ask/${number}: 依頼の形で届いた答えがある（主担当の put 待ち）`);

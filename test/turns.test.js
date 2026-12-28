@@ -138,3 +138,15 @@ test('fix1-6: explicit no-work actions do not create turns or suppress real repo
  }
  for(const text of ['不要なものを消す','なしでは進めない','- を入力する'])assert.equal(mod.buildTurns([{...task(),nextAction:'あなた: '+text}],now).length,1);
 });
+
+test('件は問い、CoS の対象、札の title の順で選び、元の title を保つ',()=>{
+  const target={...ask,body:'- 対象: T1'};
+  const named={...target,file:'2.md',number:2,subject:'配布の件'};
+  const card={...task(),asks:[ask,named],panes:[pane],nextAction:'あなた: 確認'};
+  const rows=mod.buildTurns([card],now,{cosAsks:{asks:[target,named,{...ask,file:'3.md',number:3}]}});
+  assert.deepEqual(Object.fromEntries(rows.map(r=>[r.key,r.subject])),{
+    'ask:T1:1.md':'タスク','ask:T1:2.md':'配布の件','pane:w1:p1':'タスク','task:T1':'タスク',
+    'ask:cos:1.md':'タスク','ask:cos:2.md':'配布の件','ask:cos:3.md':'CoS の確認',
+  });
+  for(const r of rows)assert.equal(r.title,r.taskId==='cos'?'CoS の確認':'タスク');
+});

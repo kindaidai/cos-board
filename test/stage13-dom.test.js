@@ -16,13 +16,13 @@ class Node {
 }
 const all=n=>[n,...n.children.flatMap(all)];
 test('許可の全文・コピー・paneへの移動・更新通知を実際のDOM結線で確認する',async t=>{
- const ids=['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-title','detail-subtitle','detail-body','detail-stale','detail-ticket','answer-form','permission-actions'];
+ const ids=['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-subject','detail-title','detail-subtitle','detail-body','detail-stale','detail-ticket','answer-form','permission-actions'];
  const doc=new Node('document');doc.ownerDocument=doc;doc.hidden=false;doc.createElement=tag=>new Node(tag,doc);
  const nodes=Object.fromEntries(ids.map(id=>[id,doc.createElement('div')]));doc.getElementById=id=>nodes[id];doc.querySelectorAll=()=>[];
  let selectedNode;doc.createRange=()=>({selectNodeContents:n=>{selectedNode=n;}});
  const win={listeners:{},addEventListener(type,fn){this.listeners[type]=fn;},getSelection:()=>({isCollapsed:true,toString:()=>'',removeAllRanges(){},addRange(){}})};
  const permission={readable:true,tool:'Bash command',origin:'demo',description:['**説明** <script>demo</script>'],command:['<img src=x onerror=alert(1)>',...Array.from({length:59},(_,i)=>'  line '+i)],notice:['`注意`'],question:'Do you want to proceed?',options:[{number:1,text:'Yes',kind:'once'},{number:2,text:'Yes, allow demo',kind:'widen'},{number:3,text:'No',kind:'deny'}]};
- let turn={key:'pane:wD1:p1',kind:'permission',title:'**タスク**',summary:'確認',question:'Do you want to proceed?',options:[],taskId:'DEMO-101',paneId:'wD1:p1',workspace:{id:'wD1',number:1},label:'D1-p1',canFocus:true,permission,permissionSeq:1};
+ let turn={key:'pane:wD1:p1',kind:'permission',subject:'**タスク**',title:'**タスク**',summary:'確認',question:'Do you want to proceed?',options:[],taskId:'DEMO-101',paneId:'wD1:p1',workspace:{id:'wD1',number:1},label:'D1-p1',canFocus:true,permission,permissionSeq:1};
  let data={generatedAt:'2026-11-30T00:00:00Z',ledger:{ok:true},alerts:[],drafts:[],columns:[],turns:[turn],canWrite:true};
  const calls=[];t.mock.method(globalThis,'fetch',async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>structuredClone(data)};});
  t.mock.method(globalThis,'setTimeout',()=>1);t.mock.method(globalThis,'clearTimeout',()=>{});
@@ -32,6 +32,7 @@ test('許可の全文・コピー・paneへの移動・更新通知を実際のD
  const find=(root,text)=>all(root).find(n=>n.tagName==='BUTTON'&&n.textContent===text);
  assert.ok(find(nodes.turns,'全文を読む'),JSON.stringify({body:nodes.turns.textContent,offline:nodes.offline.textContent,connection:nodes.connection.textContent}));assert.ok(find(nodes.turns,'この pane に移る'));
  find(nodes.turns,'全文を読む').click();
+ assert.equal(nodes['detail-subject'].textContent,'**タスク**');
  assert.equal(nodes['detail-title'].textContent,'許可の確認');
  assert.ok(nodes['detail-subtitle'].textContent.includes('**タスク**'));assert.ok(nodes['detail-subtitle'].textContent.includes('場所 1'));assert.ok(nodes['detail-subtitle'].textContent.includes('wD1:p1'));assert.ok(nodes['detail-subtitle'].textContent.includes('【D1-p1】'));
  const pre=all(nodes['detail-body']).find(n=>n.tagName==='PRE');assert.equal(pre.textContent,permission.command.join('\n'));

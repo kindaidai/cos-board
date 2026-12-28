@@ -18,7 +18,7 @@ test('実ファイルから札を組み立て、カード外の PR を待って�
   await mkdir(dir);
   const urls=Array.from({length:6},(_,i)=>'https://github.com/o/r/pull/'+(i+1));
   const args={cosRoot:root,id,ask:1,actor:{role:'lead',session:'fixture-demo-session'}};
-  await writeFile(dir+'/1.md','# ask/1 [マージ] r#1\n- 種類: 作業\n## 作業\n'+urls.join('\n'));
+  await writeFile(dir+'/1.md','# ask/1 [マージ] r#1\n- 件: 作業の確認\n- 種類: 作業\n## 作業\n'+urls.join('\n'));
   const {open}=await openAsk(args);
   await writeFile(dir+'/2.md',question.replace('ask/1','ask/2'));
   assert.equal((await openAsk({...args,ask:2})).code,'ok');

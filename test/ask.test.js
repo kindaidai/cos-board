@@ -5,9 +5,9 @@ const mod = await import('../src/parse/ask.js').catch(()=>({}));
 test('問いの題の新旧形式・節・依頼番号を読み上限を守る',()=>{
   assert.equal(typeof mod.parseAsk,'function');
   for (const heading of ['# ask/1 題','# ask/1: 題']) {
-    assert.deepEqual(mod.parseAsk(heading+'\n\n- 依頼: 3\n\n## 問い\n\n一段落\n続き\n\n二段落'),{title:'題',question:'一段落\n続き',options:[],request:3,form:'question',paneOnly:false});
+    assert.deepEqual(mod.parseAsk(heading+'\n\n- 依頼: 3\n\n## 問い\n\n一段落\n続き\n\n二段落'),{title:'題',question:'一段落\n続き',options:[],subject:null,request:3,form:'question',paneOnly:false});
   }
-  assert.deepEqual(mod.parseAsk('本文'),{title:'',question:'',options:[],request:null,form:'question',paneOnly:false});
+  assert.deepEqual(mod.parseAsk('本文'),{title:'',question:'',options:[],subject:null,request:null,form:'question',paneOnly:false});
   assert.equal(mod.parseAsk('# '+'題'.repeat(150)+'\n## 問い\n'+'問'.repeat(400)).title.length,120);
   assert.equal(mod.parseAsk('## 問い\n'+'問'.repeat(400)).question.length,300);
 });
@@ -48,4 +48,15 @@ test('依頼番号は行頭のメタデータの最初の一致だけから読�
   }
   assert.equal(mod.parseAsk('# 依頼 99\n本文の依頼 8\n  * 依頼番号 ： 3\n- 依頼: 4').request,3);
   assert.equal(mod.parseAsk('- 依頼: 0\n* 依頼番号: 4').request,0);
+});
+
+test('件は最初の節より前の1行を読み、両端の空白を除く',()=>{
+  for(const colon of [':','：'])assert.equal(mod.parseAsk('# 題\r\n- 件'+colon+'　 谷口さんの依頼: 配布 \t\r\n## 問い\n問').subject,'谷口さんの依頼: 配布');
+  for(const text of ['- 件:　\n- 依頼: 2','## 問い\n- 件: 本文'])assert.equal(mod.parseAsk(text).subject,null);
+});
+
+test('件は、コードの例と見えない文字だけの行を読まない',()=>{
+  for(const fence of ['```','~~~'])assert.equal(mod.parseAsk('# 題\n'+fence+'\n- 件: 例\n'+fence+'\n## 問い\n問').subject,null);
+  assert.equal(mod.parseAsk('# 題\n```\n- 件: 例\n```\n- 件: 本物\n## 問い\n問').subject,'本物');
+  assert.equal(mod.parseAsk('# 題\n- 件: \u200b\n## 問い\n問').subject,null);
 });

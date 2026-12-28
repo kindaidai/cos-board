@@ -52,7 +52,7 @@ export function turnView(turn, nowMs) {
   const category=categoryOf(turn);
   const mark=category==='slack'?/^\s*\[Slack[^\]]*\]\s*/i:category==='merge'?/^\s*\[マージ\]\s*/:null;
   const summary=mark?turn.summary?.replace(mark,'')||turn.summary:turn.summary;
-  return {category,categoryLabel:categories[category],summary:withLabel(summary,turn.label),
+  return {category,categoryLabel:categories[category],summary,
     location:place+(turn.direct ? ' · この pane で直接答える' : ''),
     since:turn.since ? format.format(new Date(turn.since)) : '時刻不明',
     waited:observed && turn.since ? Math.max(0,Math.floor((nowMs-Date.parse(turn.since))/60000))+' 分以上（ボードが気づいてから）' : waited(turn.since,nowMs),
@@ -68,11 +68,13 @@ export function detailContent(board, turn) {
   const cards=[...board.drafts,...board.columns.flatMap(c=>c.cards)];
   if (turn.kind==='permission') {
     const pane=cards.flatMap(c=>c.panes).find(p=>p.paneId===turn.paneId);
-    return {title:'許可の確認',subtitle:turn.title+' · '+turn.paneId,
+    const now=board.turns?.find(t=>t.key===turn.key)??turn;
+    return {subject:now.subject??now.title,title:'許可の確認',subtitle:now.title+' · '+turn.paneId,
       body:pane?.prompt?.ok ? pane.prompt.text : '画面を読めません（'+(pane?.prompt?.reason ?? '見つかりません')+'）'};
   }
   const {ask}=findAsk(board,turn);
-  return {title:ask?.title ?? '問い',subtitle:turn.taskId===COS_TASK_ID?'CoS の確認 · '+COS_TASK_ID+'-'+Number.parseInt(turn.askFile):turn.taskId+' · ask/'+turn.askFile,
+  const subject=board.turns?.find(t=>t.key===turn.key)?.subject??turn.subject??turn.title;
+  return {subject,title:ask?.title ?? '問い',subtitle:turn.taskId===COS_TASK_ID?'CoS の確認 · '+COS_TASK_ID+'-'+Number.parseInt(turn.askFile):turn.taskId+' · ask/'+turn.askFile,
     body:ask?.body ?? ask?.error ?? '問いが見つかりません'};
 }
 
@@ -81,9 +83,8 @@ export function questionView({question, options, form}) {
   return {question,options:(form==='work' ? [] : options).map(text=>({text,recommended:text.includes('推奨')}))};
 }
 
-const withLabel = (text, label) => label ? `【${label}】${text}` : text;
 export function askDetailTarget(card, ask) {
-  return {key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,
+  return {subject:ask.subject??card.title,key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,
     workspace:card.workspace??null,canFocus:card.canFocus??false,leadPaneId:card.panes?.find(p=>p.role==='lead')?.paneId??null,
     label:`${card.id}-${ask.number}`};
 }

@@ -10,7 +10,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
   // 見出しと同じ問いの文は、同じ行に 2 回出さない。
   const add=(turn,body)=>{
     const category=turnCategory({kind:turn.kind,form:turn.form,title:turn.summary,body});
-    turn={needsMac:false,form:null,paneOnly:false,leadPaneId:null,label:null,...turn,category};
+    turn={needsMac:false,form:null,paneOnly:false,leadPaneId:null,label:null,...turn,subject:turn.subject??turn.title,category};
     if (!turns.has(turn.key)) turns.set(turn.key,turn.question===turn.summary ? {...turn,question:''} : turn);};
   for (const card of cards) {
     const isTask=card.kind==='task';
@@ -20,7 +20,7 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
     const asks=isTask ? card.asks ?? [] : [];
     const pending=asks.filter(a=>!a.answered && !a.stale);
     for (const ask of pending) add({...base,key:'ask:'+card.id+':'+ask.file,kind:TURN.ASK,merge:ask.merge,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:card.panes.find(p=>p.role===ROLE.LEAD)?.paneId??null,askFile:ask.file,question:ask.question,options:ask.options,
-      label:`${card.id}-${ask.number}`,
+      subject:ask.subject,label:`${card.id}-${ask.number}`,
       deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
       summary:firstCharacters(ask.title || ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since ? 'file' : null},ask.body);
     const blocked=card.panes.filter(p=>p.status===STATUS.BLOCKED);
@@ -55,12 +55,15 @@ export function buildTurns(cards, now, {cosAsks,cos}={}) {
       add({...base,key,kind,summary:firstCharacters(text,LIMITS.summaryChars),since,sinceSource:since?source:null});
     }
   }
-  for(const ask of cosAsks?.asks??[])if(!ask.answered)add({
-    permission:null,ticket:cardForTarget(ask.body,cards)?.ticket??null,prs:cardForTarget(ask.body,cards)?.prs??[],key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,merge:ask.merge,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:cos?.paneId??null,askFile:ask.file,
-    workspace:cos?{id:cos.workspaceId,number:cos.number}:null,canFocus:Boolean(cos),direct:false,paneId:null,
-    question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
-    openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
-    summary:firstCharacters(ask.title||ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since?'file':null,
-  },ask.body);
+  for(const ask of cosAsks?.asks??[])if(!ask.answered){
+    const target=cardForTarget(ask.body,cards);
+    add({subject:ask.subject??target?.title,
+      permission:null,ticket:target?.ticket??null,prs:target?.prs??[],key:`ask:${COS_TASK_ID}:${ask.file}`,label:`${COS_TASK_ID}-${ask.number}`,taskId:COS_TASK_ID,title:'CoS の確認',kind:TURN.ASK,merge:ask.merge,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,leadPaneId:cos?.paneId??null,askFile:ask.file,
+      workspace:cos?{id:cos.workspaceId,number:cos.number}:null,canFocus:Boolean(cos),direct:false,paneId:null,
+      question:ask.question,options:ask.options,deadline:ask.deadline??null,canAnswer:ask.canAnswer??false,
+      openId:ask.openId??null,answerBlocked:ask.answerBlocked?.reason??null,
+      summary:firstCharacters(ask.title||ask.question,LIMITS.summaryChars),since:ask.since,sinceSource:ask.since?'file':null,
+    },ask.body);
+  }
   return [...turns.values()].sort((a,b)=>(a.deadline===null)-(b.deadline===null) || (a.deadline&&b.deadline ? Date.parse(a.deadline)-Date.parse(b.deadline) : 0) || (a.since===null)-(b.since===null) || (Date.parse(a.since)-Date.parse(b.since) || 0) || a.key.localeCompare(b.key));
 }

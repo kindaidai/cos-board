@@ -117,7 +117,7 @@ test('補正後の10g・10d・14をCLIと帯で共有し、問いの規則11な�
  }
 });
 test('need-userの参照先は回答済みでもファイルが読めなければ検査に出す',async t=>{
- const f=await taskFixture(t),{openAsk,putAnswer,ackAnswer}=await import('../src/answer/operations.js');await mkdir(join(f.taskDir,'ask'));await writeFile(join(f.taskDir,'ask','1.md'),'# ask/1 確認\n- 依頼: 1\n## 問い\n秘密の問い\n## 選択肢\n1. はい\n2. いいえ\n');
+ const f=await taskFixture(t),{openAsk,putAnswer,ackAnswer}=await import('../src/answer/operations.js');await mkdir(join(f.taskDir,'ask'));await writeFile(join(f.taskDir,'ask','1.md'),'# ask/1 確認\n- 依頼: 1\n- 件: 対応の確認\n## 問い\n秘密の問い\n## 選択肢\n1. はい\n2. いいえ\n');
  const args={cosRoot:f.cosRoot,id:'DEMO-101',ask:1,actor:{role:'lead',session:'lead-session'},now};assert.equal((await openAsk(args)).code,'ok');assert.equal((await putAnswer({...args,choice:1})).code,'ok');assert.equal((await ackAnswer(args)).code,'ok');
  await writeFile(join(f.taskDir,'report.log'),taskReport('need-user','2026-12-01T09:59:59+0900','ask/1 を確認'));await rm(join(f.taskDir,'ask','1.md'));await mkdir(join(f.taskDir,'ask','1.md'));
  const r=await run(f);assert.equal(r.code,1,r.stdout);assert.match(r.stdout,/^need-user-no-ask\tDEMO-101\t/m);
@@ -158,7 +158,7 @@ test('need-userの問い・workspace消滅も実CLIで繰り返し検出し、�
 test('taskとcosの受領済み記録を読み、ackから15分超で検出してappliedで消す',async t=>{
  const f=await taskFixture(t),{openAsk,putAnswer,ackAnswer,markApplied}=await import('../src/answer/operations.js');await writeFile(join(f.cosRoot,'cos.state'),'session=cos-session\n');const all=[];
  for(const id of ['DEMO-101','cos']){
-  const dir=join(f.cosRoot,'tasks',id,'ask'),session=id==='cos'?'cos-session':'lead-session';await mkdir(dir,{recursive:true});await writeFile(join(dir,'../lead'),session+'\n');await writeFile(join(dir,'1.md'),'# ask/1 確認\n## 問い\n秘密の問い\n## 選択肢\n1. はい\n2. いいえ\n');
+  const dir=join(f.cosRoot,'tasks',id,'ask'),session=id==='cos'?'cos-session':'lead-session';await mkdir(dir,{recursive:true});await writeFile(join(dir,'../lead'),session+'\n');await writeFile(join(dir,'1.md'),'# ask/1 確認\n- 件: 対応の確認\n## 問い\n秘密の問い\n## 選択肢\n1. はい\n2. いいえ\n');
   const args={cosRoot:f.cosRoot,id,ask:1,actor:{role:'lead',session},now:old};assert.equal((await openAsk(args)).code,'ok');assert.equal((await putAnswer({...args,choice:1})).code,'ok');assert.equal((await ackAnswer(args)).code,'ok');all.push(args);
  }
  const result=await run(f);assert.equal(result.code,1,result.stdout);assert.deepEqual(result.stdout.trim().split('\n').map(line=>line.split('\t').slice(0,2)),[['ack-not-applied','cos'],['ack-not-applied','DEMO-101']]);
