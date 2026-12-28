@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {parseAskContract} from '../src/answer/ask-contract.js';
 import {mergeAskTargets} from '../src/parse/ask.js';
 import {mergeAuto} from '../src/judge/merge-auto.js';
+import {buildCosAsks} from '../src/judge/cos-asks.js';
 import {createPrWatch} from '../src/io/pr-watch.js';
 import {createMergePoller} from '../src/server/merge-auto.js';
 import {node,response} from './pr-fixture.js';
@@ -33,6 +34,12 @@ test('最後のマージより後の番号付き手順を続きの行まで調�
     assert.deepEqual(result.blocked,{code:'later_work',reason:'マージの後の作業が書かれています'},steps);
     assert.equal(result.auto,false);
   }
+});
+test('手順の本番の語は下線で区切った名前を含め、英数字が隣接する語は除く',()=>{
+  for(const name of ['app_production.users','production_backend','db_prd_1','プロダクション'])
+    assert.equal(mergedWork('## 手順\n1. マージ\n2. '+name+' を確認').blocked?.code,'later_work',name);
+  for(const name of ['prod2','2prd'])
+    assert.equal(mergedWork('## 手順\n1. マージ\n2. '+name+' を確認').auto,true,name);
 });
 test('マージの段がないときも全ての番号付き手順を調べる',()=>{
   assert.equal(mergedWork('## 手順\n1. リリースする\n2. 完了').blocked?.code,'later_work');
@@ -104,4 +111,11 @@ test('5 gh 不在でも merged は維持し、ブラウザなしの巡回で復�
     time=95000;await poller.tick();await watch.idle();
     assert.equal(watch.snapshot().entries.get(url+'2').status.state,'open');
   }finally{poller.stop();}
+});
+test('CoS のマージの作業には自動回答の判定を付けない',()=>{
+  const open={...parseAskContract(work).value,session:'s',askSha256:'hash'};
+  const source={lead:{kind:'text',text:'s'},records:[{number:1,open}],asks:{kind:'list',files:[{name:'1.md',source:{kind:'text',text:work},sha256:'hash'}]}};
+  const {asks}=buildCosAsks({source,enabled:true,cos:{pane:'p',session:'s'},herdr:{ok:true,agents:[{pane_id:'p',agent:'claude',name:'cos'}]}});
+  assert.equal(asks[0].state,'waiting');
+  assert.equal(asks[0].merge,undefined);
 });
