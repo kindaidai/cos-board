@@ -175,3 +175,21 @@ test('自分のopenを優先し、他人・merged・closedと未取得を区別�
   assert.equal(run(s)[0].message,'依頼 1 の報告から 61 分、待つだけになっています。閉じる前の片付けがまだなら送り、済んでいれば残りを台帳に控えて閉じます');
  }
 });
+
+const lateUser = {request:2,state:'need-user',at:at(0)};
+const reopenedMessage = '台帳は完了ですが、片付けの依頼のあとに依頼 4 が出ていて、片付けの done まで終わっていません。台帳を作業中に戻してください';
+for (const [name, changes, message] of [
+ ['追加依頼', {latestReport:null}, reopenedMessage],
+ ['完了後の報告', {reopenedRequest:null}, '台帳は完了ですが、そのあとに依頼 2 の need-user の報告があります。台帳を作業中に戻してください'],
+ ['両方あれば追加依頼だけ', {}, reopenedMessage],
+ ['未完了', {done:false}, null],
+ ['workspace なし', {workspacePresent:false}, null],
+ ['workspace 不明', {workspacePresent:null}, null],
+]) {
+ test('done-reopened: '+name,()=>{
+  const s=input();
+  s.tasks=[task({done:true,reopenedRequest:4,ledgerUpdatedAt:at(120000),latestReport:lateUser,...changes})];
+  const rows=run(s).filter(row=>row.kind==='done-reopened');
+  assert.deepEqual(rows,message?[{kind:'done-reopened',id:'DEMO-101',message}]:[]);
+ });
+}

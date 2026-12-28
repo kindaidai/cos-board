@@ -292,3 +292,28 @@ test('部分的に壊れた一覧でも確認できたworkspaceとpaneへfocus�
  const f=await setup(t,{FAKE_HERDR_WORKSPACES:JSON.stringify({result:{workspaces:[{workspace_id:'wD1',number:null,label:null},{}]}}),FAKE_HERDR_AGENTS:JSON.stringify({result:{agents:[{workspace_id:'wD1',pane_id:'wD1:p1',agent:'claude',agent_status:'blocked'},{}]}})});
  for(const target of [{workspaceId:'wD1'},{workspaceId:'wD1',paneId:'wD1:p1'}]){const response=await fetch(f.url+'/api/focus',{method:'POST',headers:{'Content-Type':'application/json',Origin:f.url},body:JSON.stringify(target)});assert.equal(response.status,204);}
 });
+
+const extraWork = '| 3 | 追加の修正 | 送信済み | 15:57 |\n';
+for (const [name, rows, report] of [
+  ['追加の修正を送信済み', extraWork, ''],
+  ['再度の片付けが未送信', extraWork + '| 4 | 閉じる前の片付け | 未送信 | - |\n', ''],
+  ['台帳更新の2分後に人待ち', '', '3\t2026-11-27T15:58:00+0900\t2\tneed-user\tw1AV:p1\t確認待ち\n'],
+]) {
+  test('台帳が完了でも閉じられない: ' + name, async t => {
+    const f = await completedRequest(t, '閉じる前の片付け：workspace の整理');
+    await markDone(f, 'DEMO-101');
+    const ledger = join(f.root, 'ledger.md');
+    await writeFile(ledger, (await readFile(ledger, 'utf8')).replace('11-27 14:05', '11-27 15:56'));
+    for (const [file, addition] of [['state.md', rows], ['report.log', report]]) {
+      const path = join(f.root, 'tasks/DEMO-101', file);
+      if (addition) await writeFile(path, await readFile(path, 'utf8') + addition);
+    }
+    const board = await (await fetch(`${f.url}/api/board`)).json();
+    const card = board.columns.flatMap(c => c.cards).find(c => c.id === 'DEMO-101');
+    assert.equal(card.rule, '5');
+    assert.equal(card.canFocus, true);
+    const response = await postClose(f, '{"workspaceId":"w1AV"}');
+    assert.deepEqual([card.canClose, response.status], [false, 409]);
+    assert.ok(!(await readCalls(f.calls)).some(args => args[1] === 'close'));
+  });
+}
