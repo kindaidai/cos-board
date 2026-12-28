@@ -33,12 +33,12 @@ test('問いに自動の答えは入らない',async t=>{
   await openAsk(args);
   assert.equal((await putAnswer({...args,actor,choice:1,auto})).code,'invalid');
 });
-test('待ちの札の自動とまとめの不整合を拒む',()=>{
+test('待ちの札の自動回答の不整合を拒む',()=>{
   const ask={needsMac:false,protocol:2,state:'waiting',openId:null,deadline:null,rewritten:false,choices:[],answer:null,canAnswer:false,answerBlocked:null,file:'1.md',number:1,answered:false,stale:false,title:'',question:'',options:[],request:null,since:null,body:'文',error:null};
   const board={generatedAt:'2026-11-27T06:00:00.000Z',refreshSeconds:1,ledger:{ok:true,lastSync:null,limit:8,activeCount:0},herdr:{ok:true},cosAsks:{asks:[ask],error:null,needsCheck:null,waiter:{alive:false}},turns:[],cos:null,alerts:[],drafts:[],columns:COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]}))};
   assert.deepEqual(validateBoard(board),[]);
-  const merge={urls:[],merged:false,auto:true,blocked:null},batch={eligible:true,choice:1,needsRead:false,blocked:null};
-  for(const patch of [{merge:{...merge,merged:true}},{merge:{...merge,auto:false}},{batch:{...batch,choice:null}},{batch:{...batch,eligible:false}}]){
+  const merge={urls:[],merged:false,auto:true,blocked:null};
+  for(const patch of [{merge:{...merge,merged:true}},{merge:{...merge,auto:false}}]){
     board.cosAsks.asks=[{...ask,...patch}];
     assert.ok(validateBoard(board).length);
   }

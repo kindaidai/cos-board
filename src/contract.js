@@ -34,14 +34,13 @@ export const TURN = Object.freeze({ASK:'ask', PERMISSION:'permission', MERGE:'me
 export const CATEGORY = Object.freeze({PERMISSION:'permission', MERGE:'merge', SLACK:'slack', DECISION:'decision', WORK:'work'});
 export const VALID_ASK_FILE = /^\d{1,4}\.md$/;
 /** @typedef {{urls:string[],auto:boolean,merged:boolean,blocked:{code:string,reason:string}|null}} Merge */
-/** @typedef {{eligible:boolean,choice:number|null,needsRead:boolean,blocked:string|null}} Batch */
-export const LIMITS = Object.freeze({mergeTargets:10, batchAnswers:30, paneQueueTtlMs:86400000, paneClaimGraceMs:30000, paneQueueRetryMs:60000, timelineHoursDefault:12, timelineHoursMax:72, timelineEvents:40, timelineMarks:1000, timelineTextChars:1000, permissionSends:200, workCommands:8, commandChars:1000, runTailLines:30, runTailReads:4, runAttempts:5, slackFeedFiles:14, slackFeedBytes:1048576, slackLineBytes:8192, slackItems:50, slackProblems:5, slackSeen:2000, askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
-/** @typedef {{merge?:Merge,batch?:Batch,form:'question'|'work',paneOnly:boolean,needsMac:boolean,file:string,number:number,answered:boolean,stale:boolean,title:string,question:string,options:string[],request:number|null,since:string|null,body:string|null,error:string|null,protocol:1|2,state:'waiting'|'answered'|'acked'|'applied'|'withdrawn'|'legacy-answered'|'error',openId:string|null,deadline:string|null,rewritten:boolean,choices:{id:number,text:string,recommended:boolean}[],answer:{auto?:{reason:'pr-merged',urls:string[]},answerId:string,by:string,at:string,choice:number|null,choiceText:string,note:string,withdrawn:boolean}|null,canAnswer:boolean,answerBlocked:{code:string,reason:string}|null}} Ask */
+export const LIMITS = Object.freeze({mergeTargets:10, paneQueueTtlMs:86400000, paneClaimGraceMs:30000, paneQueueRetryMs:60000, timelineHoursDefault:12, timelineHoursMax:72, timelineEvents:40, timelineMarks:1000, timelineTextChars:1000, permissionSends:200, workCommands:8, commandChars:1000, runTailLines:30, runTailReads:4, runAttempts:5, slackFeedFiles:14, slackFeedBytes:1048576, slackLineBytes:8192, slackItems:50, slackProblems:5, slackSeen:2000, askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
+/** @typedef {{merge?:Merge,form:'question'|'work',paneOnly:boolean,needsMac:boolean,file:string,number:number,answered:boolean,stale:boolean,title:string,question:string,options:string[],request:number|null,since:string|null,body:string|null,error:string|null,protocol:1|2,state:'waiting'|'answered'|'acked'|'applied'|'withdrawn'|'legacy-answered'|'error',openId:string|null,deadline:string|null,rewritten:boolean,choices:{id:number,text:string,recommended:boolean}[],answer:{auto?:{reason:'pr-merged',urls:string[]},answerId:string,by:string,at:string,choice:number|null,choiceText:string,note:string,withdrawn:boolean}|null,canAnswer:boolean,answerBlocked:{code:string,reason:string}|null}} Ask */
 /** @typedef {{ok:true,question:string,context:string[],options:string[],text:string}|{ok:false,reason:string}} Prompt */
 /** @typedef {'ask'|'permission'|'merge'|'manual'} TurnKind */
 /** @typedef {'permission'|'merge'|'slack'|'decision'|'work'} TurnCategory */
 /** @typedef {{readable:true,mayWrap:boolean,tool:string,origin:string|null,description:string[],command:string[],notice:string[],question:string,options:{number:number,text:string,kind:'once'|'widen'|'deny'}[]}|{readable:false,reason:string,lines:string[]}} Permission */
-/** @typedef {{merge?:Merge,batch?:Batch,form:'question'|'work'|null,paneOnly:boolean,needsMac:boolean,leadPaneId:string|null,permission:Permission|null,permissionSeq?:number|null,key:string,ticket:Ticket|null,prs:PullRequest[],label:string|null,deadline:string|null,canAnswer:boolean,openId:string|null,answerBlocked:string|null,kind:TurnKind,category:TurnCategory,taskId:string|null,title:string,summary:string,question:string,options:string[],workspace:{id:string,number:number|null}|null,paneId:string|null,askFile:string|null,canFocus:boolean,direct:boolean,since:string|null,sinceSource:'file'|'report'|'ledger'|'observed'|null}} Turn */
+/** @typedef {{merge?:Merge,form:'question'|'work'|null,paneOnly:boolean,needsMac:boolean,leadPaneId:string|null,permission:Permission|null,permissionSeq?:number|null,key:string,ticket:Ticket|null,prs:PullRequest[],label:string|null,deadline:string|null,canAnswer:boolean,openId:string|null,answerBlocked:string|null,kind:TurnKind,category:TurnCategory,taskId:string|null,title:string,summary:string,question:string,options:string[],workspace:{id:string,number:number|null}|null,paneId:string|null,askFile:string|null,canFocus:boolean,direct:boolean,since:string|null,sinceSource:'file'|'report'|'ledger'|'observed'|null}} Turn */
 export const ROLE = Object.freeze({LEAD:'lead', SIBLING:'sibling', OTHER:'other'});
 export const SYNC_SECTION_SHA256 = 'c3a7def178fd5333a328127bc9f95006be3354143b67c76efe66109ea3856dfa';
 /** @typedef {{ok:true}|{ok:false,kind:'changed',section:'1. 同期する'}|{ok:false,kind:'unreadable',reason:'ファイルが無い'|'通常のファイルでない'|'節が無い'|'読み取りエラー'}} SkillMonitorResult */
@@ -122,17 +121,12 @@ export function validAuto({auto,by,choice}){
   return auto===undefined||Boolean(by==='board'&&choice===1&&ANSWER.auto.includes(auto?.reason)&&validTargets(auto.urls)&&auto.urls.length);
 }
 const mergeShape=object({urls:scalar(validTargets,'対象の PR が不正'),auto:boolean,merged:boolean,blocked:nullable(object({code:string,reason:string}))});
-const batchShape=object({eligible:boolean,choice:nullable(integer),needsRead:boolean,blocked:nullable(string)});
 function checkActions(v,p,e,waiting){
   if(!v)return;
-  const {merge,batch}=v;
+  const {merge}=v;
   if(merge!==undefined){
     mergeShape(merge,p+'.merge',e);
     if(!waiting||merge?.auto!==(merge?.blocked===null)||merge?.merged&&!merge.urls?.length)e.push(p+': 自動の判定が不整合');
-  }
-  if(batch!==undefined){
-    batchShape(batch,p+'.batch',e);
-    if(!waiting||batch?.eligible!==(batch?.blocked===null)||batch?.eligible&&!Number.isInteger(batch.choice))e.push(p+': まとめの判定が不整合');
   }
 }
 const answerFields=object({answerId:string,by:enumeration(['board','cos','pane','lead']),at:timestamp,choice:nullable(integer),choiceText:string,note:string,withdrawn:boolean});

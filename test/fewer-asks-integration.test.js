@@ -28,7 +28,6 @@ test('実ファイルから札を組み立て、カード外の PR を待って�
   const readBoard=async(answerEnabled=true)=>buildBoard(await readSources({cosRoot:root,herdr}),new Date(),{answerEnabled,prStatuses:{entries}});
   const before=await readBoard();
   assert.deepEqual(mergeTargetUrls(before),urls);
-  assert.equal(before.turns.find(t=>t.label===id+'-2').batch.choice,1);
   assert.ok(!before.prStages.some(s=>s.url===urls[5]));
   const disabled=await readBoard(false);
   assert.equal(disabled.turns.find(t=>t.label===id+'-1').merge.blocked.code,'not_answerable');
