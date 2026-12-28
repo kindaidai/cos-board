@@ -1,3 +1,4 @@
+import {judgeSlackOpen,routedSlackIds} from '../judge/slack-open.js';
 import {requestSections} from '../parse/brief.js';
 import {DELIVERY,CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
 import {lateReport,referencedAsks,liveUserReport} from '../judge/current-request.js';
@@ -12,7 +13,7 @@ export const checkError=reason=>({kind:'check-error',id:'-',message:cleanCheck(r
  * @param {import('../contract.js').CheckInput} input
  * @returns {import('../contract.js').CheckRow[]}
  */
-export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecords=[],slack=null,extras}) {
+export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecords=[],cosBrokenAsks=[],slack=null,extras}) {
  const threshold={...CHECK,...limits},result=[],age=at=>Number(now)-Date.parse(at);
  const add=(kind,id,message)=>result.push({kind,id,message});
  for(const [name,value] of Object.entries(extras??{}))if(name!=='inbox'&&name!=='relays'&&value?.ok===false)result.push(checkError(`${name}: ${value.reason}`));
@@ -91,9 +92,29 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
  if(!ackRecords.has(COS_TASK_ID))ackRecords.set(COS_TASK_ID,cosRecords);
  for(const [id,records] of ackRecords)for(const record of records)if(askState(record)==='acked'&&age(record.ack.at)>threshold.ackNotAppliedMs)add('ack-not-applied',id,`ask/${record.number} の受領から ${Math.floor(age(record.ack.at)/60000)} 分、答えが適用されていません`);
  if(slack?.source?.kind==='error'||slack?.source?.errors?.length||slack?.source?.fileProblems?.length)result.push(checkError('Slack の記録を信頼して読めません'));
+ const quiet=new Set(),triage=extras.slackTriage;
+ const unreadable=archive.slackUnreadable;
+ if(unreadable?.length)add('unreadable','archive','片付いたタスクを読めません: '+cleanCheck(unreadable[0])+(unreadable.length>1?`（ほか ${unreadable.length-1} 件）`:''));
+ if(triage?.ok&&triage.since!==null&&archive.ok&&slack?.source?.kind==='list'){
+  const routed=new Set([...(archive.slackIds??[]),...tasks.flatMap(routedSlackIds)]),brokenAsks=new Set(cosBrokenAsks);
+  const inFeed=new Set();
+  function inspect(item){
+   const result=judgeSlackOpen({item,now:Number(now),limits:threshold,triage,routed,cosRecords,brokenAsks});
+   if(result.message)add('slack-open',item.id,result.message);
+   if(result.quiet)quiet.add(item.id);
+  }
+  for(const record of slack.source.records){
+   inFeed.add(record.id);
+   inspect({...record,postedAt:Date.parse(record.postedAt),lastAt:Date.parse(record.postedUntil??record.postedAt),inFeed:true});
+  }
+  for(const [id,mark] of triage.marks)if(mark.kind==='ask'&&!inFeed.has(id)){
+   const postedAt=Number(id.split(':')[1])*1000;
+   inspect({id,url:mark.url,needs:null,replied:false,reacted:false,postedAt,lastAt:postedAt,inFeed:false});
+  }
+ }
  for(const record of slack?.source?.kind==='list'?slack.source.records:[]){
   const elapsed=age(record.postedUntil??record.postedAt);
-  if(!['me','group'].includes(record.needs)||record.replied||record.reacted||slack.seen.has(record.id)||elapsed<0||elapsed>threshold.slackWindowMs)continue;
+  if(!['me','group'].includes(record.needs)||record.replied||record.reacted||quiet.has(record.id)||slack.seen.has(record.id)||elapsed<0||elapsed>threshold.slackWindowMs)continue;
   const ts=/\d+\.\d+$/.exec(record.id)?.[0],tokens=[ts,ts?.replace('.',''),record.url].filter(Boolean);
   const mentions=text=>tokens.some(token=>text?.includes(token));
   const reports=tasks.flatMap(task=>(task.reports??[]).filter(report=>[REPORT.USER,REPORT.EXTERNAL,REPORT.DONE].includes(report.state)&&mentions(report.text)).map(report=>({id:task.id,report})));
