@@ -218,6 +218,7 @@ export function validateBoard(board) {
 
 // 答えの記録の契約。画面用の省略した問いとは分けて扱う。
 export const ANSWER = Object.freeze({
+  selfActors:['金田一さん','本人','ユーザー','あなた','ご自身'],
   auto:['pr-merged'],
   workOptions:Object.freeze([Object.freeze({id:1,text:'済んだ',recommended:false}),Object.freeze({id:2,text:'できない',recommended:false})]),
   kinds:['open','answer','ack','applied'], by:['board','cos','pane','lead'],

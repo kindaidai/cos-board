@@ -1,5 +1,6 @@
 import {parseAskHeader} from '../parse/ask.js';
 import {ANSWER} from '../contract.js';
+import {selfTellOption} from '../judge/wait-contact.js';
 const section=(text,name)=>new RegExp('^## '+name+'[ \\t]*\\n([\\s\\S]*?)(?=^#{1,2}\\s|$(?![\\s\\S]))','m').exec(text)?.[1]?.trim() ?? '';
 const length=text=>[...text].length;
 // 引用内のフェンスは、その引用の外へ出た時点で終わる。
@@ -73,4 +74,11 @@ export function parseAskContract(source) {
     deadline=new Date(ms-9*3600000).toISOString();
   }
   return {ok:true,value:{title,question,options,request,deadline,form,paneOnly}};
+}
+
+export function selfTellProblem(value) {
+  if(value.form==='work')return null;
+  const option=value.options.find(({text})=>selfTellOption(text));
+  if(!option)return null;
+  return '選択肢 '+option.id+' は、本人が相手に伝える・頼む形です。名前を「自分で伝える: いつ・どう伝えたかを補足に書いてください」にしてください。Claude が送る案は [Slack] の問いにして、## 全文 に文面を書きます';
 }
