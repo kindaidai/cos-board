@@ -24,6 +24,8 @@ for (const [name, rows, expected, states=[], trusted=true, errors=[]] of [
   ['報告が不確かなら完了扱いしない', again, 4, ['done'], true, ['不正']],
   ['受領済みの片付けが完了', [...extra, cleanup(4,'受領済み')], null, ['done']],
   ['完了後に作業へ戻った', again, 4, ['done','working']],
+  ['片付けは完了したが追加作業が未送信', [...first, work(3,'未送信'), cleanup(4)], 3, ['done']],
+  ['片付けは完了したが追加作業が送信中', [...first, work(3,'送信中'), cleanup(4)], 3, ['done']],
 ]) {
   test('reopenedRequest: ' + name, () => {
     const state = {requestsTrusted:trusted, requests:[...rows].reverse()};
@@ -40,7 +42,7 @@ for (const [name, time, state, late, overrides] of [
   ['同じ分の外部待ち', '07:00:30', 'need-external', false],
   ['更新前の外部待ち', '06:59:00', 'need-external', false],
   ['更新時刻が不明', '07:02:00', 'need-user', false, {ledgerUpdatedAt:null}],
-  ['報告が不確か', '07:02:00', 'need-user', false, {reportsReadable:false}],
+  ['ほかの行が読めなくても、読めた報告は使う', '07:02:00', 'need-user', true, {reportsReadable:false}],
   ['報告なし', '07:02:00', 'need-user', false, {latestReport:null}],
 ]) {
   test('lateReport: ' + name, () => {

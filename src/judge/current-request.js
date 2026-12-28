@@ -23,14 +23,17 @@ export function reopenedRequest(state, reports) {
   const tail = live.filter(r => r.number > first.number);
   if (!tail.some(r => !isCleanup(r))) return null;
 
+  const unsent = tail.find(r => !isCleanup(r) && [DELIVERY.UNSENT, DELIVERY.SENDING].includes(r.delivery));
+  if (unsent) return unsent.number;
   const last = tail.at(-1);
   if (isCleanup(last) && [DELIVERY.SENT, DELIVERY.RECEIVED].includes(last.delivery)
       && latestRequestReport(state, reports, last.number)?.state === REPORT.DONE) return null;
   return last.number;
 }
 
-export function lateReport({latestReport, ledgerUpdatedAt, reportsReadable}) {
-  if (!reportsReadable || !latestReport || latestReport.state === REPORT.DONE || ledgerUpdatedAt == null) return null;
+// 読めない行がほかにあっても、読めた報告だけで再開と分かる。
+export function lateReport({latestReport, ledgerUpdatedAt}) {
+  if (!latestReport || latestReport.state === REPORT.DONE || ledgerUpdatedAt == null) return null;
   // 台帳の時刻は分単位なので、同じ分の報告は除く。
   return Date.parse(latestReport.at) >= Date.parse(ledgerUpdatedAt) + 60000 ? latestReport : null;
 }
