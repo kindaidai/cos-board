@@ -8,7 +8,7 @@ import {parseCosSession} from '../parse/cos-state.js';
 import {parseTaskState} from '../parse/task-state.js';
 import {parseReportLog} from '../parse/report-log.js';
 import {legacyAnswers} from '../judge/task-asks.js';
-import {parseAskContract} from './ask-contract.js';
+import {parseAskContract,selfTellProblem} from './ask-contract.js';
 import {createOnce,checkWritable,readAskRecords,ambiguousNumber} from './store.js';
 import {askState} from './state.js';
 export const hashAsk=text=>createHash('sha256').update(text).digest('hex');
@@ -70,6 +70,7 @@ export async function openAsk(args) {
     const source=await readSafe(args.cosRoot,['tasks',args.id,'ask'],`${args.ask}.md`,{maxBytes:ANSWER.limits.bytes});
     if(source.kind!=='text')return invalid(source.reason??'問いがありません');
     const parsed=parseAskContract(source.text);if(!parsed.ok)return invalid(parsed.reason);
+    const problem=selfTellProblem(parsed.value);if(problem)return invalid(problem);
     const request=args.request??parsed.value.request;if(request!==null&&(!Number.isSafeInteger(request)||request<0))return invalid('依頼番号が不正です');
     const result=await save(args,dir,'open',{...base(args,'open',randomUUID()),...parsed.value,request,askSha256:hashAsk(source.text)});
     const warn=result.code==='ok'&&source.text.split(/\r?\n/).some(line=>hasAwsLogin(line)&&!isPhoneAwsLogin(line));
