@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import {readdirSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {parseAskContract,selfTellProblem} from '../src/answer/ask-contract.js';
-import {selfTellOption} from '../src/judge/wait-contact.js';
+import {parseAskContract,selfTellOptions} from '../src/answer/ask-contract.js';
 
 let total=0,parsed=0,blocked=0;
 for(const root of process.argv.slice(2)){
@@ -18,11 +17,9 @@ for(const root of process.argv.slice(2)){
       const result=parseAskContract(readFileSync(join(dir,name),'utf8'));
       if(!result.ok)continue;
       parsed++;
-      if(!selfTellProblem(result.value))continue;
-      blocked++;
-      for(const {id,text} of result.value.options){
-        if(selfTellOption(text))console.log([join(task,'ask',name),id,text].join('\t'));
-      }
+      const options=selfTellOptions(result.value);
+      if(options.length)blocked++;
+      for(const {id,text} of options)console.log([join(task,'ask',name),id,text].join('\t'));
     }
   }
 }

@@ -18,16 +18,21 @@ export function waitContact(text){
 
 const selfTellName=/^自分で伝える(?=$|[（(:：\s])/;
 const ACT='(?:(?:'+ANSWER.selfActors.join('|')+')(?:が|から)|自分で)';
-const startsWithActor=new RegExp('^'+ACT);
-const tell=new RegExp(ACT+'[^。:：]{0,40}?(?:頼[むみん]|伝え|連絡|話[すし]|聞[くい])|口頭');
-const send=new RegExp(ACT+'[^。:：]{0,40}?(?:送[るりっ]|返[すし])');
+// 「連絡先」「連絡を待つ」「伝える必要はない」は、相手に伝える動きではない。
+const TELL='(?:頼[むみん]|伝え(?!る必要|な|ず)|連絡(?!先|を?待)|話[すし]|聞[くい])';
+const SEND='(?:送[るりっ]|返[すし])';
+const startsWithActor=new RegExp('^(?:[^。:：]{0,20}(?:さん|人)に)?'+ACT);
+const tell=new RegExp(ACT+'[^。:：]*?'+TELL+'|口頭[^。:：]*?'+TELL);
+const send=new RegExp(ACT+'[^。:：]*?'+SEND);
+const sendTo=new RegExp(ACT+'[^。:：]*?(?:さん|人)に[^。:：]*?'+SEND);
 
 export function selfTellOption(text){
  if(selfTellName.test(text))return false;
- const label=text.split(/[:：（(]|\s[—-]\s/)[0];
+ // 名前の途中の括弧（「自分で（Slack で）頼む」）は補足として外し、最後の括弧から後ろは説明とみなす。
+ const label=text.replace(/[（(][^（()）]*[）)](?=[^\s:：（(])/g,'').split(/[:：（(]|\s[—-]\s/)[0];
  // 「山本さんにだけ送る」のような送信案は、説明に本人の別の連絡があっても止めない。
  // 「送らない」「送らず」は説明に本人の行動が書かれるため全文を見る。
- return (startsWithActor.test(label)&&tell.test(label))
+ return (startsWithActor.test(label)&&(tell.test(label)||sendTo.test(label)))
   ||(/^送ら(?:ない|ず)/.test(label)&&(tell.test(text)||send.test(text)))
   ||/^自分で送[るりっ]/.test(label);
 }

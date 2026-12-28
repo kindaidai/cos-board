@@ -76,9 +76,11 @@ export function parseAskContract(source) {
   return {ok:true,value:{title,question,options,request,deadline,form,paneOnly}};
 }
 
+export function selfTellOptions(value) {
+  return value.form==='work' ? [] : value.options.filter(({text})=>selfTellOption(text));
+}
 export function selfTellProblem(value) {
-  if(value.form==='work')return null;
-  const option=value.options.find(({text})=>selfTellOption(text));
+  const [option]=selfTellOptions(value);
   if(!option)return null;
   return '選択肢 '+option.id+' は、本人が相手に伝える・頼む形です。名前を「自分で伝える: いつ・どう伝えたかを補足に書いてください」にしてください。Claude が送る案は [Slack] の問いにして、## 全文 に文面を書きます';
 }
