@@ -28,7 +28,7 @@ export async function createPaneSendLedger({directory,uid=process.getuid(),log=(
    if(e.taskId!==id.taskId||e.ask!==id.ask||e.openId!==id.openId||
       (e.round===undefined?1:e.round)!==id.round||!['sent','unknown'].includes(e.state)||
       typeof e.at!=='string'||Number.isNaN(Date.parse(e.at)))return null;
-   if(Object.hasOwn(e,'choice')&&(!(e.choice===null||Number.isInteger(e.choice))||!/^[a-f0-9]{64}$/.test(e.textSha256)))return null;
+   if(Object.hasOwn(e,'choice')&&(!(e.choice===null||Number.isInteger(e.choice))||typeof e.textSha256!=='string'||!/^[a-f0-9]{64}$/.test(e.textSha256)))return null;
    return {...e,round:id.round};
   }catch{return null;}
  }

@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp,rm,writeFile,symlink,readdir} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdtemp,rm,readFile,writeFile,symlink,readdir} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
 const api=await import('../src/io/pane-send-ledger.js').catch(()=>null);
 const entry={taskId:'DEMO-101',ask:1,openId:'11111111-1111-4111-8111-111111111111',paneId:'wD1:p1',workspaceId:'wD1',textSha256:'a'.repeat(64),at:new Date().toISOString()};const key=`${entry.taskId}:1:${entry.openId}`;
 test('永続claimは排他、再起動・破損は再送不可、未送信だけrelease',async t=>{
@@ -81,4 +81,14 @@ test('初回の消失を再読しても未送信に戻さない',async t=>{
  await a.claim(first);await a.settle(key,{moved:true});await rm(file(1));
  for(let i=0;i<3;i++)assert.equal((await a.reload(entry))?.state,'unknown');
  assert.equal((await a.claim(first)).created,false);
+});
+
+test('文の SHA-256 が文字列でない記録は、送ったか不明とみなす',async t=>{
+ const {a,file,restart}=await rounds(t);
+ await a.claim(first);await a.settle(key,{moved:true});
+ const record=JSON.parse(await readFile(file(1),'utf8'));
+ await writeFile(file(1),JSON.stringify({...record,textSha256:[record.textSha256]}));
+ const b=await restart();
+ assert.equal(b.entries().get(key).state,'unknown');
+ assert.equal((await b.claim({...first,round:2})).created,false);
 });

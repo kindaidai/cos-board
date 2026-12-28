@@ -60,5 +60,10 @@ test('続送の契約',async()=>{
  for(const obj of [paneSend,paneSend.attempt]){
   const n=obj.round;obj.round=0;assert.ok(validateBoard(board).length);obj.round=n;
  }
+ for(const [target,key,bad] of [[paneSend.attempt,'state','unknown'],[paneSend.attempt,'chose',true],[paneSend.attempt,'moved',false],
+  [paneSend.attempt,'round',99999],[paneSend,'round',1],[paneSend,'queueable',true]]){
+  const old=target[key];target[key]=bad;assert.ok(validateBoard(board).length,key);target[key]=old;
+ }
+ assert.deepEqual(validateBoard(board),[]);
  paneSend.attempt.resendable=false;assert.ok(validateBoard(board).length);
 });
