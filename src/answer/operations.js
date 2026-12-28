@@ -25,12 +25,18 @@ export async function identifyActor(cosRoot,id,session) {
   const cos=await readSafe(cosRoot,[],'cos.state');
   return {role:cos.kind==='text'&&parseCosSession(cos.text)===session?'cos':null,session};
 }
+// 主担当を兼ねていても CoS として扱う（identifyActor は主担当を先に返す）。
+export async function isCosSession(cosRoot,session) {
+  if(!session)return false;
+  const source=await readSafe(cosRoot,[],'cos.state');
+  return source.kind==='text'&&parseCosSession(source.text)===session;
+}
 async function authorized(args,roles) {
   if(!roles.includes(args.actor?.role))return false;
   if(args.actor.role==='board')return true;
   const actor=await identifyActor(args.cosRoot,args.id,args.actor.session);
   // 同じセッションが両方の役割を持つ場合も、明示された役割を検査する。
-  if(args.actor.role==='cos') {const source=await readSafe(args.cosRoot,[],'cos.state');return source.kind==='text'&&parseCosSession(source.text)===args.actor.session;}
+  if(args.actor.role==='cos')return isCosSession(args.cosRoot,args.actor.session);
   return actor.role===args.actor.role;
 }
 async function perform(args,roles,fn,{number=true}={}) {

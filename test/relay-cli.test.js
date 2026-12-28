@@ -18,6 +18,16 @@ test('list は誰でも読めるが、閉じるのは CoS だけ。cos 宛には
  assert.equal(relay('list').stdout,'');
 });
 
+test('CoS が送り元の主担当でもあるとき、その中継を自分で閉じられる',async t=>{
+ const {report,relay,put,cli}=await setup(t);
+ assert.equal(report('foo','1','relay','cos','依頼').status,0);
+ assert.equal(report('foo','1','relay','bar','別の依頼').status,0);
+ await put('tasks/foo/lead','chief');
+ assert.equal(cli('relay',['drop','foo','1','理由'],'lead').status,4);
+ assert.equal(relay('done','foo','1','--note','済み').status,0);
+ assert.equal(relay('drop','foo','2','理由').status,0);
+});
+
 test('done は宛先不足・未送信・別節・境目違い・重複見出しを断り、全件送達後だけ閉じる',async t=>{
  const {report,relay,state,put,get,path}=await setup(t);
  report('foo','1','relay','bar,baz','依頼');

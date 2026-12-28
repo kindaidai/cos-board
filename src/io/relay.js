@@ -45,9 +45,10 @@ async function isClosed(root,group,cache){
  return false;
 }
 
-export async function readRelays(root,{cache,verifyClosed=true}={}){
+export async function readRelays(root,{cache,verifyClosed=true,task}={}){
  const {groups,unreadable}=await index(root),items=[];
  for(const group of groups.values()){
+  if(task!==undefined&&group.task!==task)continue;
   if(group.closed.length){
    if(!verifyClosed||await isClosed(root,group,cache)){
     cache?.delete(group.open);

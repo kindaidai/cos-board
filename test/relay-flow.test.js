@@ -103,15 +103,37 @@ test('30 分超の未送信と relay-open をボード契約が受け付ける',
  assert.deepEqual(validateBoard(b),[]);
 });
 
-test('relays 省略可。下書き・不正日時を除き、最小番号の送信中だけ受領の有無を案内',async t=>{
+test('relays 省略可。下書き・見出しなしを除き、最小番号の送信中だけ受領の有無を案内',async t=>{
  const extras=await readCheckExtras(await setup(t));
  delete extras.relays;
  const task={id:'foo',stateTrusted:true,reportsReadable:true,requests:[3,1,2].map(number=>({number,delivery:'送信中'})),
-  briefText:heading.replace('01-01','02-30')+heading.replace('依頼 1','依頼 2')+heading.replace('依頼 1','依頼 3')};
+  briefText:heading.replace('依頼 1','依頼 2')+heading.replace('依頼 1','依頼 3')};
  const check=(reports,draft=false)=>runChecks({extras,tasks:[{...task,reports,draft}],now:new Date(2026,0,2),ledger:{value:{rows:[]},errors:[]},herdr:{ok:true}});
  assert.deepEqual(check([],true),[]);
  const absent=check([{request:3,text:'秘密'}]);
  assert.equal(absent.length,1);
  assert.match(absent[0].message,/依頼 2 .*画面/);
- assert.match(check([{request:2,text:'秘密'}])[0].message,/受領の報告/);
+ assert.match(check([{request:2,state:'working',text:'絵本を整理中'}])[0].message,/受領の報告/);
+});
+
+for(const [delivery,brief,reason] of [
+ ['未送信',heading.replace('01-01','02-30'),'見出しの時刻を読めません'],
+ ['送信中',heading+heading,'見出しが複数あります'],
+])test(delivery+'の見出しの不備は30分待たずに知らせる',async t=>{
+ const f=await setup(t);
+ await f.state('foo',delivery);
+ await f.put('tasks/foo/brief.md',brief);
+ const checks=(await board(f,new Date(2026,0,1,0,1))).checks.filter(r=>r.kind==='request-unsent');
+ assert.deepEqual(checks.map(r=>r.message),['依頼 1 は'+delivery+'ですが、brief.md の'+reason+'。見出しを直してください']);
+});
+
+test('送信中の note だけでは受領とみなさない',async t=>{
+ const f=await setup(t);
+ await f.state('foo','送信中');
+ await f.put('tasks/foo/brief.md',heading);
+ assert.equal(f.report('foo','1','note','花壇は南向き').status,0);
+ const message=async()=>(await board(f,new Date(2026,0,2))).checks.find(r=>r.kind==='request-unsent').message;
+ assert.match(await message(),/主担当の画面/);
+ assert.equal(f.report('foo','1','working','花壇を耕しています').status,0);
+ assert.match(await message(),/受領の報告/);
 });

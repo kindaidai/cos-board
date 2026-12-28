@@ -48,3 +48,14 @@ test('symlink・名前の不一致・形の不正とキャッシュ更新、閉�
  await put('foo.bar.1.closed.json',closed);
  assert.deepEqual((await read()).items,[]);
 });
+
+test('送り元を指定すると他の送り元の開いた記録も閉じた記録も読まない',async t=>{
+ const {root}=await fixtureDirectory(t),cache=new Map();
+ await createRelay(root,record);
+ await createRelay(root,{...record,task:'foo'});
+ await createRelay(root,{...record,task:'foo'});
+ await closeRelay(root,'foo',1,{...closed,task:'foo'});
+ await writeFile(join(root,'relay','foo.3.json'),'{}');
+ assert.deepEqual(await readRelays(root,{task:'foo.bar',cache}),{items:[record],unreadable:[]});
+ assert.deepEqual([...cache.keys()],['foo.bar.1.json']);
+});

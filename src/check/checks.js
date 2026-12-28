@@ -99,12 +99,17 @@ function unsentMessage(task,age,limit){
  const sections=requestSections(task.briefText);
  for(const {number,delivery} of pending.sort((a,b)=>a.number-b.number)){
   const matches=sections.filter(s=>s.number===number);
-  if(matches.length!==1||!matches[0].at)continue;
+  // 依頼表に行を足してから依頼書を書くまでの間は知らせない。
+  if(!matches.length)continue;
+  if(matches.length>1||!matches[0].at){
+   const reason=matches.length>1?'見出しが複数あります':'見出しの時刻を読めません';
+   return `依頼 ${number} は${delivery}ですが、brief.md の${reason}。見出しを直してください`;
+  }
   const elapsed=age(matches[0].at);
   if(elapsed<=limit)continue;
   const prefix=`依頼 ${number} が ${Math.floor(elapsed/60000)} 分、`;
   if(delivery===DELIVERY.UNSENT)return prefix+'未送信のままです。主担当が空いたら送り、要らなければ送達を取り消しにしてください';
-  if(task.reports?.some(r=>r.request===number))return prefix+'送信中のままですが、受領の報告があります。送達を送信済みに直してください';
+  if(task.reports?.some(r=>r.request===number&&r.state!==REPORT.NOTE))return prefix+'送信中のままですが、受領の報告があります。送達を送信済みに直してください';
   return prefix+'送信中のままです。主担当の画面で届いたかを確かめ、届いていなければ送り直してください';
  }
  return null;

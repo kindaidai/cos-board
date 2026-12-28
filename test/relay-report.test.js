@@ -66,3 +66,30 @@ test('空白だけの中継は保存先を作る前に使い方の誤りとし�
  assert.equal(report('foo','1','relay','bar','　').status,2);
  await assert.rejects(readdir(path('relay')),{code:'ENOENT'});
 });
+
+test('archive/tasks が読めなくても現役 ID で判定し警告を1行出す',async t=>{
+ const {report,path,get}=await setup(t);
+ await mkdir(path('archive'));
+ await symlink(path('tasks'),path('archive/tasks'));
+ const r=report('foo','1','note','bar に花壇の種を渡してほしい');
+ assert.equal(r.status,0,r.stderr);
+ assert.match(r.stderr,/^警告: .*archive\/tasks.*\n知らせ: .*\n$/);
+ assert.deepEqual((await get('relay/foo.1.json')).hints,['bar']);
+ assert.match(report('show','foo').stdout,/花壇の種/);
+});
+
+test('tasks の一覧が読めないときは報告を保存しない',async t=>{
+ const {report,path}=await setup(t);
+ await chmod(path('tasks'),0o100);
+ try{
+  assert.equal(report('foo','1','note','bar に絵本を届けてほしい').status,3);
+ }finally{await chmod(path('tasks'),0o700);}
+ await assert.rejects(readFile(path('tasks/foo/report.log')),{code:'ENOENT'});
+});
+
+test('宛先は tasks の名前と大小文字まで一致する通常のディレクトリに限る',async t=>{
+ const {report,path}=await setup(t);
+ await symlink(path('tasks/bar'),path('tasks/rose'));
+ for(const to of ['BAR','rose'])assert.equal(report('foo','1','relay',to,'花壇の名札').status,2,to);
+ await assert.rejects(readdir(path('relay')),{code:'ENOENT'});
+});

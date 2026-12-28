@@ -1,4 +1,4 @@
-import {identifyActor} from '../answer/operations.js';
+import {isCosSession} from '../answer/operations.js';
 import {DELIVERY,LIMITS,VALID_ID,VALID_ASK_NUMBER,RELAY} from '../contract.js';
 import {listSafe,readSafe} from '../io/read-sources.js';
 import {closeRelay,inspectRelay,readRelays} from '../io/relay.js';
@@ -62,8 +62,7 @@ export async function runRelay(root,[command,id,n,...args],session){
  if(!VALID_ID.test(id??'')||!/^[1-9]\d{0,5}$/.test(n))return usage;
  const close=parseClose(command,args);
  if(!close)return usage;
- const actor=await identifyActor(root,id,session);
- if(actor.role!=='cos')return result(4,'閉じられるのは CoS だけです');
+ if(!await isCosSession(root,session))return result(4,'閉じられるのは CoS だけです');
  const number=Number(n);
  if(command==='done'){
   const {status,item}=await inspectRelay(root,id,number);
