@@ -3,12 +3,9 @@ import assert from 'node:assert/strict';
 import {parseAskContract} from '../src/answer/ask-contract.js';
 import {mergeAskTargets} from '../src/parse/ask.js';
 import {mergeAuto} from '../src/judge/merge-auto.js';
-import {batchAnswer} from '../src/judge/batch.js';
-import {buildCosAsks} from '../src/judge/cos-asks.js';
 import {createPrWatch} from '../src/io/pr-watch.js';
 import {createMergePoller} from '../src/server/merge-auto.js';
 import {node,response} from './pr-fixture.js';
-import {question} from './answer-helpers.js';
 
 const url='https://github.com/o/r/pull/1';
 const work='# ask/1 [マージ] r#1\n- 種類: 作業\n## 作業\n'+url;
@@ -17,18 +14,6 @@ function ask(body){
   assert.ok(parsed.ok,parsed.reason);
   return {...parsed.value,body,canAnswer:true,state:'waiting',number:1,openId:'open'};
 }
-
-for(const area of ['題','コード'])test('一括回答は'+area+'の下線で区切った本番名を除外し、英数字が隣接する語は残す',()=>{
-  function check(name){
-    const text=area==='題'?question.replace('選ぶ',name):question+'## 材料\n```sh\necho '+name+'\n```';
-    const value=ask(text);
-    return batchAnswer(value,value);
-  }
-  for(const name of ['app_production.users','PROD_DB_URL','production_backend','db_prd_1'])
-    assert.equal(check(name).blocked,'production',name);
-  for(const name of ['product','reproduction','prod2','2prd'])
-    assert.equal(check(name).eligible,true,name);
-});
 
 function mergedWork(extra){
   return mergeAuto(ask(work+'\n'+extra),{entries:new Map([[url,{status:{state:'merged'}}]])});
@@ -88,27 +73,10 @@ for(const [name,samples] of [['2 コードブロック',blocks],['7 リスト・
     for(const sample of samples)
       assert.equal(mergeAuto(ask(work+'\n\n'+sample),{entries:new Map()}).blocked?.code,'commands',sample);
   });
-  test(name+' の本番操作は一括回答できない',()=>{
-    for(const sample of samples){
-      const value=ask(question+'## 材料\n\n'+sample);
-      assert.equal(batchAnswer(value,value).blocked,'production',sample);
-    }
-  });
 }
 test('2 リストの続き・ネスト・インラインの語はコードにしない',()=>{
-  for(const sample of ['- 項目\n\n    prod の説明','    - prod','    * prod','    1. prod','`release-gate`','説明\n    prod','- ~~~\n  test\n  ~~~\nprod']){
-    const value=ask(question+'## 材料\n\n'+sample);
-    assert.equal(batchAnswer(value,value).eligible,true,sample);
-    if(!sample.includes('~~~'))assert.equal(mergeAuto(ask(work+'\n\n'+sample),{entries:new Map()}).auto,true,sample);
-  }
-});
-for(const kind of ['タスク','CoS'])test('4 '+kind+' の題だけに送信・返信・投稿があっても読了を求める',()=>{
-  for(const title of ['送信','顧客への返信','投稿']){
-    const text=question.replace('選ぶ',title);
-    const open={...parseAskContract(text).value,session:'s',askSha256:'hash'};
-    const source={lead:{kind:'text',text:'s'},records:[{number:1,open}],asks:{kind:'list',files:[{name:'1.md',source:{kind:'text',text},sha256:'hash'}]}};
-    const result=kind==='タスク'?batchAnswer(ask(text),open):buildCosAsks({source,enabled:true,cos:{pane:'p',session:'s'},herdr:{ok:true,agents:[{pane_id:'p',agent:'claude',name:'cos'}]}}).asks[0].batch;
-    assert.ok(result.eligible&&result.needsRead,title);
+  for(const sample of ['- 項目\n\n    prod の説明','    - prod','    * prod','    1. prod','`release-gate`','説明\n    prod']){
+    assert.equal(mergeAuto(ask(work+'\n\n'+sample),{entries:new Map()}).auto,true,sample);
   }
 });
 test('5 大文字を含む URL で取得済みの merged も有効',()=>{

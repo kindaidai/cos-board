@@ -12,7 +12,7 @@ function setup(respond=()=>response()){
  const watch=createPrWatch({gh:async query=>{calls.push(query);return respond(query);},now:()=>time,log:line=>logs.push(line)});
  return {watch,calls,logs,set:ms=>time=ms};
 }
-test('watch is request-driven, single-flight and rate-limited with fair batches',async()=>{
+test('watch is request-driven, single-flight and rate-limited with fair request scheduling',async()=>{
  let resolve;const f=setup(()=>new Promise(r=>resolve=r));assert.equal(f.calls.length,0);
  f.watch.request(urls);f.watch.request(urls);assert.equal(f.calls.length,1);
  resolve({kind:'exited',...response(Array(20).fill(node({mergeable:'UNKNOWN'})))});await f.watch.idle();

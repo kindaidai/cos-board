@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {httpFixture,all,token} from './one-tap-helpers.js';
+import {showBoard} from './asks-dom-helper.js';
 import {writeFile,readFile,rename,stat,utimes} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -104,4 +106,42 @@ for(const [name,age,status,session,allowed] of [
  if(session!=='lead-session'){const path=join(dir,'1.open.json');const open=JSON.parse(await readFile(path,'utf8'));await writeFile(path,JSON.stringify({...open,session}));}
  const b=buildBoard(await readSources({cosRoot:root,herdr:fakeHerdr}),now,{answerEnabled:true});const ask=cardOf(b).asks.find(a=>a.number===2);
  assert.equal(ask.canAnswer,true);assert.equal(ask.answerBlocked,null);
+});
+
+async function recommendedAsk(t){
+ const {root,dir,args}=await boardFixture(t);
+ const {open}=await ops.openAsk(args);
+ const readBoard=async()=>buildBoard(await readSources({cosRoot:root,herdr:fakeHerdr}),now,{answerEnabled:true});
+ const {post,send}=await httpFixture(t,{readBoard,answers:{submit:data=>ops.putAnswer({...data,cosRoot:root})}});
+ const board=(await send('/api/board',{headers:{'X-CoS-Board-Token':token}})).json();
+ const turn=board.turns.find(v=>v.label==='DEMO-101-1'),ask=cardOf(board).asks[0];
+ assert.ok(board.canWrite&&turn.canAnswer&&ask.choices[0].recommended);
+ return {board,turn,ask,post,dir,open};
+}
+
+test('推奨のある回答可能な札にチェック欄を表示しない',async t=>{
+ const {board}=await recommendedAsk(t);
+ const {nodes}=await showBoard(t,{board});
+ assert.match(nodes.turns.textContent,/選ぶ/);
+ assert.equal(all(nodes.turns).filter(n=>n.type==='checkbox').length,0);
+});
+
+test('未定義の POST は書き込み権限があっても回答を記録しない',async t=>{
+ const {post,dir,open}=await recommendedAsk(t);
+ const body={items:[{taskId:'DEMO-101',ask:1,choice:1,openId:open.openId}]};
+ const unknown=await post('/api/unknown',body);
+ const response=await post('/api/answer-batch',body);
+ assert.equal(response.status,unknown.status);
+ assert.deepEqual(response.json(),unknown.json());
+ await assert.rejects(readFile(join(dir,'1.answer.json')),{code:'ENOENT'});
+});
+
+test('/api/board は問いと札に個別回答用の項目だけを返す',async t=>{
+ const {turn,ask}=await recommendedAsk(t);
+ const fields='form paneOnly needsMac title question options since openId deadline canAnswer answerBlocked';
+ const extra=(value,names)=>Object.keys(value).filter(k=>!(fields+' '+names).split(' ').includes(k));
+ assert.deepEqual({
+   turn:extra(turn,'leadPaneId permission key ticket prs label kind category taskId summary workspace paneId askFile canFocus direct sinceSource'),
+   ask:extra(ask,'file number answered stale request body error protocol state rewritten choices answer')
+ },{turn:[],ask:[]});
 });

@@ -3,7 +3,7 @@ import {workRunRequest} from './work-run.js';
 import {permissionSendRequest} from './permission-send.js';
 import {slackSeenRequest} from './slack-seen.js';
 import {paneSendRequest,paneSendCancelRequest,createPaneQueuePoller} from './pane-send.js';
-import {answerBatchRequest,answerRequest, tokenMatches} from './answer.js';
+import {answerRequest, tokenMatches} from './answer.js';
 import { createServer } from 'node:http';
 import { LIMITS, VALID_WORKSPACE, VALID_PANE, skillWarning } from '../contract.js';
 import { parseHerdr } from '../parse/herdr.js';
@@ -70,10 +70,9 @@ export function createApp({mergeAutoEnabled=true,mergeAutoIntervalMs=15000,onMer
     await mobile.initialize(port);
     const access=classifyRequest({headers:req.headers,port,remote:mobile.config});
     if(!access){logDenied({headers:req.headers,port,remote:mobile.config});return send(res,403,{error:'Host が不正です'});}
-    const currentPermissions=()=>capabilities({via:access.via,mode:mobile.config?.mode,answersEnabled:answers?.enabled,
+    const permissions=capabilities({via:access.via,mode:mobile.config?.mode,answersEnabled:answers?.enabled,
       localToken:access.via==='local'&&tokenMatches(req.headers['x-cos-board-token'],answers?.token),
       registered:access.via==='remote'&&mobile.registry.matches(req.headers.cookie)});
-    const permissions=currentPermissions();
     let path,searchParams;
     try { ({pathname:path,searchParams} = new URL(req.url, `http://${req.headers.host}`)); }
     catch { return send(res,400,{error:'URL が不正です'}); }
@@ -100,7 +99,6 @@ export function createApp({mergeAutoEnabled=true,mergeAutoIntervalMs=15000,onMer
         return sendBoardResponse({req,res,access,value:timeline,send});
       }
       if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,access,permissions,answers,refresh,invalidate,send,now});
-      if(req.method==='POST'&&path==='/api/answer-batch')return await answerBatchRequest({req,res,access,permissions,currentPermissions,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/work-run')return await workRunRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,running});
       if(req.method==='POST'&&path==='/api/permission-send')return await permissionSendRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,sending});

@@ -1,4 +1,3 @@
-import {batchAnswer} from './batch.js';
 import {mergeAuto} from './merge-auto.js';
 import {workRunView} from '../answer/work-run.js';
 import {permissionToken,permissionSendView} from '../answer/permission-send.js';
@@ -96,7 +95,6 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
         ask.answerBlocked=eligibility.ok?null:{code:eligibility.code,reason:eligibility.reason};
       }
       if(ask.state==='waiting'){
-        ask.batch=batchAnswer(ask,record?.open);
         const merge=mergeAuto(ask,prStatuses,mergeAutoEnabled);
         if(merge)ask.merge=merge;
       }

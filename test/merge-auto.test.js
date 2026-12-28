@@ -33,11 +33,11 @@ test('自動だけを起動引数で止められる',()=>{
   assert.equal(parseOptions(['--merge-auto','off']).mergeAuto,'off');
   assert.throws(()=>parseOptions(['--merge-auto','bad']));
 });
-test('タスクと CoS の札の両方で merge と batch を転記する',()=>{
-  const ask={file:'1.md',number:1,title:'題',body:'文',merge:{auto:true},batch:{eligible:false}};
+test('タスクと CoS の札の両方で merge を転記する',()=>{
+  const ask={file:'1.md',number:1,title:'題',body:'文',merge:{auto:true}};
   const turns=buildTurns([{kind:'task',id:'task',asks:[ask],panes:[],nextAction:''}],new Date(),{cosAsks:{asks:[ask]}});
   assert.equal(turns.length,2);
-  for(const turn of turns){assert.deepEqual(turn.merge,ask.merge);assert.deepEqual(turn.batch,ask.batch);}
+  for(const turn of turns)assert.deepEqual(turn.merge,ask.merge);
 });
 
 test('公開時と同じく ask 番号を省いた題でも PR の参照を確認する',()=>{

@@ -12,7 +12,7 @@ test('自動だけを先頭の札にまとめ、元の行を変えない',()=>{
   assert.equal(rows[0].others,undefined);
 });
 test('見出しと絞り込みは行数で、残りの札から全文を開ける',async t=>{
-  const {nodes,doc}=await showBoard(t,rows);
+  const {nodes,doc}=await showBoard(t,{turns:rows});
   assert.match(nodes.turns.textContent,/あなたの番 2 件/);
   assert.match(nodes.turns.textContent,/マージ 2/);
   assert.match(nodes.turns.textContent,/自動では閉じません: 手動/);

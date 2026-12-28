@@ -1,5 +1,3 @@
-import {batchLimit,batchKey,selectable,selectBatch,reconcileBatch,batchSnapshot} from './batch.js';
-import {showBatch} from './batch-form.js';
 import {createWorkRunStore,createOperationPoller} from './work-run.js';
 import {mountWorkRunForm} from './work-run-form.js';
 import {createPermissionSendStore} from './permission-send.js';
@@ -320,39 +318,8 @@ function appendQuestion(parent, source) {
 }
 function deadlineNode(value,due){const node=element('p','deadline '+due.className,due.text);node.dataset.deadline=value;return node;}
 function elapsedNode(turn,view){const node=element('p','turn-meta',view.since+' · '+view.waited);if(turn.since){node.dataset.since=turn.since;node.dataset.sinceSource=turn.sinceSource??'';}return node;}
-let selectedBatch=new Map(),batchForm=null;
 function restoreFocus(id){
   if(id)[...document.querySelectorAll('[data-focus-id]')].find(n=>n.dataset.focusId===id)?.focus({preventScroll:true});
-}
-function changeSelection(next){
-  const focusedId=document.activeElement?.dataset.focusId;
-  selectedBatch=next;
-  renderTurns(state.data,state.connected,groupMergeTurns(state.data.turns));
-  restoreFocus(focusedId);
-}
-function confirmBatch(){
-  const rows=batchSnapshot(state.data,selectedBatch);
-  if(!rows.length)return;
-  batchForm?.destroy();
-  batchForm=showBatch({document,rows,send:input=>sendWrite('/api/answer-batch',input),
-    onResults(results,active){
-      results.forEach((result,i)=>{if(result.status===201)selectedBatch.delete(active[i].key);});
-      changeSelection(selectedBatch);
-      void poller.refresh();
-    }});
-}
-function batchCheck(turn){
-  const key=batchKey(turn),label=element('label','batch-check'),box=element('input');
-  box.type='checkbox';box.checked=selectedBatch.has(key);
-  box.dataset.focusId='batch:'+key;
-  box.disabled=!box.checked&&selectedBatch.size>=batchLimit;
-  box.addEventListener('change',()=>{
-    const next=new Map(selectedBatch);
-    if(!box.checked)next.delete(key);
-    changeSelection(box.checked?selectBatch(next,[turn]):next);
-  });
-  label.append(box,element('span','','推奨でまとめる'));
-  return label;
 }
 function turnRow(turn) {
   const view=turnView(turn,Date.now());
@@ -375,7 +342,6 @@ function turnRow(turn) {
   if(due)description.append(deadlineNode(turn.deadline,due));
   if(turn.answerBlocked)description.append(element('p','turn-meta',turn.answerBlocked));
   const actions=element('div','turn-actions');
-  if(state.data.canWrite&&selectable(turn))actions.append(batchCheck(turn));
   if(!turn.paneOnly&&turn.canAnswer&&state.data.canWrite)actions.append(answerButton(turn));
   const paneAction=paneActions(turn);if(paneAction)actions.append(paneAction);
   if (view.detailLabel) actions.append(detailButton(turn,turn.kind==='permission'&&turn.permissionSend?.sendable&&state.data.canPermissionSend?'読んで答える':view.detailLabel));
@@ -426,13 +392,6 @@ function renderTurns(data,connected,rows) {
   turnFilter={category,known};
   updateTurnFilterStatus(hiddenFresh);
   const content=[heading];
-  if(selectedBatch.size&&data.canWrite){
-    const bar=element('div','turn-actions');
-    bar.append(closeButton('選んだ '+selectedBatch.size+' 件を確かめる','batch','confirm',confirmBatch),
-      closeButton('選べる札を選ぶ（30 件まで）','batch','all',()=>changeSelection(selectBatch(selectedBatch,visible))),
-      closeButton('選択を外す','batch','clear',()=>changeSelection(new Map())));
-    content.push(bar);
-  }
   if(data.turns.length)content.push(filterButtons(buttons));
   const selected=buttons.find(b=>b.pressed);
   if(category)content.push(element('p','turn-filter-note','「'+selected.label+'」の '+visible.length+' 件だけ表示しています。ほか '+hidden+' 件は隠れています'+(hiddenFresh?'（新着 '+hiddenFresh+'）':'')));
@@ -665,8 +624,6 @@ const poller = createPoller({
   },
   onData:data=>{
     if(pairing.phase!=='ready')return;
-    selectedBatch=reconcileBatch(selectedBatch,data.turns,data.canWrite);
-    batchForm?.sync(selectedBatch);
     checkPermissionDetail(data);
     Object.assign(state,{data,fetchedAt:new Date(),connected:true});
     updateBoardView(turnFilterReceive(groupMergeTurns(data.turns),turnFilter));updateElapsed();
@@ -689,7 +646,6 @@ function renderPair(){
   for(const control of document.getElementById('pair-form').querySelectorAll?.('input,button')??[])control.disabled=pairing.phase==='submitting';
 }
 function requirePair(){
-  selectedBatch.clear();batchForm?.destroy();batchForm=null;
   turnFilter={category:null,known:new Set()};
   updateTurnFilterStatus(0);
   pairing=pairTransition(pairing,{type:'required'});poller.pause();operationPoller.stop();workForm?.destroy();workForm=null;workRunStore=createWorkRunStore();
