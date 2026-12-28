@@ -1,6 +1,8 @@
 import {requestSections} from '../parse/brief.js';
 import {DELIVERY,CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
 import {referencedAsks,liveUserReport} from '../judge/current-request.js';
+import {judgeWaitContact} from '../judge/wait-contact.js';
+import {judgeWaitPeer} from '../judge/wait-peer.js';
 import {askState} from '../answer/state.js';
 import {reportKey} from '../watch/items.js';
 export const cleanCheck=value=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g,' ');
@@ -52,6 +54,13 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
     add('wait-idle',task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、待つだけになっています。${action}`);
    }
   }
+  if(task.rule==='10c'&&!task.cancel&&!task.resident&&report?.state===REPORT.EXTERNAL){
+   const contact=judgeWaitContact({text:report.text,records:task.records,now:Number(now),limit:threshold.waitOverdueMs});
+   if(contact?.kind==='wait-unasked')add(contact.kind,task.id,`依頼 ${report.request} の need-external が人を待っていますが、Slack で頼んだ形跡（permalink）が本文にありません`);
+   if(contact?.kind==='wait-overdue')add(contact.kind,task.id,`依頼 ${report.request} の人待ちは、最後に頼んでから ${contact.hours} 時間、催促がありません`);
+   const peer=judgeWaitPeer({report,self:task.id,tasks,archive,now:Number(now),limit:threshold.waitPeerMs});
+   if(peer)add('wait-peer',task.id,peerMessage(report.request,peer));
+  }
   if(!task.draft&&VALID_WORKSPACE.test(task.workspace??'')&&herdr.ok&&!herdr.workspacesPartial&&task.workspacePresent===false)add('workspace-missing',task.id,'記録された workspace が Herdr にありません');
  }
  if(inbox&&(!inbox.ok||inbox.unreadable))add('unreadable','inbox','受け箱の一覧または写しを読めません');
@@ -90,6 +99,16 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
   }
  }
  return result.sort((a,b)=>CHECK_KINDS.indexOf(a.kind)-CHECK_KINDS.indexOf(b.kind)||a.id.localeCompare(b.id,'en'));
+}
+
+function peerMessage(request,{peers,hours}){
+ const priority={done:0,archived:1,active:2};
+ const {id,cause}=peers.toSorted((a,b)=>priority[a.cause]-priority[b.cause]||a.id.localeCompare(b.id,'en'))[0];
+ const suffix=peers.length>1?`（ほか ${peers.length-1} 件）`:'';
+ const prefix=`依頼 ${request} の need-external`;
+ if(cause==='done')return prefix+` が待つ担当 ${id} が、報告のあとに done を書いています`+suffix;
+ if(cause==='archived')return prefix+` が待つ担当 ${id} は、報告のあとに片付けられています`+suffix;
+ return prefix+` から ${hours} 時間、待つ担当 ${id} に新しい報告があります`+suffix;
 }
 
 function unsentMessage(task,age,limit){

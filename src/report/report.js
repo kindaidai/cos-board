@@ -9,7 +9,8 @@ import {readSafe,listSafe} from '../io/read-sources.js';
 import {askUsable} from '../parse/ask.js';
 import {readAskRecords} from '../answer/store.js';
 import {parseTaskState} from '../parse/task-state.js';
-import {currentRequest} from '../judge/current-request.js';
+import {judgeWaitContact} from '../judge/wait-contact.js';
+import {currentRequest,referencedAsks} from '../judge/current-request.js';
 import {RELAY,VALID_ID,VALID_ASK_NUMBER} from '../contract.js';
 
 const result=(code,stderr='',stdout='')=>({code,stderr,stdout});
@@ -155,6 +156,11 @@ export async function writeReport({id,request,state,text},{session=process.env.C
     const number=await recordRelay(context,{kind:'text',to:[],hints:match.hints,seq,state});
     warnings.push(`知らせ: この報告は別のタスクか CoS への頼みに見えるので、CoS の確認待ちに入れました（${id}/relay/${number}）。出し直しは要りません。次からは cos-report ${id} ${request} relay <宛先のタスク ID か cos> "<頼むこと>" で出してください`);
    }
+  }
+  if(state==='need-external'&&!stateValue?.resident){
+   const records=referencedAsks({text}).length?await readAskRecords(cosRoot,id):[];
+   const contact=judgeWaitContact({text,records,now:Number(now),limit:Infinity});
+   if(contact?.kind==='wait-unasked')warnings.push('警告: 人（〜さん）を待つ need-external ですが、Slack で頼んだ形跡が本文にありません。頼んだ発言の permalink を入れて報告し直してください（GitHub の review request だけでは足りません）。まだ頼んでいなければ、頼む文面を ask で出して need-user に。本人が「自分で伝える」か「まだ待つ」と答えた ask があれば、その ask/<連番>.md を書いてください。人を待っていないなら「人待ちなし」と書いてください');
   }
   const file=await open(logPath,constants.O_WRONLY|constants.O_APPEND|constants.O_CREAT|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o600);
   try{

@@ -279,3 +279,14 @@ test('GitHubを読めない間の古い控えは6時間まで使い、それを�
  assert.deepEqual(await read(6*3600000),urls);
  assert.deepEqual(await read(6*3600000+1),[urls[2]]);
 });
+
+test('片付け中の規則10cでは常駐の印を検査まで引き継ぐ',async t=>{
+ const f=await setup(t),cleanup=f.original.replace('| 1 | ','| 1 | 閉じる前の片付け');
+ await writeFile(f.log,report('山田さんの返事待ち'));
+ await writeFile(f.state,cleanup);
+ assert.match((await f.run()).stdout,/^wait-unasked\tDEMO-101/m);
+ await writeFile(f.state,'- 常駐: はい\n'+cleanup);
+ const result=await f.run();
+ assert.match(result.stdout,/^wait-idle\tDEMO-101/m);
+ assert.doesNotMatch(result.stdout,/wait-unasked/);
+});

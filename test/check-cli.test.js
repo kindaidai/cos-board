@@ -206,3 +206,11 @@ test('fix1-3: board extras rejection preserves the IO failure reason',async t=>{
 registerHooks({load(url,context,nextLoad){if(url.endsWith('/src/check/read-extras.js'))return {format:'module',shortCircuit:true,source:"export function createCheckExtrasReader(){return async()=>{throw Error('追加IO固有の原因')};}"};return nextLoad(url,context);}});`);
  const url=await startBoard(t,f,[],{NODE_OPTIONS:`--import=${preload}`}),b=await (await fetch(url+'/api/board')).json();assert.ok(b.checks.some(row=>row.kind==='check-error'&&row.message.includes('追加IO固有の原因')));assert.ok(b.alerts.some(a=>a.level==='error'&&a.message.includes('追加IO固有の原因')));
 });
+
+test('archive の移動時刻にはフォルダの mtime ではなく ctime を使う',async t=>{
+ const f=await fixture(t),path=join(f.cosRoot,'archive','tasks','DEMO-102');
+ await mkdir(path,{recursive:true});await utimes(path,old,old);
+ const {archive}=await read(f);
+ assert.equal(archive.movedAt?.['DEMO-102'],(await lstat(path)).ctime.toISOString());
+ assert.equal(Object.getPrototypeOf(archive.movedAt),null);
+});

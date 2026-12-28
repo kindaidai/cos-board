@@ -64,7 +64,13 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,command
     return {at:value.at};
    }),
    attempt(async()=>{
-    const list=sourceError(await listSafe(cosRoot,['archive','tasks']));return {ids:list.kind==='missing'?[]:list.names};
+    const list=sourceError(await listSafe(cosRoot,['archive','tasks']));
+    const ids=list.kind==='missing'?[]:list.names,movedAt=Object.create(null);
+    await Promise.all(ids.map(async id=>{
+     const info=await lstat(join(cosRoot,'archive','tasks',id)).catch(()=>null);
+     if(info?.isDirectory())movedAt[id]=info.ctime.toISOString();
+    }));
+    return {ids,movedAt};
    }),
    attempt(()=>readInbox(cosRoot)),
    attempt(()=>readRelays(cosRoot,{cache:relayCache,verifyClosed:true})),
