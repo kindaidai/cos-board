@@ -10,11 +10,11 @@ const time=now=>new Date(now()).toISOString();
 const ready=status=>['idle','done'].includes(status);
 const reply=(status,body,code=body.reason??body.code)=>({status,body,code});
 const reject=(reason,status)=>reply(409,{code:'not_sendable',reason,error:status?busy[status]:reasons[reason]??'この問いには送れません',...(status?{status}:{})});
-const audit=(action,e,outcome)=>`${action} ${e.taskId} ${e.ask} ${e.paneId} ${e.textSha256.slice(0,8)} ${outcome}${e.via==='remote'?' via=remote':''}`;
+const audit=(action,e,outcome)=>`${action} ${e.taskId} ${e.ask} ${e.paneId} ${e.textSha256.slice(0,8)} ${outcome}${e.round>1?' round='+e.round:''}${e.via==='remote'?' via=remote':''}`;
 const validTarget=i=>typeof i?.taskId==='string'&&VALID_ID.test(i.taskId)&&Number.isInteger(i.ask)&&i.ask>=1&&i.ask<=9999&&typeof i.token==='string'&&/^[a-f0-9]{64}$/.test(i.token);
 function destinationToken(e,agent){
  if(!agent?.agent_session?.trim())return null;
- return paneSendToken({taskId:e.taskId,number:e.ask,openId:e.openId,workspaceId:agent.workspace_id,
+ return paneSendToken({round:e.round,taskId:e.taskId,number:e.ask,openId:e.openId,workspaceId:agent.workspace_id,
   paneId:agent.pane_id,terminalId:agent.terminal_id,session:agent.agent_session});
 }
 async function agents(herdr){
@@ -69,7 +69,10 @@ export async function paneSendCancelRequest(ctx){
 async function attempt(ctx,input,delivery=false){
  const {refresh,sending,answers,invalidate,now,log}=ctx;
  let board;
- try{board=await refresh();}catch{board=null;}
+ try{
+  await answers.paneSends?.reload(input);
+  board=await refresh();
+ }catch{board=null;}
  if(!delivery&&stopping(ctx))return unavailable();
  if(!board||board.ledger?.ok===false)return reply(502,{code:'board_unreadable',sent:false,error:'台帳を読めません'});
  const card=[...(board.drafts??[]),...board.columns.flatMap(c=>c.cards)].find(c=>c.kind==='task'&&c.id===input.taskId);
@@ -80,17 +83,19 @@ async function attempt(ctx,input,delivery=false){
  if(ask.answered)return reject('already_answered');
  const view=ask.paneSend;
  if(!view)return reject('not_pane_only');
- if(view.attempt||!view.sendable)return reject(view.code);
+ if(delivery&&view.attempt)return reject(view.attempt.state==='sent'?'already_sent':'send_unknown');
+ if(!view.sendable)return reject(view.code);
  if(view.token!==input.token)return reject(delivery?'session_unknown':'target_changed');
- const e={...input,paneId:view.paneId,openId:ask.openId};
+ const e={...input,round:view.round??1,paneId:view.paneId,openId:ask.openId};
  const key=`${e.taskId}:${e.ask}:${e.openId}`;
  async function checked(){
   const old=answers.paneQueue?.entries().get(key);
-  if(!delivery&&old?.token===e.token)return reject('already_queued');
+  if(!delivery&&old&&(e.round>1||old.token===e.token))return reject('already_queued');
   if(!board.turns?.some(t=>t.key===`ask:${e.taskId}:${ask.file}`&&t.leadPaneId===e.paneId))return reject('not_waiting');
   const data={...ask,choice:e.choice,note:e.note};
   const error=checkPaneSend(data);if(error)return reply(400,{code:'invalid_input',error});
   const text=paneSendText(data);if(sha256(text)!==e.textSha256)return reject('text_mismatch');
+  if(e.round>1&&answers.paneSends.entries().get(key)?.sentHashes.includes(e.textSha256))return reject('same_text');
   const result=await sendChecked(ctx,e,view,key,text,delivery,old);
   if(!delivery||result.status===200){
    const outcome=result.status===202?'queued':result.status===200?(result.body.moved?'moved':'accepted'):result.code==='herdr_unknown'?'unknown':result.refused?'failed':'refused';
@@ -112,7 +117,7 @@ async function sendChecked(ctx,e,view,key,text,delivery,old){
  if(!agent.agent_session?.trim())return reject('session_unknown');
  if(destinationToken(e,agent)!==e.token)return reject('target_changed');
  const before=agent.agent_status;
- if(!ready(before)&&(delivery||!answers.paneQueue||!['working','blocked'].includes(before)))return reject('pane_busy',before);
+ if(!ready(before)&&(delivery||e.round>1||!answers.paneQueue||!['working','blocked'].includes(before)))return reject('pane_busy',before);
  if(delivery&&Date.parse(e.expiresAt)<=now())return reject('expired');
  const previous=delivery?undefined:old;
  async function prepare(){
@@ -124,12 +129,13 @@ async function sendChecked(ctx,e,view,key,text,delivery,old){
    if(!ready(before)){
     const queueId=randomUUID();
     const start=now(),at=new Date(start).toISOString(),expiresAt=new Date(start+LIMITS.paneQueueTtlMs).toISOString();
-    const added=await queue.add({...e,queueId,version:1,at,expiresAt},previous);
+    const {choice,note,token,via}=e;
+    const added=await queue.add({taskId,ask,openId,paneId,textSha256,choice,note,token,via,queueId,version:1,at,expiresAt},previous);
     if(!added.created)return reject('already_queued');
     replaced();invalidate();return reply(202,{queued:true,queueId,at:time(now),expiresAt});
    }
    const claim=async()=>{
-    claimed=await answers.paneSends.claim({taskId,ask,openId,paneId,workspaceId:view.workspaceId,textSha256,at:time(now)});
+    claimed=await answers.paneSends.claim({round:e.round,choice:e.choice,taskId,ask,openId,paneId,workspaceId:view.workspaceId,textSha256,at:time(now)});
     return claimed.created;
    };
    if(previous)await queue.remove(key,claim);
