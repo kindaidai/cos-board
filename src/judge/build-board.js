@@ -16,7 +16,7 @@ import { answerability } from '../answer/answerability.js';
 import { askState, heartbeatAlive } from '../answer/state.js';
 import { leadAgent } from './lead-agent.js';
 import { legacyAnswers } from './task-asks.js';
-import { currentRequest, latestRequestReport } from './current-request.js';
+import { currentRequest, lateReport, latestRequestReport, reopenedRequest } from './current-request.js';
 import { taskDiagnostics } from './diagnostics.js';
 import { taskAsks } from './task-asks.js';
 import { buildTurns } from './turns.js';
@@ -28,7 +28,7 @@ import { parseReportLog } from '../parse/report-log.js';
 import { parseHerdr } from '../parse/herdr.js';
 import { parseCosSession, parseCosState } from '../parse/cos-state.js';
 import { judgeTask } from './judge-task.js';
-import { updatedAt } from './updated-at.js';
+import { ledgerTime, updatedAt } from './updated-at.js';
 
 const error = (source, name) => source?.reason ?? `${name} がありません`;
 const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(source.text) : {value: null, errors: [{line: 1, message: error(source, name)}]};
@@ -107,17 +107,26 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
     };
     const latest = reports.value.at(-1);
     const prs = prsFromSources(row.prs, [latest?.text,currentReport?.text].join('\n'), prRepos, prMarks);
+    const completion = {
+      reopenedRequest: reopenedRequest(state.value, reports),
+      ledgerUpdatedAt: ledgerTime(row.ledgerUpdatedRaw, now),
+      reportsReadable: reports.errors.length === 0,
+      latestReport: reports.value.findLast(r => r.state !== REPORT.NOTE) ?? null,
+    };
+    const ledgerDone = row.ledgerStateRaw === STATE.DONE;
     const card = {kind: 'task', ticket:ticketFromBrief(taskSources.brief?.text,row.area,ticketBaseUrl), currentRequest: current, diagnostics:[...taskDiagnostics({state,reports,brief:taskSources.brief}),...questions.diagnostics], id: row.id, title: row.title, area: row.area, type: row.type, repos: row.repos, prs,
       nextAction: row.nextAction, state: decision.state, ledgerState: Object.values(STATE).includes(row.ledgerStateRaw) ? row.ledgerStateRaw : null,
       ledgerStateRaw: row.ledgerStateRaw, basis: decision.basis, rule: decision.rule, reason: decision.reason, needsCheck: decision.needsCheck, badges: decision.badges,
-      latestReport: reports.value.findLast(r => r.state !== REPORT.NOTE) ?? null, latestNote: reports.value.findLast(r => r.state === REPORT.NOTE) ?? null,
+      latestReport: completion.latestReport, latestNote: reports.value.findLast(r => r.state === REPORT.NOTE) ?? null,
       ...updatedAt(row.ledgerUpdatedRaw, reports.value, now), ledgerUpdatedRaw: row.ledgerUpdatedRaw,
       workspace: row.workspace ? {id: row.workspace, number: workspace?.number ?? null, present: herdr.ok ? Boolean(workspace) : null} : null,
       asks:questions.asks,askError:questions.askError, canFocus: decision.canFocus,
       waiter:{alive:heartbeatAlive(taskSources.heartbeat,lead,+now)},
       leadWorking:leadAgent({row,state:state.value,lead,leadHerdr,herdr})?.agent_status===STATUS.WORKING,
-      // 台帳または片付け完了（規則 10d）で完了し、記録どおりの workspace が残っているタスクだけ閉じられる
-      canClose: (row.ledgerStateRaw === STATE.DONE || decision.rule === '10d') && decision.canFocus, panes: herdr.ok && row.workspace ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
+      // 再開の形跡がない台帳完了か、片付け完了（規則 10d）で、移動できる workspace だけ閉じられる
+      canClose: decision.canFocus && ((ledgerDone && completion.reopenedRequest === null && lateReport(completion) === null)
+        || decision.rule === '10d'),
+      panes: herdr.ok && row.workspace ? panesFor(row.workspace, {lead:state.value?.lead, taskId:row.id}) : []};
     if(check!==null){
       // 表示の5件制限を適用せず、現在の依頼の状態報告をすべて含める。
       const inspectPrs = check.prFacts && decision.rule === '10c';
@@ -127,8 +136,8 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
       const refs = inspectPrs ? collectPrSources(row.prs,texts.join('\n'),prRepos,prMarks)
         : {prUrls:[],unresolvedPr:false};
       checkTasks.push({id:row.id,requests:(state.value?.requests??[]).map(({number,delivery})=>({number,delivery})),...refs,resident:Boolean(state.value?.resident),cancel:state.value?.phase===PHASE.CANCEL,
-        draft:row.ledgerStateRaw===STATE.DRAFT,done:row.ledgerStateRaw===STATE.DONE,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
-        stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),reportsReadable:reports.errors.length===0,currentRequest:current,currentReport,latestReport:card.latestReport,reports:reports.value,
+        draft:row.ledgerStateRaw===STATE.DRAFT,done:ledgerDone,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
+        stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),...completion,currentRequest:current,currentReport,reports:reports.value,
         asks:questions.asks,askFiles:(taskSources.checkAsks??(taskSources.asks?.kind==='list'?taskSources.asks.files:[])).map(file=>({number:Number.parseInt(file.name),readable:askUsable(file.source)})),records:taskSources.records??[],reportText:taskSources.report?.text??null,stateText:taskSources.state?.text??null,briefText:taskSources.brief?.text??null});
     }
     if (decision.column === COLUMN.DRAFTS) board.drafts.push(card);

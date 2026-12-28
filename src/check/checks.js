@@ -1,6 +1,6 @@
 import {requestSections} from '../parse/brief.js';
 import {DELIVERY,CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
-import {referencedAsks,liveUserReport} from '../judge/current-request.js';
+import {lateReport,referencedAsks,liveUserReport} from '../judge/current-request.js';
 import {judgeWaitContact} from '../judge/wait-contact.js';
 import {judgeWaitPeer} from '../judge/wait-peer.js';
 import {askState} from '../answer/state.js';
@@ -32,6 +32,14 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
  if(events.ok)for(const batch of events.batches)if(age(batch.emittedAt)>threshold.batchPendingMs&&batch.keys.some(key=>!events.seen.has(key)&&pendingIds.has(key.split(':')[1])))add('batch-pending',batch.id,'出力から '+Math.floor(age(batch.emittedAt)/60000)+' 分、未確認の控えがあります');
  if(archive.ok)for(const id of [...ids])if(archive.ids.includes(id))add('id-reused',id,'archive/tasks にも同じ ID があります');
  for(const task of tasks){
+  if(task.done && task.workspacePresent===true){
+   if(task.reopenedRequest!=null){
+    add('done-reopened',task.id,`台帳は完了ですが、片付けの依頼のあとに依頼 ${task.reopenedRequest} が出ていて、片付けの done まで終わっていません。台帳を作業中に戻してください`);
+   }else{
+    const r=lateReport(task);
+    if(r)add('done-reopened',task.id,`台帳は完了ですが、そのあとに依頼 ${r.request} の ${r.state} の報告があります。台帳を作業中に戻してください`);
+   }
+  }
   const latest=liveUserReport(task);
   if(latest){
    const refs=referencedAsks(latest),missing=refs.filter(number=>task.askFiles!==undefined?!task.askFiles.some(file=>file.number===number&&file.readable):!(task.asks??[]).some(ask=>ask.number===number&&!ask.error));
