@@ -137,6 +137,10 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
         : {prUrls:[],unresolvedPr:false};
       checkTasks.push({id:row.id,requests:(state.value?.requests??[]).map(({number,delivery})=>({number,delivery})),...refs,resident:Boolean(state.value?.resident),cancel:state.value?.phase===PHASE.CANCEL,
         draft:row.ledgerStateRaw===STATE.DRAFT,done:ledgerDone,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
+        // 立て直しを促すので、重複・起動の途中・別名の記録の読み取り失敗では「居ない」と言い切らない。
+        leadMissing:decision.rule==='6' && decision.basis==='herdr' && decision.state===STATE.LOST &&
+          herdr.agents.filter(a=>a.name===row.id).length<2 && taskSources.leadHerdr?.kind!=='error' &&
+          Boolean(state.value?.lead?.pane) && ![PHASE.RESERVED,PHASE.WORKSPACE].includes(state.value?.phase),
         stateTrusted:Boolean(state.value?.structureTrusted&&state.value?.requestsTrusted),...completion,currentRequest:current,currentReport,reports:reports.value,
         asks:questions.asks,askFiles:(taskSources.checkAsks??(taskSources.asks?.kind==='list'?taskSources.asks.files:[])).map(file=>({number:Number.parseInt(file.name),readable:askUsable(file.source)})),records:taskSources.records??[],reportText:taskSources.report?.text??null,stateText:taskSources.state?.text??null,briefText:taskSources.brief?.text??null});
     }

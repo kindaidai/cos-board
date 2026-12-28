@@ -145,6 +145,7 @@ dialog.addEventListener('cancel',event=>{if(answerForm?.phase==='sending'||paneS
 dialog.addEventListener('submit',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
 dialog.addEventListener('close',()=>{workForm?.destroy();workForm=null;operationPoller.update(false,null);permissionSnapshot?.view.destroy?.();updateDetailLayout=null;paneForm?.destroy();paneForm=null;paneTarget=null;answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;detailTarget=null;openedReferences=null;referenceVersion=null;});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
+const showColumn=column=>!(column.key==='lost' && column.available===true && column.cards.length===0);
 function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton(turn.form==='work'?'進める':'答える','turn-answer',turn.key,()=>openDetail(turn,true));}
 function arrangeDetail(compact=false) {
@@ -570,7 +571,7 @@ function render({data,fetchedAt,connected}) {
   const drafts = document.getElementById('drafts'); drafts.hidden = data.drafts.length === 0;
   drafts.classList.toggle('stale',connected === false);
   drafts.replaceChildren(element('h2','',`下書き ${data.drafts.length}`),...data.drafts.map(card));
-  board.replaceChildren(...data.columns.map(column=>{
+  board.replaceChildren(...data.columns.filter(showColumn).map(column=>{
     const section = element('section',`column ${column.key}`);
     const heading = element('h2','column-heading'); heading.append(element('span','',column.title),element('span','count',String(column.cards.length)));
     section.append(heading);
