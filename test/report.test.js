@@ -144,4 +144,15 @@ test('報告で参照した ask に「まだ待つ」の答えがあれば警告
  assert.match((await write('need-external',text)).stderr,/permalink/);
  assert.equal((await putAnswer({...args,choice:1})).code,'ok');
  assert.equal((await write('need-external',text)).stderr,'');
+ assert.match((await write('need-external','Aさん待ち task/1')).stderr,/permalink/);
+});
+
+test('参照した ask の一覧を読めないときは警告しない',async t=>{
+ const {dir,write}=await setup(t);
+ await rename(join(dir,'ask'),join(dir,'backup'));
+ await symlink(join(dir,'backup'),join(dir,'ask'));
+ const result=await write('need-external','Aさん待ち ask/1.md');
+ assert.equal(result.code,0);
+ assert.equal(result.stderr,'');
+ assert.match((await write('need-external','Aさん待ち')).stderr,/permalink/);
 });

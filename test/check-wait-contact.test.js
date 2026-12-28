@@ -6,12 +6,24 @@ const at='2026-12-01T00:00:00Z',later='2026-12-01T01:00:00Z',now=new Date('2026-
 const id='DEMO-101',base={stateTrusted:true,reportsReadable:true,reports:[]};
 const peer=(id,state)=>({...base,id,reports:[{state,at:later}]});
 const wait='山田さんの返事待ち DEMO-102',old=wait+' https://example.slack.com/archives/C123/p1796083200000000';
-function run(text,extra={},peers=[peer('DEMO-102','done')]){
+function run(text,extra={},peers=[peer('DEMO-102','done')],overrides={}){
  const currentReport={request:2,state:'need-external',text,at};
  const task={...base,id,rule:'10c',currentReport,...extra};
  const extras={watch:{ok:true,pid:null},events:{ok:true,used:false,batches:[],seen:new Map()},slackWatch:{ok:true,enabled:false},lastCheck:{ok:true,at:null},archive:{ok:true,ids:['DEMO-103'],movedAt:{'DEMO-103':later}}};
- return runChecks({tasks:[task,...peers],now,ledger:{value:{rows:[]},errors:[]},herdr:{ok:true},extras});
+ return runChecks({tasks:[task,...peers],now,ledger:{value:{rows:[]},errors:[]},herdr:{ok:true},extras:{...extras,...overrides}});
 }
+
+test('archive/tasks の不正な名前が本文にあっても watch-dead を残す',()=>{
+ const archive={ok:true,ids:['['],movedAt:{'[':later}};
+ const rows=run('[確認中]',{},[],{archive,watch:{ok:true,pid:1,alive:false,startedAt:at}});
+ assert.deepEqual(rows.map(row=>row.kind),['watch-dead']);
+});
+
+test('ask 一覧の読み取り失敗は参照があるときだけ人待ちの行を抑える',()=>{
+ const records=Object.assign([],{errors:['読めません']});
+ assert.deepEqual(run('Aさん待ち ask/1',{records}),[]);
+ assert.equal(run('Aさん待ち',{records})[0].kind,'wait-unasked');
+});
 
 test('PR 情報なしでも人待ちと担当待ちを併記し、本文を出さない',()=>{
  assert.deepEqual(run(wait),[

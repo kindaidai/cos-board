@@ -8,6 +8,26 @@ const peer=(state,extra={})=>({id,reportsReadable:true,reports:[{state,at:later}
 const judge=(tasks,extra={})=>judgeWaitPeer({report,self,tasks,now:Date.parse(at)+25*3600000,limit,...extra});
 const expected=(cause,hours=25)=>({peers:[{id,cause}],hours});
 
+test('archive は ids にない movedAt のキーも候補にする',()=>{
+ assert.deepEqual(judge([],{archive:{ok:true,ids:[],movedAt:{[id]:later}}}),expected('archived'));
+});
+
+test('現役と archive の不正な ID は候補から外す',()=>{
+ const invalid='-bad';
+ const archive={ok:true,ids:[invalid],movedAt:{[invalid]:later}};
+ for(const tasks of [[],[peer('done',{id:invalid})]])
+  assert.equal(judge(tasks,{archive,report:{at,text:invalid}}),null);
+});
+
+for(const cause of ['done','active','archived'])test(cause+' は現在時刻を含み未来を除く',()=>{
+ const time=Date.parse(at)+25*3600000,stamp=new Date(time).toISOString();
+ const state=cause==='done'?'done':'working';
+ const tasks=cause==='archived'?[]:[peer(state,{reports:[{state,at:stamp}]})];
+ const archive={ok:true,ids:[id],movedAt:{[id]:stamp}};
+ assert.deepEqual(judge(tasks,{archive,now:time}),expected(cause));
+ assert.equal(judge(tasks,{archive,now:time-1}),null);
+});
+
 test('待ちの報告より後の done はすぐに出て、再報告で消える',()=>{
  const tasks=[peer('done')];
  assert.deepEqual(judge(tasks,{now:Date.parse(later)}),expected('done',1));

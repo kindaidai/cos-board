@@ -7,6 +7,15 @@ const link=hours=>'https://example.slack.com/archives/C123/p'+(now-hours*3600000
 const judge=(suffix='',records)=>judgeWaitContact({text:'山田さんの返事待ち '+suffix,records,now,limit});
 const missing={kind:'wait-unasked'},late={kind:'wait-overdue',hours:25};
 
+test('語中や URL の ask を無視し、中黒で並べた参照は両方読む',()=>{
+ assert.deepEqual(waitContact('task/1 2ask/2 _ask/3 -ask/4 .ask/5 https://example.org/ask/6.md ask/7.md・ask/8.md ask/9').asks,[7,8,9]);
+});
+
+test('メール・通知・案内の送り先だけなら人待ちにしない',()=>{
+ for(const text of ['Aさんにメール済み。CI待ち','Aさんには通知済み','Aさんにも案内済み'])
+  assert.equal(waitContact(text).person,false,text);
+});
+
 test('異体字・空白、送り先だけの文と待つ言葉を区別する',()=>{
  for(const text of ['宮﨑さんの確認待ち','A　さん','山田さんへ返信済み。返事待ち','山田さんに共有。宮﨑さん待ち'])assert.equal(waitContact(text).person,true,text);
  for(const text of ['たくさん','皆さん','みなさん','お客さん','お子さん','リリース待ち。出たら山田さんへ返信','山田さん宛','山田さんにも連絡'])assert.equal(waitContact(text).person,false,text);
@@ -26,6 +35,19 @@ test('PR や未来の時刻は証拠にせず、最新の permalink から24時�
 });
 
 const answer={at:old,withdrawn:false,choice:1,choiceText:'まだ待つ（明日まで）'};
+for(const label of ['まだ待つ','自分で伝える'])test(label+' は選択肢の区切りまで一致させる',()=>{
+ const evidence=choiceText=>askEvidence({answer:{...answer,choiceText,note:'補足'}});
+ for(const suffix of ['','（推奨）: …','(推奨)',': …','：…',' …'])assert.equal(evidence(label+suffix),old);
+ assert.equal(evidence(label==='まだ待つ'?'まだ待つのをやめる':'自分で伝える必要はない'),null);
+});
+
+for(const problem of [{error:'不正'},{ambiguous:true}])test('読めない参照は保留し、別の証拠は使う '+Object.keys(problem)[0],()=>{
+ const records=[{number:1,...problem,answer:{...answer,at:new Date(now).toISOString()}},{number:2,answer}];
+ assert.equal(judge('ask/1',records),null);
+ assert.deepEqual(judge('ask/1 '+link(25),records),late);
+ assert.deepEqual(judge('ask/1・ask/2',records),late);
+ assert.deepEqual(judge('ask/3',records),missing);
+});
 test('本人が選んだ「まだ待つ」と補足つきの「自分で伝える」だけを使う',()=>{
  assert.equal(askEvidence({answer}),old);
  assert.equal(askEvidence({answer:{...answer,choiceText:'自分で伝える',note:'口頭'}}),old);
