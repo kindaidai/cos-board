@@ -109,3 +109,18 @@ test('同じ詳細で取り消して再予約したら202の予約を取り消�
  button(form,'1. はい').listeners.click();button(form,'手が空いたら届ける（予約）').listeners.click();await tick();
  button(form,'予約を取り消す').listeners.click();await tick();assert.equal(f.posted[2].queueId,'new');
 });
+
+test('送信後に更新して開き直すと続送できる',async t=>{
+ const f=await fixture(t),form=f.nodes['pane-send-form'];
+ const open=()=>{const send=button(f.nodes.turns,'この pane へ送る');assert.ok(send);send.listeners.click({stopPropagation(){}});f.ready();};
+ async function submit(text){
+  const note=all(form).find(n=>n.tagName==='textarea');note.value=text;note.listeners.input();
+  const send=button(form,'この文を打ち込む');assert.equal(send.disabled,false);send.listeners.click();
+  for(let i=0;i<8;i++)await tick();
+ }
+ open();await submit('A');
+ Object.assign(f.ask.paneSend,{token:'c'.repeat(64),attempt:{state:'sent',resendable:true,at:f.data.generatedAt}});
+ await f.poll();assert.equal(button(form,'この文を打ち込む').disabled,true);
+ f.nodes.detail.close();await f.poll();open();await submit('B');
+ assert.deepEqual(f.posted.map(p=>p.token),['a'.repeat(64),'c'.repeat(64)]);
+});

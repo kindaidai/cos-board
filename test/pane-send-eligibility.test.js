@@ -34,3 +34,31 @@ test('5 送信不能でも予約の時刻と取り消し情報だけを公開す
  assert.equal(view().queueable,true);assert.deepEqual(view().queued,queued);
  args.lead='other';assert.equal(view().token,null);assert.deepEqual(view().queued,queued);
 });
+
+test('続送の判定と初回 token の互換性',()=>{
+ const args={...eligible(),paneQueue:new Map()},initial=api.paneSendView(args);
+ assert.equal(initial.token,'b9c764339a824681356bcb8e0e684ba4b95cec5471d276446afd377ddf69bd0f');
+ assert.equal(initial.round,1);
+ const sent={state:'sent',moved:true,at:new Date().toISOString()};
+ const view=attempt=>api.paneSendView({...args,attempt});
+ const next=view({...sent,choice:null});
+ assert.equal(next.sendable,true);assert.equal(next.queueable,false);assert.equal(next.round,2);
+ assert.deepEqual(next.attempt,{...sent,round:1,chose:false,resendable:true});
+ assert.notEqual(next.token,initial.token);
+ assert.equal(view(sent).attempt.chose,null);
+ for(const patch of [{},{choice:1},{choice:null,moved:false},{choice:null,round:9999}])
+  assert.equal(view({...sent,...patch}).code,'already_sent');
+ assert.equal(view({...sent,choice:null,state:'unknown'}).code,'send_unknown');
+});
+test('続送の契約',async()=>{
+ const {validateBoard,COLUMNS}=await import('../src/contract.js');
+ const at='2026-01-01T00:00:00.000Z',args=eligible();
+ const paneSend={...api.paneSendView(args),round:2,attempt:{state:'sent',at,moved:true,chose:false,round:1,resendable:true}};
+ const ask={...args.ask,paneSend,needsMac:false,deadline:null,choices:[],answer:null,canAnswer:false,answerBlocked:null,file:'1.md',answered:false,title:'題',question:'問い',options:[],request:null,since:null,body:'全文',error:null};
+ const board={generatedAt:at,refreshSeconds:1,ledger:{ok:true,lastSync:null,limit:8,activeCount:0},herdr:{ok:true},cosAsks:{asks:[ask],error:null,needsCheck:null,waiter:{alive:false}},turns:[],cos:null,alerts:[],drafts:[],columns:COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]}))};
+ assert.deepEqual(validateBoard(board),[]);
+ for(const obj of [paneSend,paneSend.attempt]){
+  const n=obj.round;obj.round=0;assert.ok(validateBoard(board).length);obj.round=n;
+ }
+ paneSend.attempt.resendable=false;assert.ok(validateBoard(board).length);
+});
