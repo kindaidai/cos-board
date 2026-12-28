@@ -70,6 +70,9 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
    if(peer)add('wait-peer',task.id,peerMessage(report.request,peer));
   }
   if(!task.draft&&VALID_WORKSPACE.test(task.workspace??'')&&herdr.ok&&!herdr.workspacesPartial&&task.workspacePresent===false)add('workspace-missing',task.id,'記録された workspace が Herdr にありません');
+  if(task.leadMissing && !task.cancel && herdr.ok && !herdr.workspacesPartial && !herdr.agentsPartial && task.workspacePresent===true){
+   add('lead-missing',task.id,'主担当が Herdr に居ません（workspace は残っています）。立て直すかを確かめてください');
+  }
  }
  if(inbox&&(!inbox.ok||inbox.unreadable))add('unreadable','inbox','受け箱の一覧または写しを読めません');
  if(inbox?.ok)for(const {key,kind,title,name} of inbox.items){
