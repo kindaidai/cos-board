@@ -1,4 +1,5 @@
 import {findAsk} from './turn-view.js';
+const time=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const unknown='打ち込めたか分かりません。場所を開いて確かめてください。ボードからは送り直せません';
 export function createPaneSendStore(){const values=new Map();return {get:key=>values.get(key),set:(key,value)=>values.set(key,value)};}
 export function paneSendState({board,turn,local,openedToken}){
@@ -11,7 +12,8 @@ export function paneSendState({board,turn,local,openedToken}){
  if(local?.phase==='cancelling')return show('cancelling','取り消しています…');
  const stale=local?.at&&board.generatedAt<=local.at;
  const queued=stale?(local.phase==='queued'?local:null):view.queued;
- if(local?.phase==='sent'||view.attempt?.state==='sent')return show('sent',local?.message||'ボードから打ち込み済みです。続きは場所を開いて確かめてください');
+ const resendable=view.attempt?.resendable;
+ if(local?.phase==='sent'||(view.attempt?.state==='sent'&&!resendable))return show('sent',local?.message||'ボードから打ち込み済みです。続きは場所を開いて確かめてください');
  if(view.attempt?.state==='unknown')return show('unknown',unknown);
  if(queued){
   const message=local?.phase==='queued'&&local.message;
@@ -20,12 +22,14 @@ export function paneSendState({board,turn,local,openedToken}){
  if(local?.phase==='unknown')return show('unknown',unknown);
  if(openedToken&&(openedToken!==view.token||!view.sendable))return show('changed','問いか宛先が変わりました。開き直してください');
  if(!view.sendable)return show('blocked',view.reason);
+ if(resendable&&['working','blocked'].includes(result.leadStatus))return show('lead-busy','主担当が動いています。止まったら続けて送れます');
  if(view.queueable&&['working','blocked'].includes(result.leadStatus)){
   const message=result.leadStatus==='blocked'?'主担当が許可の確認で止まっています。予約すると、確認が済んで手が空いたときに届きます':'主担当は作業中です。予約すると、手が空いたときにボードのサーバーが打ち込みます。画面は閉じてかまいません';
   return show('reserve',local?.message||message,true);
  }
  if(!['idle','done'].includes(result.leadStatus))return show('lead-busy',result.leadStatus==='blocked'?'主担当が許可の確認で止まっています。先にその確認に答えてください':'主担当が動いているか状態を読めません。場所を開いて確かめてください');
- return show('ready',local?.message??'',true);
+ const message=resendable?`${time.format(new Date(view.attempt.at))} に送った文は主担当に届いています。答えはまだ記録されていません。続けて送れます。選択肢を選んで送ると、ボードから送れるのはそれが最後です`:'';
+ return show('ready',local?.message??message,true);
 }
 export async function submitPaneSend({store,send,token,body}){
  if(['sending','cancelling','sent','unknown'].includes(store.get(token)?.phase))return;

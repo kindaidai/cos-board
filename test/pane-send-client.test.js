@@ -35,3 +35,18 @@ test('予約と取り消しの応答より新しい board だけを採用する'
  await api.cancelPaneSend({store,token,send:async()=>({status:409,body:{reason:'not_queued',error:'なし'}})});
  assert.deepEqual(store.get(token),{phase:'idle',message:'なし'});
 });
+
+test('続送案内と待機中の表示',async()=>{
+ const b=structuredClone(board),card=b.columns[0].cards[0],view=card.asks[0].paneSend;
+ view.attempt={state:'sent',resendable:true,at:'2026-01-01T01:23:45.000Z'};
+ const state=extra=>api.paneSendState({board:b,turn,...extra});
+ assert.equal(state().kind,'ready');assert.equal(state().canSubmit,true);assert.match(state().message,/10:23:45/);
+ assert.equal(state({openedToken:'old',local:{phase:'sent'}}).kind,'sent');
+ const store=api.createPaneSendStore();
+ await api.submitPaneSend({store,token,send:async()=>({status:409,body:{reason:'same_text',error:'重複'}})});
+ assert.equal(store.get(token).phase,'failed');assert.equal(state({local:store.get(token)}).message,'重複');
+ for(const status of ['working','blocked']){
+  card.panes[0].status=status;assert.equal(state().kind,'lead-busy');assert.match(state().message,/止まったら/);
+ }
+ view.attempt.resendable=false;assert.equal(state().kind,'sent');
+});

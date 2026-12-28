@@ -1,8 +1,15 @@
 import {createHash} from 'node:crypto';
 import {leadAgent,isLeadSession} from '../judge/lead-agent.js';
 import {taskInactive} from './task-inactive.js';
-export const paneSendReasons={disabled:'ボードからの送信は有効になっていません',task_inactive:'このタスクは回答を受け付けていません',lead_missing:'記録に一致する主担当が居ません',session_unknown:'主担当の会話を確かめられません。Herdr の Claude Code 連携が要ります。場所を開いて直接書いてください',not_open:'主担当が問いを公開していません。場所を開いて直接書いてください',record_error:'問いの記録を読めません',open_stale:'問いを公開した主担当の会話が変わりました。場所を開いて確かめてください',mixed_protocol:'依頼の形で届いた答えがあります。場所を開いて確かめてください',ask_changed:'公開後に問いが書き換えられました',not_waiting:'この問いは、いま「あなたの番」にありません',already_sent:'ボードから打ち込み済みです。続きは場所を開いて確かめてください',send_unknown:'打ち込めたか分かりません。場所を開いて確かめてください。ボードからは送り直せません'};
-export function paneSendToken({taskId,number,openId,workspaceId,paneId,terminalId,session}){return createHash('sha256').update(JSON.stringify([1,taskId,number,openId,workspaceId,paneId,terminalId??'',session])).digest('hex');}
+export const paneSendReasons={same_text:'この問いには同じ文をもう送っています。文を変えて送ってください',disabled:'ボードからの送信は有効になっていません',task_inactive:'このタスクは回答を受け付けていません',lead_missing:'記録に一致する主担当が居ません',session_unknown:'主担当の会話を確かめられません。Herdr の Claude Code 連携が要ります。場所を開いて直接書いてください',not_open:'主担当が問いを公開していません。場所を開いて直接書いてください',record_error:'問いの記録を読めません',open_stale:'問いを公開した主担当の会話が変わりました。場所を開いて確かめてください',mixed_protocol:'依頼の形で届いた答えがあります。場所を開いて確かめてください',ask_changed:'公開後に問いが書き換えられました',not_waiting:'この問いは、いま「あなたの番」にありません',already_sent:'ボードから打ち込み済みです。続きは場所を開いて確かめてください',send_unknown:'打ち込めたか分かりません。場所を開いて確かめてください。ボードからは送り直せません'};
+export function paneResendable(entry){
+ return entry?.state==='sent'&&entry.moved===true&&Object.hasOwn(entry,'choice')&&entry.choice===null&&(entry.round??1)<9999;
+}
+export function paneSendToken({taskId,number,openId,workspaceId,paneId,terminalId,session,round=1}){
+ const parts=[1,taskId,number,openId,workspaceId,paneId,terminalId??'',session];
+ if(round>1)parts.push(round);
+ return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
 export function paneSendEligibility({enabled,ledgerReady,row,state,lead,leadHerdr=null,herdr,ask,record,mixedProtocol}){
  const no=code=>({ok:false,code,reason:paneSendReasons[code]});
  if(!enabled||!ledgerReady)return no('disabled');
@@ -23,10 +30,14 @@ export function paneSendEligibility({enabled,ledgerReady,row,state,lead,leadHerd
 }
 export function paneSendView(args){
  const result=paneSendEligibility(args),agent=result.agent;
- const view={sendable:result.ok,code:result.ok?null:result.code,reason:result.ok?null:result.reason,token:null,paneId:null,workspaceId:null,terminalId:null,attempt:args.attempt?{state:args.attempt.state,moved:args.attempt.moved??null,at:args.attempt.at}:null};
- if(agent)Object.assign(view,{paneId:agent.pane_id,workspaceId:agent.workspace_id,terminalId:agent.terminal_id??null,token:paneSendToken({taskId:args.taskId,number:args.ask.number,openId:args.ask.openId,paneId:agent.pane_id,workspaceId:agent.workspace_id,terminalId:agent.terminal_id,session:agent.agent_session})});
- if(args.attempt){view.sendable=false;view.code=args.attempt.state==='sent'?'already_sent':'send_unknown';view.reason=paneSendReasons[view.code];}
- view.queueable=args.paneQueue!=null;
+ const last=args.attempt,resendable=paneResendable(last);
+ const round=(last?.round??1)+(resendable?1:0);
+ const attempt=last?{state:last.state,moved:last.moved??null,at:last.at,round:last.round??1,
+  chose:Object.hasOwn(last,'choice')?last.choice!==null:null,resendable}:null;
+ const view={round,attempt,sendable:result.ok,code:result.ok?null:result.code,reason:result.ok?null:result.reason,token:null,paneId:null,workspaceId:null,terminalId:null};
+ if(agent)Object.assign(view,{paneId:agent.pane_id,workspaceId:agent.workspace_id,terminalId:agent.terminal_id??null,token:paneSendToken({round,taskId:args.taskId,number:args.ask.number,openId:args.ask.openId,paneId:agent.pane_id,workspaceId:agent.workspace_id,terminalId:agent.terminal_id,session:agent.agent_session})});
+ if(attempt&&!resendable){view.sendable=false;view.code=args.attempt.state==='sent'?'already_sent':'send_unknown';view.reason=paneSendReasons[view.code];}
+ view.queueable=!resendable&&args.paneQueue!=null;
  const entry=args.paneQueue?.get(`${args.taskId}:${args.ask.number}:${args.ask.openId}`);
  view.queued=entry?{queueId:entry.queueId,token:entry.token,at:entry.at,expiresAt:entry.expiresAt}:null;
  return view;

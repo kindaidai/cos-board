@@ -330,3 +330,85 @@ test('即時送信への置換中は台帳確保と旧予約の削除を待っ�
  finally{hold.resolve();}
  await closing;assert.equal((await pending).status,200);assert.equal(f.state.prompts.length,1);
 });
+
+function message(f,note,choice=null){
+ const attempt=[...f.answers.paneSends.entries().values()][0];
+ return {token:paneSendView({...f.config,attempt}).token,note,choice,text:paneSendText({...f.ask,note,choice})};
+}
+async function conflict(response,reason){
+ assert.equal(response.status,409);assert.equal((await response.json()).reason,reason);
+}
+const prompts=f=>f.calls.filter(c=>c==='prompt').length;
+test('続送 token と全文履歴',async t=>{
+ const f=await fixture(t),a=message(f,'A');
+ assert.equal((await f.post(a)).status,200);
+ await conflict(await f.post(a),'target_changed');
+ await conflict(await f.post(message(f,'A')),'same_text');
+ assert.equal(prompts(f),1);
+ assert.equal((await f.post(message(f,'B'))).status,200);
+ assert.match(f.logs.at(-1),/moved round=2$/);
+ await conflict(await f.post(message(f,'A')),'same_text');
+ await f.restart();
+ await conflict(await f.post(message(f,'A')),'same_text');
+ assert.equal(prompts(f),2);
+ assert.equal((await f.post(message(f,'',1))).status,200);
+ assert.match(f.logs.at(-1),/moved round=3$/);
+ await conflict(await f.post(message(f,'C')),'already_sent');
+ assert.equal(prompts(f),3);
+});
+for(const sent of [null,false])test('続送 Herdr sent='+sent,async t=>{
+ const f=await fixture(t);await f.post(message(f,'A'));f.result({ok:false,sent});
+ const b=message(f,'B');
+ assert.equal((await f.post(b)).status,502);f.result({ok:true,moved:true});
+ if(sent===null)await conflict(await f.post(b),'send_unknown');
+ else assert.equal((await f.post(b)).status,200);
+ assert.equal(prompts(f),sent===null?2:3);
+});
+test('切断後の旧 token',async t=>{
+ const f=await fixture(t),data={...f.body,...message(f,'A')};
+ const req=request(f.url+'/api/pane-send',{method:'POST',headers:{Origin:f.url,'Content-Type':'application/json','X-CoS-Board-Token':token}});
+ const hold=Promise.withResolvers();f.hold(hold.promise);
+ req.on('error',()=>{});req.end(JSON.stringify(data));
+ try{await waitUntil(()=>f.calls.length);req.destroy();}finally{hold.resolve();}
+ await waitUntil(()=>f.calls.length===3);
+ await conflict(await f.post(data),'target_changed');assert.equal(prompts(f),1);
+});
+test('続送の競合と回答済み',async t=>{
+ const f=await fixture(t);await f.post(message(f,'A'));
+ const hold=Promise.withResolvers(),b=message(f,'B');f.hold(hold.promise);
+ const pending=f.post(b);
+ try{
+  await waitUntil(()=>f.calls.length>3);
+  await conflict(await f.post(b),'sending');
+ }finally{hold.resolve();await pending;}
+ f.ask.answered=true;await conflict(await f.post(message(f,'C')),'already_answered');
+ assert.equal(prompts(f),2);
+});
+test('続送の確保中に再起動',async t=>{
+ const f=await fixture(t);await f.post(message(f,'A'));
+ const b=message(f,'B'),other=await createPaneSendLedger({directory:f.root});
+ const [key,e]=[...other.entries()][0];
+ const {taskId,ask,openId,at}=e;
+ assert.ok((await other.claim({taskId,ask,openId,at,choice:null,round:2,textSha256:'c'.repeat(64)})).created);
+ await f.restart();await conflict(await f.post(b),'send_unknown');assert.equal(prompts(f),1);
+ await other.release(key);
+ assert.equal((await f.post(b)).status,200);
+});
+test('予約配達後は即時のみ',async t=>{
+ const f=await fixture(t);
+ const directory=await mkdtemp(join(tmpdir(),'pane-resend-queue-'));
+ f.answers.paneQueue=await createPaneSendQueue({directory});
+ t.after(async()=>{await f.answers.paneQueue.close();await rm(directory,{recursive:true,force:true});});
+ f.fresh({agent_status:'working'});
+ assert.equal((await f.post(message(f,'A'))).status,202);
+ const {createPaneQueuePoller}=await import('../src/server/pane-send.js');
+ const poller=createPaneQueuePoller({answers:f.answers,sending:new Set(),now:Date.now,log:()=>{},invalidate:()=>{},
+  refresh:async()=>({columns:[{cards:[{kind:'task',id:agent.name,asks:[{...f.ask,paneSend:paneSendView(f.config)}]}]}],turns:[{key:'ask:DEMO-101:1.md',leadPaneId:agent.pane_id}]}),
+  herdr:{list:async()=>({ok:true,stdout:JSON.stringify({result:{agents:[agent]}})}),prompt:async()=>({ok:true,moved:true})}},60000);
+ t.after(()=>poller.stop());await poller.tick();await poller.tick();
+ assert.equal(f.answers.paneQueue.entries().size,0);
+ assert.equal([...f.answers.paneSends.entries().values()][0]?.state,'sent');
+ await conflict(await f.post(message(f,'B')),'pane_busy');
+ assert.equal(f.answers.paneQueue.entries().size,0);
+ f.fresh({agent_status:'idle'});assert.equal((await f.post(message(f,'B'))).status,200);
+});
