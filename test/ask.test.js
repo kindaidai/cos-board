@@ -54,3 +54,9 @@ test('件は最初の節より前の1行を読み、両端の空白を除く',()
   for(const colon of [':','：'])assert.equal(mod.parseAsk('# 題\r\n- 件'+colon+'　 谷口さんの依頼: 配布 \t\r\n## 問い\n問').subject,'谷口さんの依頼: 配布');
   for(const text of ['- 件:　\n- 依頼: 2','## 問い\n- 件: 本文'])assert.equal(mod.parseAsk(text).subject,null);
 });
+
+test('件は、コードの例と見えない文字だけの行を読まない',()=>{
+  for(const fence of ['```','~~~'])assert.equal(mod.parseAsk('# 題\n'+fence+'\n- 件: 例\n'+fence+'\n## 問い\n問').subject,null);
+  assert.equal(mod.parseAsk('# 題\n```\n- 件: 例\n```\n- 件: 本物\n## 問い\n問').subject,'本物');
+  assert.equal(mod.parseAsk('# 題\n- 件: \u200b\n## 問い\n問').subject,null);
+});

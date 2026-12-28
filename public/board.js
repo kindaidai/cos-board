@@ -332,10 +332,12 @@ function turnRow(turn) {
   const row=element('div','turn-row');
   row.dataset.category=view.category;
   const description=element('div','turn-description');
-  const subject=element('strong','turn-subject',turn.subject);
-  subject.title=turn.subject;
+  // 再起動の前の古いサーバーは件を返さない。
+  const subjectText=turn.subject??turn.title??'';
+  const subject=element('strong','turn-subject',subjectText);
+  subject.title=subjectText;
   description.append(element('strong','turn-kind',view.categoryLabel),subject);
-  if(turn.subject!==view.summary)description.append(element('p','turn-summary',summaryLines(view.summary).join('\n')));
+  if(subjectText!==view.summary)description.append(element('p','turn-summary',summaryLines(view.summary).join('\n')));
   if(turn.needsMac)description.append(element('span','badge','Mac が要る'));
   appendQuestion(description,turn);
   if(turn.merge)description.append(element('p','turn-meta',turn.merge.auto?
@@ -346,7 +348,7 @@ function turnRow(turn) {
     description.append(links);
   }
   const label=turn.label?'【'+turn.label+'】':turn.taskId;
-  const meta=[label,turn.subject!==turn.title?turn.title:null,view.location].filter(Boolean);
+  const meta=[label,subjectText!==turn.title?turn.title:null,view.location].filter(Boolean);
   description.append(element('p','turn-meta',meta.join(' · ')),
     elapsedNode(turn,view));
   const due=deadlineView(turn.deadline,Date.now());

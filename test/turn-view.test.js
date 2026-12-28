@@ -100,3 +100,15 @@ test('見えた札は既知になり消えた札は再登場で新着になる',
   assert.equal(again.hiddenFresh,1);
   assert.equal(filter.known.size,1);
 });
+
+test('件が無い古い問いの詳細はタスクの題を件にする',()=>{
+  const card={id:'T1',title:'タスクの題',workspace:null};
+  assert.equal(mod.askDetailTarget(card,{file:'2.md',number:2,subject:null}).subject,'タスクの題');
+  assert.equal(mod.askDetailTarget(card,{file:'2.md',number:2,subject:'件'}).subject,'件');
+});
+test('許可の確認の詳細は、件も副題もいまのボードから取る',()=>{
+  const old={key:'pane:p',kind:'permission',paneId:'p',title:'旧題',subject:'旧件'};
+  const board={drafts:[],turns:[{...old,title:'新題',subject:'新件'}],columns:[{cards:[{panes:[{paneId:'p',prompt:{ok:true,text:'新しい確認'}}]}]}]};
+  assert.deepEqual(mod.detailContent(board,old),{subject:'新件',title:'許可の確認',subtitle:'新題 · p',body:'新しい確認'});
+  assert.equal(mod.detailContent({...board,turns:[]},old).subject,'旧件');
+});

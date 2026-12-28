@@ -65,3 +65,10 @@ test('種類、件、題の順に並べ、同じ題を省き、詳細の件を�
   buttons[1].click();
   assert.equal(nodes['detail-subject'].textContent,'題2');
 });
+test('件を返さない古いサーバーでは、タスクの題を先頭に出す',async t=>{
+  const {showBoard,row}=await import('./asks-dom-helper.js');
+  const {subject:_,...old}={...row(1),title:'タスクの題'};
+  const {nodes}=await showBoard(t,{turns:[old]});
+  const node=all(nodes.turns).find(n=>n.className==='turn-subject');
+  assert.equal(node.textContent,'タスクの題');assert.equal(node.title,'タスクの題');
+});

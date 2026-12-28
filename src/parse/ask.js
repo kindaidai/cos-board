@@ -3,11 +3,17 @@ import {firstCharacters} from './first-characters.js';
 import { ANSWER, LIMITS } from '../contract.js';
 
 // 公開時と表示時で同じ見出し範囲を使い、厳密さだけを呼び出し側で選ぶ。
+// 記入例を件と読まないよう、コードブロックを除いてから読む。見えない文字だけの行は空とみなす。
+function askSubject(text) {
+  const header=text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[`~]*[ \t]*\r?$/gm,'').split(/^##[ \t]+/m)[0];
+  const value=/^[ \t]*-[ \t]*件[ \t]*[:：][ \t]*(.*)$/m.exec(header)?.[1]?.trim()??'';
+  return /[^\s\p{Cf}]/u.test(value)?value:null;
+}
 export function parseAskHeader(text) {
   const header=text.split(/^##[ \t]+/m)[0];
   const field=name=>new RegExp('^[ \t]*-[ \t]*'+name+'[ \t]*[:：][ \t]*(.*)$','m').exec(header)?.[1]?.trim();
   const kind=field('種類'), person=field('本人');
-  return {subject:field('件')||null,form:kind==='作業'?'work':'question',paneOnly:person!==undefined,
+  return {subject:askSubject(text),form:kind==='作業'?'work':'question',paneOnly:person!==undefined,
     error:kind!==undefined&&!['作業','問い'].includes(kind)?'種類を読めません':person!==undefined&&person!=='pane'?'本人の指定を読めません':null};
 }
 export function parseAsk(text) {

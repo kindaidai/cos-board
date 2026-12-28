@@ -68,11 +68,12 @@ export function detailContent(board, turn) {
   const cards=[...board.drafts,...board.columns.flatMap(c=>c.cards)];
   if (turn.kind==='permission') {
     const pane=cards.flatMap(c=>c.panes).find(p=>p.paneId===turn.paneId);
-    return {subject:turn.subject,title:'許可の確認',subtitle:turn.title+' · '+turn.paneId,
+    const now=board.turns?.find(t=>t.key===turn.key)??turn;
+    return {subject:now.subject??now.title,title:'許可の確認',subtitle:now.title+' · '+turn.paneId,
       body:pane?.prompt?.ok ? pane.prompt.text : '画面を読めません（'+(pane?.prompt?.reason ?? '見つかりません')+'）'};
   }
   const {ask}=findAsk(board,turn);
-  const subject=board.turns?.find(t=>t.key===turn.key)?.subject??turn.subject;
+  const subject=board.turns?.find(t=>t.key===turn.key)?.subject??turn.subject??turn.title;
   return {subject,title:ask?.title ?? '問い',subtitle:turn.taskId===COS_TASK_ID?'CoS の確認 · '+COS_TASK_ID+'-'+Number.parseInt(turn.askFile):turn.taskId+' · ask/'+turn.askFile,
     body:ask?.body ?? ask?.error ?? '問いが見つかりません'};
 }
@@ -83,7 +84,7 @@ export function questionView({question, options, form}) {
 }
 
 export function askDetailTarget(card, ask) {
-  return {subject:ask.subject,key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,
+  return {subject:ask.subject??card.title,key:`ask:${card.id}:${ask.file}`,kind:'ask',taskId:card.id,askFile:ask.file,form:ask.form??'question',needsMac:ask.needsMac??false,paneOnly:ask.paneOnly??false,
     workspace:card.workspace??null,canFocus:card.canFocus??false,leadPaneId:card.panes?.find(p=>p.role==='lead')?.paneId??null,
     label:`${card.id}-${ask.number}`};
 }

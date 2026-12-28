@@ -17,3 +17,8 @@ test('選択肢節の下位見出しもボタン表示時には本文に重ね�
  const result=module.questionBody('## 選択肢\n1. A\n### 補足\n説明\n## 次\n本文',true);
  assert.equal(result.body,'## 次\n本文');
 });
+
+test('件は見出しに出すので本文には重ねず、本文と全文の中の行は残す',()=>{
+ const result=module.questionBody('# ask/1 題\n- 件: 誰の件\n## 問い\n- 件: 本文\n## 全文\n- 件: 送る文\n',true);
+ assert.equal(result.body,'## 問い\n- 件: 本文\n## 全文\n- 件: 送る文\n');
+});
