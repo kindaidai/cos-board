@@ -33,6 +33,10 @@ test('lead-missing: 主担当の不在が確定しない場合と対象外のタ
    t.state.text='- 常駐: はい\n'+t.state.text.replace('workspace: wD1','workspace: （閉じた）');
   }],
   ['workspaceなし',{workspaces:[]},'5a'],
+  ['同じ名前の担当が2つ',{agents:[agent(),agent({pane_id:'wD1:p2'})]},'6'],
+  ['別名の記録が読めない',{agents:[agent({agent_session:'copied'})]},'6',(s,t)=>{t.leadHerdr={kind:'error',reason:'失敗'};}],
+  ['主担当が未起動',{},'6',(s,t)=>{t.state.text=t.state.text.replace('pane wD1:p1','pane （未起動）');}],
+  ['段階がworkspace作成済み',{},'6',(s,t)=>{t.state.text='- 段階: workspace 作成済み\n'+t.state.text;}],
  ];
  for(const [name,options,rule,prepare] of cases){
   const s=source({agents:[],...options});

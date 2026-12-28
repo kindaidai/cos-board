@@ -63,7 +63,7 @@ test('unreadableを帯に重複させず、帯は上限で残りの件数をま�
  const board=buildBoard(s,now,{check:{extras:e,limits:{bandLines:2}}});assert.equal(board.checks.filter(c=>c.kind==='unreadable').length,2);
  assert.deepEqual(board.alerts.filter(a=>a.message.startsWith('見落としの検査: ')).map(a=>a.level),['error','warn']);assert.match(board.alerts.at(-1).message,/ほか 2 件/);
 });
-const task=(extra={})=>({id:'DEMO-101',draft:false,done:false,rule:'9',workspace:'w1AV',workspacePresent:true,stateTrusted:true,reportsReadable:true,currentRequest:1,currentReport:null,latestReport:null,reports:[],asks:[],records:[],reportText:'',stateText:'',briefText:'',...extra});
+const task=(extra={})=>({id:'DEMO-101',draft:false,done:false,rule:'9',workspace:'w1AV',workspacePresent:true,leadMissing:false,stateTrusted:true,reportsReadable:true,currentRequest:1,currentReport:null,latestReport:null,reports:[],asks:[],records:[],reportText:'',stateText:'',briefText:'',...extra});
 const report=(state='done',elapsed=600001,extra={})=>({seq:1,at:at(elapsed),request:1,state,pane:'w1AV:p1',text:'秘密の本文',...extra});
 const ofKind=(s,kind)=>run(s).filter(row=>row.kind===kind);
 const withTask=t=>({...input(),tasks:[t]});
