@@ -290,3 +290,15 @@ test('片付け中の規則10cでは常駐の印を検査まで引き継ぐ',asy
  assert.match(result.stdout,/^wait-idle\tDEMO-101/m);
  assert.doesNotMatch(result.stdout,/wait-unasked/);
 });
+
+test('CLIは主担当の印で60分超の待機を除き、猶予切れはボードに出さない',async t=>{
+ const f=await setup(t);
+ const marked=report('次に見る: '+ago(-60).slice(0,16));
+ await writeFile(f.log,marked);
+ assert.equal(f.cli().stdout,'');
+ await writeFile(f.log,marked.replace('w1AV:p1','w1AV:p2'));
+ assert.match(f.cli().stdout,/wait-idle.*報告した pane が今の主担当の pane と違います/);
+ await writeFile(f.log,report('次に見る: '+ago(30).slice(0,16)));
+ assert.match(f.cli().stdout,/wait-idle.*予約が消えていないか/);
+ assert.deepEqual((await f.board()).checks,[]);
+});
