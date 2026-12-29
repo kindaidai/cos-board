@@ -21,7 +21,7 @@ test('CoS の行は札と答えるを出し、詳細から cos として送信�
  t.mock.method(globalThis,'fetch',async(url,options)=>{if(url==='/api/answer'){posted=JSON.parse(options.body);return {status:201,json:async()=>({answer:{}})};}return {ok:true,json:async()=>data};});
  await import('../public/board.js?stage7');for(let i=0;i<8;i++)await tick();
  assert.ok(all(nodes.turns).some(n=>n.textContent==='質問'));assert.ok(all(nodes.turns).some(n=>n.textContent==='【cos-1】 · CoS の確認 · 場所 1'));assert.ok(button(nodes.turns,'答える'));assert.equal(nodes.board.children.length,0);
- button(nodes.turns,'答える').listeners.click({stopPropagation(){}});assert.equal(nodes['detail-subject'].textContent,'配布の件');assert.equal(nodes['detail-body'].textContent,'CoS の確認の全文');assert.match(nodes['detail-subtitle'].textContent,/^CoS の確認 · cos-1/);
+ button(nodes.turns,'答える').listeners.click({stopPropagation(){}});assert.equal(nodes['detail-subject'].textContent,'配布の件');assert.ok(all(nodes['detail-body']).some(n=>n.textContent==='CoS の確認の全文'));assert.match(nodes['detail-subtitle'].textContent,/^CoS の確認 · cos-1/);
  const form=nodes['answer-form'];time+=400;timers.splice(timers.findIndex(t=>t.ms===400),1)[0].fn();ask.canAnswer=false;
  const poll=()=>timers.splice(timers.findIndex(t=>t.ms===1000),1)[0].fn();await poll();for(let i=0;i<6;i++)await tick();assert.equal(button(form,'1. はい').disabled,true);
  ask.canAnswer=true;await poll();for(let i=0;i<6;i++)await tick();assert.equal(button(form,'1. はい').disabled,false);

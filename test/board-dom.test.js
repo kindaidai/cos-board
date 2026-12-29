@@ -84,7 +84,7 @@ test('問い枠と一覧と詳細の Mac が要る印を表示し再描画でフ
   newBox.click(); await tick();
   assert.equal(doc.nodes.detail.open,true);
   assert.ok(descendants(doc.nodes['detail-body']).some(n=>n.className==='badge'&&n.textContent==='Mac が要る'));
-  assert.equal(doc.nodes['detail-body'].textContent,'全文');
+  assert.ok(descendants(doc.nodes['detail-body']).some(n=>n.textContent==='全文'));
   assert.ok(!requests.includes('/api/focus'),'問い枠のクリックを場所へ流さない');
   ask.question=''; ask.options=[]; turn.question=''; turn.options=[];
   doc.hidden=false;win.listeners.pageshow();await settle();

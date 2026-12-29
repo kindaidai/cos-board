@@ -1,8 +1,10 @@
+import {choiceSize} from './choice-layout.js';
 import {checkPaneSend,paneSendText} from './pane-send-text.js';
 export function mountPaneSendForm({container,view,onSubmit,onCancel,draft={},onDraftChange=()=>{},clock={now:()=>Date.now(),setTimeout:(...a)=>setTimeout(...a),clearTimeout:id=>clearTimeout(id)}}){
  let current=view,choice=draft.choice??null,destroyed=false;const readyAt=clock.now()+400;
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  const choices=node('div');choices.className='answer-choices';const buttons=[];
+ choices.dataset.size=choiceSize(view.ask.choices.map(o=>o.text));
  for(const option of view.ask.choices){const b=node('button',`${option.id}. ${option.text}`);b.type='button';b.addEventListener('click',()=>{if(b.disabled)return;choice=choice===option.id?null:option.id;changed();});buttons.push([b,option.id]);choices.append(b);}
  const label=node('label','本人の言葉（2000 字まで）');label.htmlFor='pane-send-note';
  const note=node('textarea');note.id='pane-send-note';note.maxLength=2000;note.rows=4;note.value=draft.note??'';note.addEventListener('input',changed);

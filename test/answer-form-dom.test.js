@@ -144,3 +144,10 @@ test('待ち受けなしの注意を回答前に表示する',async t=>{
  button(f.nodes.turns,'答える').listeners.click({stopPropagation(){}});
  assert.ok(all(f.nodes['answer-form']).some(n=>n.textContent==='主担当は待ち受けていません。記録すると、CoS が知らせて受け取らせます'));
 });
+
+test('回答の選択肢に最長幅の区分を付ける',async t=>{
+ const f=await scenario(t,true,true);
+ f.ask.choices[1].text='長'.repeat(41);
+ button(f.nodes.turns,'答える').listeners.click({stopPropagation(){}});
+ assert.equal(all(f.nodes['answer-form']).find(n=>n.className==='answer-choices').dataset.size,'long');
+});

@@ -1,15 +1,16 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {setImmediate as tick} from 'node:timers/promises';
 class Element {
   constructor(tag){this.tagName=tag;this.parentNode=null;this.children=[];this.listeners={};this.dataset={};this.classList={add(){},toggle(){}};this.textContent='';this.value='';this.hidden=false;}
-  append(...nodes){for(const node of nodes){if(node.parentNode)node.parentNode.children=node.parentNode.children.filter(child=>child!==node);node.parentNode=this;this.children.push(node);}}replaceChildren(...nodes){this.children=nodes;this.textContent='';}addEventListener(k,fn){this.listeners[k]=fn;}removeEventListener(k){delete this.listeners[k];}setAttribute(k,v){this[k]=v;}focus(){}showModal(){this.open=true;}close(){this.open=false;this.listeners.close?.();}getBoundingClientRect(){return {left:0,right:300,top:0,bottom:500};}
+  append(...nodes){for(const node of nodes){if(node.parentNode)node.parentNode.children=node.parentNode.children.filter(child=>child!==node);node.parentNode=this;this.children.push(node);}}replaceChildren(...nodes){this.children=nodes;this.textContent='';}addEventListener(k,fn){this.listeners[k]=fn;}removeEventListener(k){delete this.listeners[k];}setAttribute(k,v){this[k]=v;}focus(){document.activeElement=this;}scrollIntoView(options){this.scroll=options;}showModal(){this.open=true;}close(){this.open=false;this.listeners.close?.();}getBoundingClientRect(){return {left:0,right:300,top:0,bottom:500};}
 }
 const all=n=>[n,...n.children.flatMap(all)],button=(n,label)=>all(n).find(n=>n.tagName==='button'&&n.textContent===label);
 let serial=0;
 async function fixture(t,{via='remote',canOperateMac=false,canPaneSend=false,width=1000}={}){
-  const ids=['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-title','detail-subtitle','detail-body','detail-stale','detail-ticket','answer-form','pane-send-form','permission-actions','pair','pair-form','pair-code','pair-error','mac-operation-help','detail-header','answer-actions'];
+  const ids=['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-title','detail-subtitle','detail-body','detail-stale','detail-ticket','answer-form','pane-send-form','permission-actions','pair','pair-form','pair-code','pair-error','mac-operation-help','detail-header','detail-rail','work-run','answer-actions'];
   const nodes=Object.fromEntries(ids.map(id=>[id,new Element('div')])),listeners={},windowListeners={};
   nodes['answer-actions'].className='answer-actions';nodes['answer-actions'].hidden=true;
-  nodes.detail.append(...['detail-header','detail-subtitle','detail-stale','detail-ticket','detail-body','permission-actions','pane-send-form','answer-form','answer-actions'].map(id=>nodes[id]));
+  nodes.detail.append(...['detail-header','detail-subtitle','detail-stale','detail-body','detail-ticket','detail-rail','answer-actions'].map(id=>nodes[id]));
+  nodes['detail-rail'].append(...['permission-actions','work-run','pane-send-form','answer-form'].map(id=>nodes[id]));
   const doc={hidden:false,title:'CoS ボード',createElement:tag=>new Element(tag),getElementById:id=>nodes[id],querySelectorAll:()=>[],addEventListener(k,fn){listeners[k]=fn;}};
   let currentWidth=width;const mediaListeners={};
   const media={get matches(){return currentWidth<=700;},addEventListener(kind,fn){mediaListeners[kind]=fn;}};
@@ -76,25 +77,127 @@ test('local で場所が無いカードには案内を残す',async t=>{
 
 for(const width of [390,700,701])test(`幅${width}pxの問いモーダルは本文と回答を適切な順に表示する`,async t=>{
   const f=await fixture(t,{width});
+  const order=[...f.nodes.detail.children],rail=[...f.nodes['detail-rail'].children];
+  f.data.columns[0].cards[0].asks[0].body='本文\n## 選択肢\n重複';
+  await f.poll();openAnswer(f);
+  assert.ok(order.every((node,i)=>node===f.nodes.detail.children[i]));
+  assert.equal(f.nodes.detail.children.length,order.length);
+  assert.ok(rail.every((node,i)=>node===f.nodes['detail-rail'].children[i]));
+  assert.equal(f.nodes['detail-rail'].children.length,rail.length);
+  const body=f.nodes['detail-body'];
+  assert.ok(body.children.some(n=>n.className==='markdown-content'));
+  assert.ok(!all(body).some(n=>/全文を開く|重複/.test(n.textContent)));
+  assert.equal(f.nodes['answer-actions'].hidden,width>700);
+});
+function openAnswer(f){
   button(f.nodes.turns,'答える').listeners.click({stopPropagation(){}});
-  const children=f.nodes.detail.children,form=f.nodes['answer-form'],body=f.nodes['detail-body'];
-  const full=all(body).find(n=>n.tagName==='details'&&all(n).some(x=>x.textContent==='全文を開く'));
-  if(width<=700){
-    assert.ok(children.indexOf(form)<children.indexOf(body));
-    assert.ok(children.indexOf(body)<children.indexOf(f.nodes['detail-ticket']));
-    assert.ok(full);assert.equal(Boolean(full.open),false);
-    assert.ok(all(full).some(n=>n.textContent==='確認')); // 切り詰めた題も全文で読める
-    const question=all(form).find(n=>n.textContent==='選んでください');
-    const choices=all(form).find(n=>n.className==='answer-choices'),note=all(form).find(n=>n.tagName==='textarea');
-    const actions=f.nodes['answer-actions'];
-    assert.ok(question&&choices&&note);
-    assert.equal(children.at(-1),actions);assert.equal(actions.hidden,false);
-    assert.ok(button(actions,'この答えを送る'));assert.equal(button(form,'この答えを送る'),undefined);
-    const flat=all(f.nodes.detail);assert.ok(flat.indexOf(question)<flat.indexOf(choices));assert.ok(flat.indexOf(choices)<flat.indexOf(note));assert.ok(flat.indexOf(note)<flat.indexOf(full));assert.ok(flat.indexOf(full)<flat.indexOf(actions));
-  }else{
-    assert.ok(children.indexOf(body)<children.indexOf(form));assert.equal(full,undefined);
-    assert.equal(f.nodes['answer-actions'].hidden,true);assert.equal(f.nodes['answer-actions'].children.length,0);
-  }
+  f.ready();
+}
+test('スマホの送信帯で選択肢へ移動し、選択中の文と取り消しを切り替える',async t=>{
+  const f=await fixture(t,{width:390});
+  f.data.columns[0].cards[0].asks[0].question='問'.repeat(800);
+  await f.poll();openAnswer(f);
+  const actions=f.nodes['answer-actions'],form=f.nodes['answer-form'];
+  const jump=button(actions,'選択肢へ'),cancel=button(actions,'選択を取り消す');
+  const status=actions.children.find(n=>n.className==='answer-selection');
+  assert.ok(button(actions,'この答えを送る')&&jump&&status);
+  assert.equal(status.role,'status');
+  assert.deepEqual([jump.hidden,cancel.hidden,status.hidden],[false,true,true]);
+  jump.listeners.click();
+  assert.deepEqual(button(form,'1. はい').scroll,{block:'start'});
+  assert.equal(f.doc.activeElement,button(form,'1. はい'));
+  button(form,'2. いいえ').listeners.click();
+  assert.deepEqual([jump.hidden,cancel.hidden,status.hidden],[true,false,false]);
+  assert.equal(status.textContent,'選択中: 2. いいえ');
+  assert.ok(!f.requests.some(r=>r.path==='/api/answer'));
+  cancel.focus();cancel.listeners.click();
+  assert.equal(f.doc.activeElement,button(form,'2. いいえ'));
+  assert.equal(jump.hidden,false);
+});
+test('失効時は移動を無効にして理由を幅に応じて一か所に出し、復帰時に消す',async t=>{
+  const f=await fixture(t,{width:390});openAnswer(f);
+  const actions=f.nodes['answer-actions'],stale=f.nodes['detail-stale'];
+  const reason='この項目はもう待ちではありません';
+  f.data.columns[0].cards[0].asks[0].canAnswer=false;await f.poll();
+  assert.equal(button(f.nodes.detail,'選択肢へ')?.disabled,true);
+  assert.equal(actions.children[0].textContent,reason);
+  assert.equal(stale.textContent,'');
+  f.resize(701);
+  assert.equal(stale.textContent,reason);
+  assert.equal(f.nodes['answer-form'].children.at(-1).textContent,'');
+  f.resize(390);
+  assert.equal(stale.textContent,'');
+  assert.equal(actions.children[0].textContent,reason);
+  f.data.columns[0].cards[0].asks[0].canAnswer=true;await f.poll();
+  assert.equal(actions.children[0].textContent,'');
+  assert.equal(button(actions,'選択肢へ').disabled,false);
+});
+test('未入力の案内が残っていても、失効後は送れない理由を表示する',async t=>{
+  const f=await fixture(t,{width:390});openAnswer(f);
+  const actions=f.nodes['answer-actions'];
+  button(actions,'この答えを送る').listeners.click();
+  assert.match(actions.children[0].textContent,/文章を入力/);
+  f.data.canWrite=false;await f.poll();
+  assert.equal(actions.children[0].textContent,'この項目はもう待ちではありません');
+});
+test('送信結果は失効より優先し、幅を変えても同じ通知を移す',async t=>{
+  const f=await fixture(t,{width:701});openAnswer(f);
+  const form=f.nodes['answer-form'],actions=f.nodes['answer-actions'];
+  const message=form.children.at(-1);
+  assert.equal(message.role,'status');
+  f.resize(390);
+  assert.ok(actions.children[0]===message);
+  button(form,'1. はい').listeners.click();
+  button(actions,'この答えを送る').listeners.click();await f.settle();
+  f.data.canWrite=false;await f.poll();
+  assert.match(message.textContent,/記録しました/);
+  f.resize(701);
+  assert.ok(form.children.at(-1)===message);
+});
+for(const [selected,recommended] of [[true,false],[false,true],[false,false]])test('広げた時の送信帯からのフォーカス復帰 '+[selected,recommended],async t=>{
+  const f=await fixture(t,{width:390});
+  f.data.columns[0].cards[0].asks[0].choices[1].recommended=recommended;
+  await f.poll();openAnswer(f);
+  const choices=all(f.nodes['answer-form']).find(n=>n.className==='answer-choices').children;
+  if(selected)choices[1].listeners.click();
+  button(f.nodes.detail,'この答えを送る').focus();f.resize(701);
+  const warning=f.nodes['answer-form'].children.find(n=>n.tagName==='small');
+  assert.equal(f.doc.activeElement.tagName,'small');
+  assert.equal(f.doc.activeElement,warning);
+  assert.equal(warning.tabindex,'-1');
+});
+test('選んだ選択肢にフォーカスがあるまま広げても、Enterで記録されない所へ移す',async t=>{
+  const f=await fixture(t,{width:390});openAnswer(f);
+  const choice=button(f.nodes['answer-form'],'2. いいえ');
+  choice.focus();choice.listeners.click();f.resize(701);
+  assert.equal(f.doc.activeElement.tagName,'small');
+});
+for(const count of [24,25])test('題の全文は24文字を超えたらDOMに残す '+count,async t=>{
+  const f=await fixture(t,{width:390}),title='🌱'.repeat(count);
+  f.data.columns[0].cards[0].asks[0].title=title;await f.poll();openAnswer(f);
+  const heading=()=>f.nodes['detail-body'].children.find(n=>n.tagName==='h3'&&n.className==='detail-full-title');
+  assert.equal(heading()?.textContent,count>24?title:undefined);
+  const before=heading();f.resize(701);assert.equal(heading(),before);
+});
+test('幅変更で本文の文字選択とリンクのフォーカスを切らない',async t=>{
+  const f=await fixture(t,{width:701});
+  f.data.columns[0].cards[0].asks[0].body='本文 [手順](https://example.com/)';
+  await f.poll();openAnswer(f);
+  const body=f.nodes['detail-body'],link=all(body).find(n=>n.tagName==='a');
+  link.focus();
+  const selection={anchorNode:link,anchorOffset:1,isCollapsed:false};
+  window.getSelection=()=>selection;
+  const replace=t.mock.method(body,'replaceChildren');
+  f.resize(390);f.resize(701);
+  assert.equal(replace.mock.callCount(),0);
+  assert.equal(window.getSelection().isCollapsed,false);
+  assert.ok(all(body).includes(window.getSelection().anchorNode));
+  assert.ok(all(body).includes(f.doc.activeElement));
+});
+test('操作欄の影は開いている間だけ監視する',async t=>{
+  const f=await fixture(t);openAnswer(f);
+  const rail=f.nodes['detail-rail'];
+  assert.ok(rail.listeners.scroll);f.nodes.detail.close();assert.equal(rail.listeners.scroll,undefined);
 });
 test('狭い画面の選択肢は選択状態を示し、送るまでは回答しない',async t=>{
   const f=await fixture(t,{width:390});
@@ -123,7 +226,8 @@ test('狭い画面の作業回答でも「できない」の理由を必須に�
   const f=await fixture(t,{width:390});f.data.columns[0].cards[0].asks[0].form='work';await f.poll();
   button(f.nodes.turns,'答える').listeners.click({stopPropagation(){}});f.ready();
   const form=f.nodes['answer-form'];button(form,'2. いいえ').listeners.click();button(f.nodes.detail,'この答えを送る').listeners.click();await f.settle();
-  assert.ok(!f.requests.some(r=>r.path==='/api/answer'));assert.ok(all(form).some(n=>n.textContent==='理由を書いてから押してください'));
+  assert.ok(!f.requests.some(r=>r.path==='/api/answer'));
+  assert.equal(f.nodes['answer-actions'].children[0].textContent,'理由を書いてから押してください');
   const note=all(form).find(n=>n.tagName==='textarea');note.value='必要な情報が足りません';note.listeners.input();
   button(f.nodes.detail,'この答えを送る').listeners.click();await f.settle();assert.equal(f.requests.filter(r=>r.path==='/api/answer').length,1);
 });
@@ -141,13 +245,12 @@ test('開いたまま幅を切り替えても、メモと選択を保ち表示�
   const form=f.nodes['answer-form'],body=f.nodes['detail-body'];
   const note=all(form).find(n=>n.tagName==='textarea');note.value='回転しても残すメモ';note.listeners.input();
   f.resize(390);
-  assert.ok(f.nodes.detail.children.indexOf(form)<f.nodes.detail.children.indexOf(body));
-  assert.ok(all(body).some(n=>n.tagName==='summary'&&n.textContent==='全文を開く'));
+  assert.equal(f.nodes.detail.dataset.compactAnswer,'true');
   assert.equal(all(form).find(n=>n.tagName==='textarea'),note);
   button(form,'2. いいえ').listeners.click();assert.ok(!f.requests.some(r=>r.path==='/api/answer'));
   f.resize(701);
   assert.equal(f.nodes['answer-actions'].hidden,true);assert.equal(f.nodes['answer-actions'].children.length,0);
-  assert.ok(f.nodes.detail.children.indexOf(body)<f.nodes.detail.children.indexOf(form));
+  assert.equal(f.nodes.detail.dataset.compactAnswer,'false');
   assert.ok(!all(body).some(n=>n.tagName==='summary'&&n.textContent==='全文を開く'));
   f.resize(390);assert.equal(button(form,'2. いいえ')['aria-pressed'],'true');assert.equal(note.value,'回転しても残すメモ');
   button(f.nodes.detail,'この答えを送る').listeners.click();await f.settle();
