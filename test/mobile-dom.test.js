@@ -172,6 +172,35 @@ test('選んだ選択肢にフォーカスがあるまま広げても、Enterで
   choice.focus();choice.listeners.click();f.resize(701);
   assert.equal(f.doc.activeElement.tagName,'small');
 });
+test('送信に失敗したあと失効したら、スマホでもエラーと失効の理由を両方出す',async t=>{
+  const f=await fixture(t,{width:390});openAnswer(f);
+  const actions=f.nodes['answer-actions'],inner=globalThis.fetch;
+  globalThis.fetch=(path,options)=>path==='/api/answer'?Promise.reject(Error('切断')):inner(path,options);
+  t.after(()=>{globalThis.fetch=inner;});
+  button(f.nodes['answer-form'],'1. はい').listeners.click();
+  button(actions,'この答えを送る').listeners.click();await f.settle();
+  assert.match(actions.children[0].textContent,/切断/);
+  f.data.canWrite=false;await f.poll();
+  assert.match(actions.children[0].textContent,/切断/);
+  assert.match(actions.children[0].textContent,/もう待ちではありません/);
+});
+test('「選択肢へ」は、主担当が動いている注意があればそこから見せる',async t=>{
+  const f=await fixture(t,{width:390});f.data.columns[0].cards[0].leadWorking=true;await f.poll();openAnswer(f);
+  const form=f.nodes['answer-form'],scrolled=[];
+  for(const n of all(form))n.scrollIntoView=()=>scrolled.push(n.textContent);
+  button(f.nodes['answer-actions'],'選択肢へ').listeners.click();
+  assert.equal(scrolled.length,1);assert.match(scrolled[0],/主担当が動いています/);
+  assert.equal(f.doc.activeElement,button(form,'1. はい'));
+});
+test('回答欄にフォーカスがあるまま狭めたら、その欄を画面に入れる',async t=>{
+  const f=await fixture(t,{width:701});openAnswer(f);
+  const choice=button(f.nodes['answer-form'],'2. いいえ'),scrolled=[];
+  choice.isConnected=true;choice.scrollIntoView=options=>scrolled.push(options);
+  f.nodes['answer-form'].contains=n=>all(f.nodes['answer-form']).includes(n);
+  choice.focus();f.resize(390);
+  assert.equal(f.doc.activeElement,choice);
+  assert.deepEqual(scrolled,[{block:'nearest'}]);
+});
 for(const count of [24,25])test('題の全文は24文字を超えたらDOMに残す '+count,async t=>{
   const f=await fixture(t,{width:390}),title='🌱'.repeat(count);
   f.data.columns[0].cards[0].asks[0].title=title;await f.poll();openAnswer(f);

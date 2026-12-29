@@ -38,7 +38,7 @@ export function mountAnswerForm({container,ask,actionsContainer=null,staleNotice
     selectedChoice=null;render();previous?.focus();
   });
   const jumpButton=button('選択肢へ',()=>{
-    controls[0]?.scrollIntoView?.({block:'start'});
+    (notices[0]??controls[0])?.scrollIntoView?.({block:'start'});
     controls[0]?.focus({preventScroll:true});
   });
   const selection=node('p');selection.className='answer-selection';selection.setAttribute('role','status');
@@ -71,7 +71,7 @@ export function mountAnswerForm({container,ask,actionsContainer=null,staleNotice
     for(const b of [...controls,sendButton])b.disabled=locked||!state.ready;
     note.disabled=locked;
     const reason=state.phase==='done'?'':disabledReason??'';
-    const text=compact&&reason&&state.phase==='empty'?reason:state.message;
+    const text=!compact||!reason||state.phase==='sending'?state.message:state.phase==='failed'?state.message+'\n'+reason:reason;
     const detailReason=compact?'':reason;
     if(staleNotice&&staleNotice.textContent!==detailReason)staleNotice.textContent=detailReason;
     if(message.textContent!==text)message.textContent=text;
@@ -111,7 +111,10 @@ export function mountAnswerForm({container,ask,actionsContainer=null,staleNotice
         warning.focus();
         return;
       }
-      if(focused?.isConnected&&container.contains(focused))focused.focus({preventScroll:true});
+      if(focused?.isConnected&&container.contains(focused)){
+        focused.focus({preventScroll:true});
+        if(compact)focused.scrollIntoView?.({block:'nearest'});
+      }
     },
     disable(reason=''){disabledReason=reason;render();},
     enable(){disabledReason=null;render();},

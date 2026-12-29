@@ -293,7 +293,7 @@ a { color:var(--accent); }
   #detail-rail > * { min-inline-size:0; max-inline-size:100%; flex:0 0 auto; }
   #permission-actions { min-height:0; max-height:45dvh; overflow:auto; padding-top:12px; border-top:1px solid var(--line); background:var(--surface); }
   #detail-body > .detail-focus { min-block-size:44px; }
-  #answer-actions .answer-message { flex-basis:100%; margin:0; max-height:25dvh; overflow:auto; overflow-wrap:anywhere; }
+  #answer-actions .answer-message { white-space:pre-line; flex-basis:100%; margin:0; max-height:25dvh; overflow:auto; overflow-wrap:anywhere; }
   #answer-actions .answer-message:empty { display:none; }
   #detail .answer-selection { font-size:13px; }
   #detail[data-compact-answer="true"] #answer-form { display:contents; }
