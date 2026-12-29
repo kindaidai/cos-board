@@ -28,7 +28,7 @@ test('古い問いはカードの行から全文を開き、診断を札に出�
   assert.equal(diagnostics.title,card.diagnostics.join('\n'));
   const button=all(box).find(n=>n.className==='ask-detail');assert.ok(button);
   button.listeners.click({stopPropagation(){}});
-  assert.equal(nodes.detail.open,true);assert.equal(nodes['detail-body'].textContent,ask.body);
+  assert.equal(nodes.detail.open,true);assert.ok(all(nodes['detail-body']).some(n=>n.textContent===ask.body));
   assert.ok(!all(article).some(n=>n.tagName==='script'));
   assert.ok(!all(nodes.turns).some(n=>n.className==='turn-row'));
   const summary=()=>all(nodes.turns).find(n=>n.className==='stale-asks');
@@ -41,14 +41,14 @@ test('古い問いはカードの行から全文を開き、診断を札に出�
   };
   checkSummary(1,['DEMO-201-1']);
   all(summary()).find(n=>n.tagName==='button').listeners.click({stopPropagation(){}});
-  assert.equal(nodes['detail-body'].textContent,ask.body);
+  assert.ok(all(nodes['detail-body']).some(n=>n.textContent===ask.body));
   const other={...ask,file:'4.md',number:4,body:'別の問いの全文'};
   card.asks.push({...ask,file:'2.md',number:2,answered:true},{...ask,file:'3.md',number:3,stale:false});
   board.drafts.push({...card,id:'DEMO-202',workspace:{id:'wD202',number:2},asks:[other]});
   const refresh=async()=>{win.listeners.pageshow();for(let i=0;i<6;i++)await tick();};
   await refresh();checkSummary(2,['DEMO-202-4','DEMO-201-1']);
   all(summary()).find(n=>n.tagName==='button').listeners.click({stopPropagation(){}});
-  assert.equal(nodes['detail-body'].textContent,other.body);
+  assert.ok(all(nodes['detail-body']).some(n=>n.textContent===other.body));
   ask.answered=true;board.drafts=[];await refresh();
   assert.equal(summary(),undefined);
   assert.equal(all(nodes.turns).find(n=>n.tagName==='h2').textContent,'あなたの番 0 件');

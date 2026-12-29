@@ -1,3 +1,4 @@
+import {observeOverflow} from './overflow.js';
 import {createWorkRunStore,createOperationPoller} from './work-run.js';
 import {mountWorkRunForm} from './work-run-form.js';
 import {createPermissionSendStore} from './permission-send.js';
@@ -28,8 +29,13 @@ const token=polling.remote?null:readToken({location:window.location,storage,hist
 const writeHeaders=()=>({'Content-Type':'application/json',...(!polling.remote?{'X-CoS-Board-Token':token}:{})});
 let pairing={phase:'ready',generation:0,error:''};
 const modalMedia=window.matchMedia?.('(max-width: 700px)');
-let updateDetailLayout=null;
-modalMedia?.addEventListener('change',()=>{if(dialog.open)updateDetailLayout?.();});
+let stopRail=null;
+function updateDetailLayout(){
+  const compact=modalMedia?.matches===true;
+  dialog.dataset.compactAnswer=String(compact);
+  answerForm?.setCompact(compact);
+}
+modalMedia?.addEventListener('change',()=>{if(dialog.open&&detailTarget?.mode==='ask')updateDetailLayout();});
 const state = {data:null, fetchedAt:null, connected:null};
 const reopenState={sending:false,message:''};
 async function reopenBoard() {
@@ -143,42 +149,44 @@ dialog.addEventListener('pointerup',event=>{
 dialog.addEventListener('pointercancel',()=>{outsidePointer=null;});
 dialog.addEventListener('cancel',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
 dialog.addEventListener('submit',event=>{if(answerForm?.phase==='sending'||paneSending())event.preventDefault();});
-dialog.addEventListener('close',()=>{workForm?.destroy();workForm=null;operationPoller.update(false,null);permissionSnapshot?.view.destroy?.();updateDetailLayout=null;paneForm?.destroy();paneForm=null;paneTarget=null;answerForm?.destroy();answerForm=null;answerTarget=null;permissionSnapshot=null;outsidePointer=null;detailTarget=null;openedReferences=null;referenceVersion=null;});
+dialog.addEventListener('close',()=>{
+  disposeDetailForms();
+  operationPoller.update(false,null);
+  outsidePointer=null;detailTarget=null;openedReferences=null;referenceVersion=null;
+});
 const cards=data=>[...data.drafts,...data.columns.flatMap(c=>c.cards)];
 const showColumn=column=>!(column.key==='lost' && column.available===true && column.cards.length===0);
 function targetAsk(turn){return findAsk(state.data,turn);}
 function answerButton(turn){return closeButton(turn.form==='work'?'進める':'答える','turn-answer',turn.key,()=>openDetail(turn,true));}
-function arrangeDetail(compact=false) {
-  const ids=compact
-    ?['detail-header','detail-subtitle','detail-stale','work-run','answer-form','detail-body','detail-ticket','permission-actions','pane-send-form','answer-actions']
-    :['detail-header','detail-subtitle','detail-stale','detail-ticket','detail-body','permission-actions','pane-send-form','work-run','answer-form','answer-actions'];
-  dialog.append(...ids.map(id=>document.getElementById(id)).filter(Boolean));
-  dialog.dataset.compactAnswer=String(compact);
-}
 function setDetailSubject(subject='') {
   const node=document.getElementById('detail-subject');
   if(node)node.textContent=node.title=subject??'';
 }
-function openDetail(turn,answer=false) {
-  if(answerForm?.phase==='sending'||paneSending())return;
-  workForm?.destroy();workForm=null;document.getElementById('work-run')?.replaceChildren();
-  paneForm?.destroy();paneForm=null;paneTarget=null;document.getElementById('pane-send-form')?.replaceChildren();
+function disposeDetailForms(){
+  stopRail?.();stopRail=null;
+  workForm?.destroy();workForm=null;
+  paneForm?.destroy();paneForm=null;paneTarget=null;
   answerForm?.destroy();answerForm=null;answerTarget=null;
-  document.getElementById('answer-form')?.replaceChildren();
   permissionSnapshot?.view.destroy?.();permissionSnapshot=null;
+}
+function clearDetailRail(){
+  disposeDetailForms();
+  for(const id of ['work-run','pane-send-form','answer-form'])document.getElementById(id)?.replaceChildren();
   const permissionActions=document.getElementById('permission-actions');
   if(permissionActions){permissionActions.replaceChildren();permissionActions.hidden=true;}
+  return permissionActions;
+}
+function openDetail(turn,answer=false) {
+  if(answerForm?.phase==='sending'||paneSending())return;
+  const permissionActions=clearDetailRail();
   const compact=modalMedia?.matches===true;
-  updateDetailLayout=null;
-  arrangeDetail(compact);
+  dialog.dataset.compactAnswer=String(compact);
   const content=detailContent(state.data,turn);
   setDetailSubject(content.subject);
   document.getElementById('detail-title').textContent=content.title;
   document.getElementById('detail-subtitle').textContent=content.subtitle;
   delete document.getElementById('detail-subtitle').dataset.deadline;
   delete document.getElementById('detail-subtitle').dataset.deadlinePrefix;
-  document.getElementById('detail-body').textContent=content.body;
-  document.getElementById('detail-body').replaceChildren(element('pre','',content.body));
   document.getElementById('detail-stale').textContent='';
   const {ask:detailAsk,card:detailCard}=targetAsk(turn);
   if(turn.kind==='permission'){
@@ -193,25 +201,17 @@ function openDetail(turn,answer=false) {
     const focusTarget=turnView({...turn,...target},Date.now()).focusTarget;
     const guidance=[];
     if(detailAsk?.needsMac)guidance.push(element('span','badge','Mac が要る'));
-    if(detailAsk?.paneOnly){const available=['ready','reserve','queued','lead-busy'].includes(paneViewFor(turn).kind);guidance.push(element('p','alert warn',available?`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書くか、下の『この pane へ送る』で打ち込みます。答えの記録は主担当が行います`:`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));}
+    if(detailAsk?.paneOnly){const available=['ready','reserve','queued','lead-busy'].includes(paneViewFor(turn).kind);guidance.push(element('p','alert warn',available?`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書くか、この画面の送る欄から打ち込みます。答えの記録は主担当が行います`:`本人が場所 ${target.workspace?.number??target.workspace?.id??'不明'} の pane に直接書いて進めます。ボードと CoS からは答えを送れません`));}
     if(focusTarget&&state.data.canOperateMac!==false)guidance.push(closeButton('場所 '+(target.workspace.number??target.workspace.id)+' ↗','detail-focus',turn.key,()=>focus(focusTarget)));
-    updateDetailLayout=()=>{
-      const compact=modalMedia?.matches===true;
-      arrangeDetail(compact);
-      if(detailAsk?.body){
-        const prepared=questionBody(content.body,Boolean(!compact&&answer&&detailAsk.canAnswer&&state.data.canWrite&&detailAsk.choices?.length));
-        const markdown=renderMarkdown(parseMarkdown(prepared.body),document);markdown.className='markdown-content';
-        const contents=[...prepared.metadata.map(line=>element('p','question-metadata',line)),markdown];
-        if(compact){
-          const full=element('details','question-full');
-          full.append(element('summary','','全文を開く'),element('h3','',content.title),...contents);
-          body.replaceChildren(...guidance,full);
-        }else body.replaceChildren(...guidance,...contents);
-      }else body.replaceChildren(...guidance,element('pre','',content.body));
-      addCopyButtons(body,document);
-      answerForm?.setCompact(compact);
-    };
-    updateDetailLayout();
+    if([...content.title].length>24)guidance.push(element('h3','detail-full-title',content.title));
+    const contents=[];
+    if(detailAsk?.body){
+      const prepared=questionBody(content.body,Boolean(answer&&detailAsk.canAnswer&&state.data.canWrite&&detailAsk.choices?.length));
+      const markdown=renderMarkdown(parseMarkdown(prepared.body),document);markdown.className='markdown-content';
+      contents.push(...prepared.metadata.map(line=>element('p','question-metadata',line)),markdown);
+    }else contents.push(element('pre','',content.body));
+    body.replaceChildren(...guidance,...contents);
+    addCopyButtons(body,document);
   }
   detailTarget={mode:turn.kind==='permission'?'permission':'ask',key:turn.key,taskId:turn.taskId};
   prFoldOpen=false;openedReferences={ticket:turn.ticket??detailCard?.ticket??null,prs:turn.prs??detailCard?.prs??[]};
@@ -228,7 +228,7 @@ function openDetail(turn,answer=false) {
         taskId:turn.taskId,container:document.getElementById('answer-form'),actionsContainer:document.getElementById('answer-actions'),ask,compact,leadWorking:card.leadWorking,waiterAlive:card.waiter?.alive!==false,
         draft:answerDrafts.get(draftKey)??'',onDraftChange:note=>answerDrafts.set(draftKey,note),
         onSuccess:()=>answerDrafts.delete(draftKey),onClose:()=>dialog.close(),
-        onPhaseChange:phase=>{if(phase==='done')document.getElementById('detail-stale').textContent='';},
+        staleNotice:document.getElementById('detail-stale'),
         send:async value=>{
           return sendWrite('/api/answer',{taskId:turn.taskId,ask:ask.number,openId:ask.openId,...value});
         },
@@ -254,7 +254,9 @@ function openDetail(turn,answer=false) {
   }
   const workContainer=document.getElementById('work-run');
   if(workContainer&&detailAsk?.run){workForm=mountWorkRunForm({container:workContainer,taskId:turn.taskId,ask:detailAsk,workspace:detailCard?.workspace,canRunWork:state.data.canRunWork===true,store:workRunStore,document,send:async body=>{try{return await sendWrite('/api/work-run',body);}finally{operationPoller.sent();void poller.refresh();}}});}
-  document.getElementById('detail').showModal();
+  dialog.showModal();
+  const rail=document.getElementById('detail-rail');
+  if(rail)stopRail=observeOverflow(rail);
   operationPoller.update(true,detailAsk?.run);
 }
 function renderReferences() {
@@ -294,11 +296,8 @@ function renderReferences() {
 }
 function openCardDetail(card,mode) {
   if(answerForm?.phase==='sending'||paneSending())return;
-  paneForm?.destroy();paneForm=null;paneTarget=null;document.getElementById('pane-send-form')?.replaceChildren();
-  answerForm?.destroy();answerForm=null;answerTarget=null;document.getElementById('answer-form')?.replaceChildren();
-  permissionSnapshot=null;
-  const actions=document.getElementById('permission-actions');if(actions){actions.replaceChildren();actions.hidden=true;}
-  updateDetailLayout=null;arrangeDetail();
+  clearDetailRail();
+  dialog.dataset.compactAnswer='false';
   detailKey=null;detailTarget={mode,taskId:card.id};
   openedReferences={ticket:card.ticket??null,prs:card.prs??[]};referenceVersion=null;
   setDetailSubject();
@@ -434,8 +433,10 @@ function renderTurns(data,connected,rows) {
     }
     const current=answerTarget?findAsk(data,{taskId:answerTarget.taskId,askFile:answerTarget.file}).ask:null;
     const stale=answerForm?.phase==='done'?false:answerTarget?(!current?.canAnswer||!data.canWrite||current.openId!==answerTarget.openId):!data.turns.some(t=>t.key===detailKey);
-    document.getElementById('detail-stale').textContent=stale?'この項目はもう待ちではありません':'';
-    if(stale)answerForm?.disable();else answerForm?.enable();
+    const reason=stale?'この項目はもう待ちではありません':'';
+    if(!answerForm)document.getElementById('detail-stale').textContent=reason;
+    else if(stale)answerForm.disable(reason);
+    else answerForm.enable();
   }
 }
 function updateWorkForm(){

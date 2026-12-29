@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import {set
 class Element{constructor(tag){this.tagName=tag;this.children=[];this.listeners={};this.dataset={};this.classList={add(){},toggle(){}};this.textContent='';this.value='';}append(...n){this.children.push(...n);}replaceChildren(...n){this.children=n;}addEventListener(k,f){this.listeners[k]=f;}removeEventListener(k){delete this.listeners[k];}setAttribute(k,v){this[k]=v;}showModal(){this.open=true;}close(){this.open=false;this.listeners.close?.();}getBoundingClientRect(){return {left:10,right:100,top:10,bottom:100};}}
 const all=n=>[n,...n.children.flatMap(all)],button=(n,text)=>all(n).find(e=>e.tagName==='button'&&e.textContent===text);let serial=0;
 async function fixture(t,response={status:200,body:{sent:true,moved:true}}){
- const nodes=Object.fromEntries(['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-subject','detail-title','detail-subtitle','detail-body','detail-stale','answer-form','pane-send-form'].map(k=>[k,new Element('div')]));
+ const nodes=Object.fromEntries(['board','offline','connection','summary','alerts','drafts','turns','focus-status','detail','detail-subject','detail-title','detail-subtitle','detail-body','detail-stale','answer-form','work-run','pane-send-form'].map(k=>[k,new Element('div')]));
  globalThis.document={hidden:false,createElement:t=>new Element(t),getElementById:k=>nodes[k],querySelectorAll:()=>[],addEventListener(){}};globalThis.window={addEventListener(){},location:{hash:'#token='+'b'.repeat(64),pathname:'/'},sessionStorage:{setItem(){}},history:{replaceState(){}},getSelection:()=>({isCollapsed:true})};t.after(()=>{delete globalThis.document;delete globalThis.window;});
  const ask={number:1,file:'1.md',title:'確認',question:'選んでください',options:[],choices:[{id:1,text:'はい',recommended:false},{id:2,text:'いいえ',recommended:false}],body:'問いの全文',answered:false,paneOnly:true,canAnswer:false,openId:'open-demo',state:'waiting',paneSend:{sendable:true,token:'a'.repeat(64),paneId:'wD1:p1',workspaceId:'wD1',attempt:null}};
  const turn={key:'ask:DEMO-101:1.md',kind:'ask',taskId:'DEMO-101',askFile:'1.md',label:'DEMO-101-1',subject:'配布の件',title:'確認',summary:'確認',options:[],question:'選んでください',workspace:{id:'wD1',number:1},canFocus:false,paneOnly:true,leadPaneId:'wD1:p1'};
@@ -44,7 +44,7 @@ test('送信中はEscape・閉じるフォーム・外側で閉じない',async 
 
 for(const start of ['turns','board'])test('詳細からも同じ送信欄を開く: '+start,async t=>{
  const f=await fixture(t);button(f.nodes[start],start==='turns'?'全文':'【DEMO-101-1】確認').listeners.click({stopPropagation(){}});
- const form=f.nodes['pane-send-form'];assert.ok(button(form,'この文を打ち込む'));assert.ok(all(f.nodes['detail-body']).some(n=>n.textContent.includes('下の『この pane へ送る』')));
+ const form=f.nodes['pane-send-form'];assert.ok(button(form,'この文を打ち込む'));assert.ok(all(f.nodes['detail-body']).some(n=>n.textContent.includes('この画面の送る欄から打ち込みます')));
  f.ready();button(form,'1. はい').listeners.click();const text=all(form).find(n=>n.tagName==='pre').textContent;button(form,'この文を打ち込む').listeners.click();for(let i=0;i<8;i++)await tick();assert.equal(f.posted.length,1);assert.equal(f.posted[0].text,text);
 });
 
@@ -125,4 +125,16 @@ test('送信後に更新して開き直すと続送できる',async t=>{
  await f.poll();assert.equal(button(form,'この文を打ち込む').disabled,true);
  f.nodes.detail.close();await f.poll();open();await submit('B');
  assert.deepEqual(f.posted.map(p=>p.token),['a'.repeat(64),'c'.repeat(64)]);
+});
+
+test('pane専用の札でも実行と送る欄を両方表示し選択肢に幅を付ける',async t=>{
+ const f=await fixture(t);
+ const {eligible}=await import('./work-run-fixture.js');
+ const {workRunView}=await import('../src/answer/work-run.js');
+ f.ask.run=workRunView(eligible());f.data.canRunWork=true;await f.poll();
+ button(f.nodes.turns,'全文').listeners.click({stopPropagation(){}});
+ assert.ok(button(f.nodes['work-run'],'実行する'));
+ const form=f.nodes['pane-send-form'];
+ assert.ok(button(form,'この文を打ち込む'));
+ assert.equal(all(form).find(n=>n.className==='answer-choices').dataset.size,'short');
 });

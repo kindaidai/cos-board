@@ -164,6 +164,7 @@ export async function readAssets() {
   const root = fileURLToPath(new URL('../../public/', import.meta.url));
   const assets = {};
   for (const [path, name, type] of [
+    ['/choice-layout.js','choice-layout.js','text/javascript'],
     ['/sessions','sessions.html','text/html'],
     ['/sessions.js','sessions.js','text/javascript'],
     ['/timeline-view.js','timeline-view.js','text/javascript'],

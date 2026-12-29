@@ -44,7 +44,7 @@ test('短いカードを全列と下書きに描画し、問いとpaneと閉じ�
   assert.ok(nodes().some(n=>n.textContent==='【DEMO-101-1】相談'));
   assert.ok(nodes().some(n=>n.className==='deadline overdue'));
   const row=nodes().find(n=>n.className==='ask-detail');row.focus();await refresh();assert.equal(doc.activeElement.dataset.focusId,'turn-detail:card:ask:DEMO-101:1.md');assert.ok(nodes().includes(doc.activeElement));
-  doc.activeElement.click();await settle();assert.equal(doc.nodes['detail-body'].textContent,'問いの全文');assert.ok(!calls.some(([url])=>url==='/api/focus'));
+  doc.activeElement.click();await settle();assert.ok(descendants(doc.nodes['detail-body']).some(n=>n.textContent==='問いの全文'));assert.ok(!calls.some(([url])=>url==='/api/focus'));
   ask.canAnswer=true;await refresh();assert.ok(button('答える'));
   ask.canAnswer=false;ask.answerBlocked={reason:'押せない理由'};ask.stale=true;card.asks.push({...ask,number:3,file:'3.md',title:'二番目',stale:false});
   card.panes=[pane,{...pane,paneId:'wD1:p2',name:'隣',role:'sibling'}];await refresh();
