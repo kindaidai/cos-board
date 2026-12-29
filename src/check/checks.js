@@ -3,6 +3,7 @@ import {requestSections} from '../parse/brief.js';
 import {DELIVERY,CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
 import {lateReport,referencedAsks,liveUserReport} from '../judge/current-request.js';
 import {judgeWaitContact} from '../judge/wait-contact.js';
+import {judgeWaitLease} from '../judge/wait-lease.js';
 import {judgeWaitPeer} from '../judge/wait-peer.js';
 import {askState} from '../answer/state.js';
 import {reportKey} from '../watch/items.js';
@@ -54,13 +55,22 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
    ['ledger-not-done','10d',REPORT.DONE,threshold.ledgerNotDoneMs,'片付け完了後も台帳が完了になっていません'],
    ['stalled','14',REPORT.WORKING,threshold.stalledMs,'pane が止まったまま working の報告が古くなっています'],
   ])if(task.rule===rule&&report?.state===state&&age(report.at)>ms)add(kind,task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、${message}`);
-  if(prFacts && task.rule==='10c' && !task.cancel && report?.state===REPORT.EXTERNAL && age(report.at)>threshold.waitIdleMs){
-   const facts=task.prUrls.map(url=>prFacts.get(url));
-   if(!facts.some(fact=>fact?.state==='open' && fact.mine)){
-    const action=task.unresolvedPr || facts.includes(undefined)
-     ? 'PR の状態を読めないものがあるので、open の自分の PR が無いことを確かめてから閉じます'
-     : '閉じる前の片付けがまだなら送り、済んでいれば残りを台帳に控えて閉じます';
-    add('wait-idle',task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、待つだけになっています。${action}`);
+  if(prFacts && task.rule==='10c' && !task.cancel && report?.state===REPORT.EXTERNAL){
+   const lease=judgeWaitLease({text:report.text,at:report.at,now:Number(now),
+    maxMs:threshold.waitLeaseMaxMs,graceMs:threshold.waitLeaseGraceMs,
+    samePane:task.leadPane!=null&&report.pane===task.leadPane});
+   if(lease.state==='lapsed'){
+    const minutes=Math.floor((Number(now)-lease.until)/60000);
+    add('wait-idle',task.id,`依頼 ${report.request} の報告の「次に見る」（${lease.label}）から ${minutes} 分、新しい報告がありません。予約が消えていないかを主担当に確かめます`);
+   }else if(lease.state!=='active' && age(report.at)>threshold.waitIdleMs){
+    const facts=task.prUrls.map(url=>prFacts.get(url));
+    if(!facts.some(fact=>fact?.state==='open' && fact.mine)){
+     const action=task.unresolvedPr || facts.includes(undefined)
+      ? 'PR の状態を読めないものがあるので、open の自分の PR が無いことを確かめてから閉じます'
+      : '閉じる前の片付けがまだなら送り、済んでいれば残りを台帳に控えて閉じます';
+     const suffix=lease.state==='invalid'?`（本文の「次に見る」は使っていません: ${lease.reason}）`:'';
+     add('wait-idle',task.id,`依頼 ${report.request} の報告から ${Math.floor(age(report.at)/60000)} 分、待つだけになっています。${action}${suffix}`);
+    }
    }
   }
   if(task.rule==='10c'&&!task.cancel&&!task.resident&&report?.state===REPORT.EXTERNAL){

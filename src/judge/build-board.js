@@ -136,6 +136,7 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
       const refs = inspectPrs ? collectPrSources(row.prs,texts.join('\n'),prRepos,prMarks)
         : {prUrls:[],unresolvedPr:false};
       checkTasks.push({id:row.id,requests:(state.value?.requests??[]).map(({number,delivery})=>({number,delivery})),...refs,resident:Boolean(state.value?.resident),cancel:state.value?.phase===PHASE.CANCEL,
+        leadPane:leadAgent({row,state:state.value,lead,leadHerdr,herdr})?.pane_id??null,
         draft:row.ledgerStateRaw===STATE.DRAFT,done:ledgerDone,rule:decision.rule,workspace:row.workspace,workspacePresent:herdr.ok?Boolean(workspace):null,
         // 立て直しを促すので、重複・起動の途中・別名の記録の読み取り失敗では「居ない」と言い切らない。
         leadMissing:decision.rule==='6' && decision.basis==='herdr' && decision.state===STATE.LOST &&

@@ -156,3 +156,41 @@ test('参照した ask の一覧を読めないときは警告しない',async t
  assert.equal(result.stderr,'');
  assert.match((await write('need-external','Aさん待ち')).stderr,/permalink/);
 });
+
+test('使えない印は人待ちと並べて警告し報告を残す',async t=>{
+ const {dir,write}=await setup(t),text='Aさんの返事待ち。予約 次に見る: 12:00';
+ const r=await write('need-external',text);
+ assert.equal(r.code,0);
+ assert.ok((await readFile(join(dir,'report.log'),'utf8')).endsWith(text+'\n'));
+ assert.match(r.stderr,/permalink/);
+ assert.match(r.stderr,/警告: 本文の「次に見る」を使えません（形が違います）。.*従来の条件.*YYYY-MM-DD HH:MM.*24 時間以内/);
+ assert.doesNotMatch(r.stderr,/知らせ:/);
+});
+
+test('予約を示す語があり印がないときだけ書き方を知らせる',async t=>{
+ const {write}=await setup(t);
+ for(const text of ['予約','待ち受け','見張り','閉じないで','閉じると','このセッションで']){
+  const r=await write('need-external',text);
+  assert.equal(r.code,0);
+  assert.match(r.stderr,/^知らせ: .*次に見る: YYYY-MM-DD HH:MM.*24 時間以内.*15 分後まで.*wait-idle.*予約が無ければ書かないでください$/);
+ }
+ assert.equal((await write('need-external','予約 次に見る: 2026-12-01 01:00')).stderr,'');
+ assert.equal((await write('note','予約 次に見る: 未定')).stderr,'');
+});
+
+test('常駐には印の警告も知らせも出さない',async t=>{
+ const {dir,write}=await setup(t);
+ await writeFile(join(dir,'state.md'),'- 常駐: はい\n');
+ for(const text of ['予約','次に見る: 未定'])assert.equal((await write('need-external',text)).stderr,'');
+});
+
+test('予約の知らせと中継の記録を両立し報告を残す',async t=>{
+ const {dir,write}=await setup(t),text='予約あり。CoS へ確認をお願いします';
+ const r=await write('need-external',text);
+ assert.equal(r.code,0);
+ assert.ok((await readFile(join(dir,'report.log'),'utf8')).endsWith(text+'\n'));
+ const relay=JSON.parse(await readFile(join(dir,'../../relay/DEMO-101.1.json'),'utf8'));
+ assert.equal(relay.seq,1);
+ assert.match(r.stderr,/DEMO-101\/relay\/1/);
+ assert.match(r.stderr,/知らせ: .*次に見る: YYYY-MM-DD HH:MM/);
+});

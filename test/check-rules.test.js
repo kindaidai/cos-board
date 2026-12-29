@@ -202,3 +202,38 @@ test('本文の無い待ち札はbuildBoardからslack-openの行Bに戻る',()=
  const board=buildBoard(s,now,{check:{extras:e}});
  assert.equal(board.cosAsks.asks[0].state,'error');assert.match(board.checks.find(r=>r.kind==='slack-open'&&r.id===id)?.message??'',/cos\/ask\/1 が無い/);
 });
+
+function waiting(text,elapsed=7200000,leadPane='w1AV:p1'){
+ const currentReport=report('need-external',elapsed,{text});
+ return {...withTask(task({rule:'10c',currentReport,leadPane,prUrls:['a']})),prFacts:new Map([['a',{state:'closed',mine:true}]])};
+}
+
+test('猶予切れは60分未満でもPR情報があれば自分のopenを問わず出す',()=>{
+ const s=waiting('次に見る: 2026-12-01 00:40',1800000);
+ const expected=[{kind:'wait-idle',id:'DEMO-101',message:'依頼 1 の報告の「次に見る」（12-01 00:40）から 20 分、新しい報告がありません。予約が消えていないかを主担当に確かめます'}];
+ delete s.prFacts;
+ assert.deepEqual(checks.runChecks(s),[]);
+ assert.deepEqual(checks.runChecks({...s,prFacts:new Map()}),expected);
+ assert.deepEqual(checks.runChecks({...s,prFacts:new Map([['a',{state:'open',mine:true}]])}),expected);
+});
+
+test('印なしの文を保ち、無効な印は従来の条件で理由を添える',()=>{
+ const message='依頼 1 の報告から 120 分、待つだけになっています。閉じる前の片付けがまだなら送り、済んでいれば残りを台帳に控えて閉じます';
+ assert.equal(run(waiting('予約'))[0].message,message);
+ const text='次に見る: 明日',s=waiting(text);
+ assert.equal(run(s)[0].message,message+'（本文の「次に見る」は使っていません: 形が違います）');
+ assert.deepEqual(run(waiting(text,3600000)),[]);
+ s.prFacts.set('a',{state:'open',mine:true});
+ assert.deepEqual(run(s),[]);
+});
+
+test('主担当のpaneが違うか不明なら印を使わない',()=>{
+ for(const pane of ['w1AV:p2',null]){
+  assert.match(run(waiting('次に見る: 2026-12-01 02:00',7200000,pane))[0].message,/報告した pane が今の主担当の pane と違います/);
+ }
+});
+
+test('印が有効でもwait-overdueは出す',()=>{
+ const s=waiting('Aさんの返事待ち https://example.slack.com/archives/C123/p1795900000000000 次に見る: 2026-12-01 02:00');
+ assert.deepEqual(kinds(s),[['wait-overdue','DEMO-101']]);
+});

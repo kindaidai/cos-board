@@ -11,7 +11,8 @@ import {readAskRecords} from '../answer/store.js';
 import {parseTaskState} from '../parse/task-state.js';
 import {judgeWaitContact,waitContact} from '../judge/wait-contact.js';
 import {currentRequest} from '../judge/current-request.js';
-import {RELAY,VALID_ID,VALID_ASK_NUMBER} from '../contract.js';
+import {judgeWaitLease} from '../judge/wait-lease.js';
+import {CHECK,RELAY,VALID_ID,VALID_ASK_NUMBER} from '../contract.js';
 
 const result=(code,stderr='',stdout='')=>({code,stderr,stdout});
 const root=()=>join(homedir(),'develop','.cos');
@@ -161,6 +162,13 @@ export async function writeReport({id,request,state,text},{session=process.env.C
    const records=waitContact(text).asks.length?await readAskRecords(cosRoot,id):[];
    const contact=judgeWaitContact({text,records,now:Number(now),limit:Infinity});
    if(contact?.kind==='wait-unasked')warnings.push('警告: 人（〜さん）を待つ need-external ですが、Slack で頼んだ形跡が本文にありません。頼んだ発言の permalink を入れて報告し直してください（GitHub の review request だけでは足りません）。まだ頼んでいなければ、頼む文面を ask で出して need-user に。本人が「自分で伝える」か「まだ待つ」と答えた ask があれば、その ask/<連番>.md を書いてください。人を待っていないなら「人待ちなし」と書いてください');
+   const lease=judgeWaitLease({text,at:Number(now),now:Number(now),maxMs:CHECK.waitLeaseMaxMs,graceMs:CHECK.waitLeaseGraceMs});
+   const hours=CHECK.waitLeaseMaxMs/3600000;
+   if(lease.state==='invalid'){
+    warnings.push(`警告: 本文の「次に見る」を使えません（${lease.reason}）。この報告には印の猶予を使わず、従来の条件で検査します。使うなら「次に見る: YYYY-MM-DD HH:MM」を 1 つだけ、報告から ${hours} 時間以内の時刻で書いて報告し直してください`);
+   }else if(lease.state==='none'&&/予約|待ち受け|見張り|閉じないで|閉じると|このセッションで/.test(text)){
+    warnings.push(`知らせ: このセッションの中の予約や待ち受けで自分で見に戻るなら、本文に「次に見る: YYYY-MM-DD HH:MM」（報告から ${hours} 時間以内）を入れて報告し直すと、その時刻の ${CHECK.waitLeaseGraceMs/60000} 分後まで、待つだけのセッションの検査（wait-idle）に出ません。予約が無ければ書かないでください`);
+   }
   }
   const file=await open(logPath,constants.O_WRONLY|constants.O_APPEND|constants.O_CREAT|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o600);
   try{
