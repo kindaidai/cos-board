@@ -46,7 +46,7 @@ test('絞り込んでも総数を保ち、新着・選択状態・フォーカ�
   const group=find('turn-filter');
   assert.equal(group?.role,'group');
   assert.equal(group['aria-label'],'種類で絞り込む');
-  assert.deepEqual(buttons(group).map(b=>b.textContent),['すべて 2','許可 0','マージ 1','Slack 返信 0','判断 0','作業 1']);
+  assert.deepEqual(buttons(group).map(b=>b.textContent),['すべて 2','許可 0','マージ 1','Slack 返信 0','Email 0','判断 0','作業 1']);
   button('merge').focus();button('merge').click();
   assert.equal(button('merge')['aria-pressed'],'true');
   assert.equal(button('all')['aria-pressed'],'false');

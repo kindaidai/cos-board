@@ -59,6 +59,7 @@ test('問いの詳細もworkspaceの有無によらずタスクIDと連番を札
 
 test('一覧だけで同じ種類の先頭の印を除き、印だけの題を保つ',()=>{
   for(const [category,summary,expected] of [
+    ['email','[email の送信] 確認','確認'],['email','[Email]','[Email]'],['email','確認（Email）','確認（Email）'],
     ['slack','[Slack の送信] 確認','確認'],['merge','[マージ] PR','PR'],['merge','[マージ]','[マージ]'],
     ['decision','[Slack] 確認','[Slack] 確認'],['slack','[Jira] 確認','[Jira] 確認'],['merge','[PR] 案','[PR] 案'],
   ])assert.equal(mod.turnView({...turn,category,summary,label:'T1-1'},now).summary,expected);
@@ -67,9 +68,9 @@ test('一覧だけで同じ種類の先頭の印を除き、印だけの題を�
 
 const initial={category:null,known:new Set()};
 test('未知・旧形式の札もラベルと件数と絞り込みが一致する',()=>{
-  const rows=[{kind:'permission'},{kind:'merge',category:'future'},{kind:'ask',category:'slack'},turn,{kind:'manual'},{kind:'ask',form:'work',category:'unknown'}];
+  const rows=[{kind:'permission'},{kind:'merge',category:'future'},{kind:'ask',category:'slack'},{kind:'ask',category:'email'},turn,{kind:'manual'},{kind:'ask',form:'work',category:'unknown'}];
   const view=mod.turnFilterView(rows,initial);
-  assert.deepEqual(view.buttons.map(b=>[b.label,b.count]),[['すべて',6],['許可',1],['マージ',1],['Slack 返信',1],['判断',1],['作業',2]]);
+  assert.deepEqual(view.buttons.map(b=>[b.label,b.count]),[['すべて',7],['許可',1],['マージ',1],['Slack 返信',1],['Email',1],['判断',1],['作業',2]]);
   for(const button of view.buttons.slice(1)){
     const selected=mod.turnFilterView(rows,mod.turnFilterPress(rows,initial,button.category));
     assert.equal(selected.visible.length,button.count);
