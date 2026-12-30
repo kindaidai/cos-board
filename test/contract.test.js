@@ -43,6 +43,7 @@ test('問い・確認画面・あなたの番の整合性を検査する', () =>
   const turn = {needsMac:false,ticket:null,prs:[],deadline:null,canAnswer:false,openId:null,answerBlocked:null,label:null,key:'ask:T1:01.md',category:'decision',kind:'ask',taskId:'T1',subject:'題',title:'題',summary:'問い',question:'',options:[],workspace:null,paneId:null,askFile:'01.md',canFocus:false,direct:false,since:null,sinceSource:null};
   const board = {generatedAt:'2026-11-27T06:00:00.000Z',refreshSeconds:1,ledger:{ok:true,lastSync:null,limit:null,activeCount:1},herdr:{ok:true},alerts:[],drafts:[task],columns:contract.COLUMNS.map(([key,title])=>({key,title,available:true,cards:[]})),cosAsks:{asks:[],error:null,needsCheck:null,waiter:{alive:false}},turns:[turn],cos:null};
   assert.deepEqual(contract.validateBoard(board),[]);
+  assert.deepEqual(contract.validateBoard({...board,turns:[{...turn,category:'email'}]}),[]);
   for(const change of [{category:'permission'},{kind:'permission',key:'pane:w1:p1',paneId:'w1:p1',permission:null,askFile:null},{kind:'merge',key:'task:T1',askFile:null}]){
     assert.ok(contract.validateBoard({...board,turns:[{...turn,...change}]}).some(e=>e.includes('種別と種類が不整合')));
   }

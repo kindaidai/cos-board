@@ -14,7 +14,10 @@ export function turnCategory({kind,form,title,body}){
   const heading=/^#{1,6}[ \t]+(.+)$/m.exec(body??'')?.[1].trim().replace(/^ask\/\d+(?:\s*[:：]\s*|\s+)/,'');
   const text=heading||title||'';
   if(kind==='merge'||/^\s*\[マージ\]/.test(text))return 'merge';
-  if(/^\s*\[Slack[^\]]*\]|[（(]\s*(?:Slack|\[Slack\])\s*[）)]/i.test(text))return 'slack';
+  if(/^\s*\[Slack[^\]]*\]/i.test(text))return 'slack';
+  if(/^\s*\[Email[^\]]*\]/i.test(text))return 'email';
+  if(/[（(]\s*(?:Slack|\[Slack\])\s*[）)]/i.test(text))return 'slack';
+  if(/[（(]\s*(?:Email|\[Email\])\s*[）)]/i.test(text))return 'email';
   if(body&&SEND.test(text)&&slackDestination(body))return 'slack';
   return form==='work'||kind==='manual'?'work':'decision';
 }

@@ -1,5 +1,5 @@
 export const COS_TASK_ID = 'cos';
-const categories={permission:'許可',merge:'マージ',slack:'Slack 返信',decision:'判断',work:'作業'};
+const categories={permission:'許可',merge:'マージ',slack:'Slack 返信',email:'Email',decision:'判断',work:'作業'};
 function categoryOf({category,kind,form}){
   if(Object.hasOwn(categories,category))return category;
   if(kind==='permission'||kind==='merge')return kind;
@@ -50,7 +50,7 @@ export function turnView(turn, nowMs) {
   const place=turn.workspace ? '場所 '+(turn.workspace.number ?? turn.workspace.id) : '場所不明';
   const observed=turn.sinceSource==='observed';
   const category=categoryOf(turn);
-  const mark=category==='slack'?/^\s*\[Slack[^\]]*\]\s*/i:category==='merge'?/^\s*\[マージ\]\s*/:null;
+  const mark=category==='slack'?/^\s*\[Slack[^\]]*\]\s*/i:category==='email'?/^\s*\[Email[^\]]*\]\s*/i:category==='merge'?/^\s*\[マージ\]\s*/:null;
   const summary=mark?turn.summary?.replace(mark,'')||turn.summary:turn.summary;
   return {category,categoryLabel:categories[category],summary,
     location:place+(turn.direct ? ' · この pane で直接答える' : ''),

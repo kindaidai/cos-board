@@ -12,6 +12,22 @@ test('許可・マージ・Slack の印は作業より優先する',()=>{
     assert.equal(turnCategory({kind:'ask',title,body:null}),'decision');
 });
 
+test('Email は題の明示の印だけで判定し、作業より優先する',()=>{
+  for(const title of ['[Email] 確認',' [eMAIL の送信] 確認','確認（Email）','確認（[Email]）','確認(email)','確認([Email])'])
+    assert.equal(turnCategory({kind:'ask',form:'work',title}),'email',title);
+  for(const title of ['メールを送るか','確認 [Email]','確認（Email の送信）'])
+    assert.equal(turnCategory({kind:'ask',title,body:'送り先: a@example.com'}),'decision',title);
+});
+
+test('許可・マージ、先頭の印、括弧の印、Slack の送り先の順に優先する',()=>{
+  assert.equal(turnCategory({kind:'permission',title:'[Email] 確認'}),'permission');
+  assert.equal(turnCategory({kind:'merge',title:'[Email] 確認'}),'merge');
+  for(const title of ['[Slack][Email] 確認','[Slack] 確認（Email）'])
+    assert.equal(turnCategory({kind:'ask',title}),'slack',title);
+  for(const title of ['[Email][Slack] 返信','[Email] 返信（Slack）','[Email] 返信','返信（Email）'])
+    assert.equal(turnCategory({kind:'ask',body:'# ask/1 '+title+'\n送り先: #general'}),'email',title);
+});
+
 test('送信の題と Slack の送り先がそろったときだけ拾う',()=>{
   const judge=(title,to)=>turnCategory({kind:'ask',title,body:'# '+title+'\n## 問い\n- **送り先**：'+to});
   for(const to of ['#pipeline','#online-support','スレッド','本人のDM','Slack'])
