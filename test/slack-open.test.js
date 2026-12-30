@@ -161,3 +161,17 @@ test('archive の依頼と読み取れないタスクを分ける',async t=>{
  assert.deepEqual(archive.slackRoutes,[{id,task:'DEMO-101',request:3,at:null}]);
  assert.deepEqual(archive.slackUnreadable,['DEMO-101']);
 });
+
+for(const heading of ['# 参考','## 参考'])test(heading+' で依頼の節を閉じ、後続の URL に番号と日時を付けない',async()=>{
+ const {slackRoutes}=await import('../src/judge/slack-open.js');
+ const {id,url}=demoRecord();
+ const briefText=['## 依頼 3（2026-12-01 01:00）','本文',heading,url].join('\n');
+ assert.deepEqual(slackRoutes({id:'DEMO-101',briefText}),[{slackId:id,request:null,at:null}]);
+});
+
+for(const fence of ['```','~~~'])test('小見出しと '+fence+' 内の見出しでは依頼の節を切り替えない',async()=>{
+ const {slackRoutes}=await import('../src/judge/slack-open.js');
+ const {id,url}=demoRecord();
+ const briefText=['## 依頼 3','### 詳細',fence+'md','# 例','## 依頼 1',fence,url].join('\n');
+ assert.deepEqual(slackRoutes({id:'DEMO-101',briefText}),[{slackId:id,request:3,at:null}]);
+});

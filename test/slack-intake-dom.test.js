@@ -65,3 +65,31 @@ test('モーダルを開いたまま段階だけ更新、読み取り失敗と�
   data.slackIntake=value;await refresh();assert.equal(band.hidden,true);assert.doesNotMatch(body.textContent,/CoS に渡した/);
  }
 });
+
+test('帯の再描画で開いた一覧のスクロール位置を保つ',async t=>{
+ const {band,entry,refresh}=await setup(t);
+ const list=()=>all(band).find(n=>n.className==='intake-list');
+ band.children[0].open=true;
+ list().scrollTop=145;
+ entry.summary='更新後';await refresh();
+ assert.match(band.textContent,/更新後/);
+ assert.equal(list().scrollTop,145);
+});
+
+test('帯の再描画で summary のフォーカスを保ち、別の場所からは奪わない',async t=>{
+ const {band,entry,refresh,nodes}=await setup(t);
+ const summary=()=>all(band).find(n=>n.tagName==='SUMMARY');
+ const create=document.createElement;
+ document.createElement=tag=>{
+  const node=create(tag);
+  node.focus=()=>{document.activeElement=node;};
+  return node;
+ };
+ document.activeElement=summary();
+ entry.stage='woken';await refresh();
+ assert.match(band.textContent,/CoS に渡した/);
+ assert.ok(document.activeElement===summary());
+ document.activeElement=nodes.board;
+ entry.stage='unrecorded';await refresh();
+ assert.equal(document.activeElement,nodes.board);
+});

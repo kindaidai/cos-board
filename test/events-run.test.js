@@ -129,3 +129,34 @@ test('急ぎを待つ途中で台帳が一時的に読めなくても締め切�
  });
  assert.equal(result.code,0);assert.equal(time,3000);
 });
+
+test('台帳の再試行は急ぎの締め切りに合わせ、期限後は通常の間隔に戻す',async t=>{
+ const options=await fixture(t),reads=[];
+ let time=0;
+ const result=await runEvents({...options,intervalMs:2500,settleMs:20000,urgentSettleMs:3000},{
+  now:()=>time,sleep:async ms=>{time+=ms;},read:async()=>{
+   reads.push(time);
+   const s=withSlackReport(snapshot(),true);
+   s.ledger.ok=reads.length===1||reads.length>=4;
+   return s;
+  },
+ });
+ assert.equal(result.code,0);
+ assert.deepEqual(reads,[0,2500,3000,5500]);
+});
+
+test('急ぎの待機中に Herdr が失敗上限に達した回で未確認項目を出して終了する',async t=>{
+ const options=await fixture(t);
+ let time=0;
+ const result=await runEvents({...options,intervalMs:1000,settleMs:20000,urgentSettleMs:3000,maxFailures:2},{
+  now:()=>time,sleep:async ms=>{time+=ms;},read:async()=>{
+   const s=withSlackReport(snapshot(),true);
+   if(time===1000||time===2000){s.herdr=null;s.herdrError='一覧失敗';}
+   return s;
+  },
+ });
+ assert.equal(result.code,1);
+ assert.equal(time,2000);
+ assert.match(result.stdout,/^ask\t[\s\S]+\nreport\t[\s\S]+\nbatch\t/);
+ assert.match(result.stderr,/一覧失敗/);
+});

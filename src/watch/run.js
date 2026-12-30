@@ -46,7 +46,12 @@ export async function runEvents(options,{read=readSnapshot,now=Date.now,sleep=ms
   for(;;) {
    if(options.signal?.aborted)return result(0);
    if(!await owner())return handed();
-   if(!snapshot.ledger.ok){if(ledgerFailures>=maxLedgerFailures)return result(2,'',snapshot.ledger.reason??'台帳の取得が続けて失敗しました');await sleep(intervalMs);snapshot=await nextSnapshot();continue;}
+   if(!snapshot.ledger.ok){
+    if(ledgerFailures>=maxLedgerFailures)return result(2,'',snapshot.ledger.reason??'台帳の取得が続けて失敗しました');
+    const remaining=deadline===null?0:deadline-now();
+    await sleep(remaining>0?Math.min(intervalMs,remaining):intervalMs);
+    snapshot=await nextSnapshot();continue;
+   }
    if(deadline===null&&snapshot.herdr&&!snapshot.ledger.errors?.length)await store.pruneDone(new Set([...snapshot.rows.map(r=>r.id),...(snapshot.cos?[COS_TASK_ID]:[]),'-']));
    let current=await pending(snapshot);
    if(current.length&&!startupFailed) {
@@ -61,7 +66,7 @@ export async function runEvents(options,{read=readSnapshot,now=Date.now,sleep=ms
      const time=now();
      deadline??=time+settleMs;
      if(current.some(item=>item.urgent))deadline=Math.min(deadline,time+urgentSettleMs);
-     if(time<deadline){
+     if(time<deadline&&failures<maxFailures){
       await sleep(Math.min(intervalMs,deadline-time));
       if(!await owner())return handed();
       snapshot=await nextSnapshot();continue;

@@ -550,6 +550,8 @@ function renderSlackIntake(data){
   if(!section)return;
   const intake=data.slackIntake,now=Date.now(),key=slackIntakeKey(intake,{now});
   if(key===intakeVersion)return;
+  const scrollTop=intakeClock?.list.scrollTop??0;
+  const restoreFocus=intakeClock&&document.activeElement===intakeClock.summary;
   intakeVersion=key;intakeClock=null;
   const view=slackIntakeView(intake,{now});
   section.replaceChildren();section.hidden=!view;
@@ -560,9 +562,9 @@ function renderSlackIntake(data){
   summary.append(slackElement('strong','',view.heading),warning);
   if(view.partial)summary.append(slackElement('span','slack-problem',view.partial));
   if(view.latest)summary.append(slackElement('span','intake-latest',view.latest));
-  intakeClock={summary,warning,oldest:intake.oldestPendingAt};
-  showIntakeWarning(view.warning);
   const list=slackElement('div','intake-list');
+  intakeClock={summary,warning,list,oldest:intake.oldestPendingAt};
+  showIntakeWarning(view.warning);
   for(const row of view.rows){
     const article=slackElement('article','slack-row');article.dataset.slackId=row.id;
     article.append(slackElement('p','slack-meta',row.meta));
@@ -577,6 +579,8 @@ function renderSlackIntake(data){
   }
   if(view.omitted)list.append(slackElement('p','slack-meta',view.omitted));
   fold.append(summary,list);section.append(fold);
+  if(scrollTop)list.scrollTop=scrollTop;
+  if(restoreFocus)summary.focus({preventScroll:true});
 }
 
 let slackVersion=null,slackFoldOpen=false,slackReferenceOpen=false;
