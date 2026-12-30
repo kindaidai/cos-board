@@ -22,6 +22,19 @@ export async function readMediaConfig({env=process.env,home=homedir()}={}) {
   }
 }
 
+// macOS の別名（/System/Volumes/Data/Users など）は文字列では見分けられないので、実体（dev・ino）で比べる。
+async function holdsHome(real,realHome) {
+  const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
+  const target=await stat(realHome,{bigint:true}).catch(()=>null);
+  if(!target)return false;
+  const parts=realHome.split('/').filter(Boolean);
+  for(let i=parts.length;i>=0;i--) {
+    const info=await stat(join(real,...parts.slice(i)),{bigint:true}).catch(()=>null);
+    if(info&&same(info,target))return true;
+  }
+  return false;
+}
+
 export async function resolveMediaRoots({cosRoot,configured,home=homedir(),log=console.error}) {
   const roots=[];
   const realHome=await realpath(home).catch(()=>resolve(home));
@@ -29,7 +42,7 @@ export async function resolveMediaRoots({cosRoot,configured,home=homedir(),log=c
     const given=resolve(expand(path,home));
     try {
       const real=await realpath(given);
-      if(real==='/' || real===realHome || below(realHome,real))log('画像設定: 範囲が広すぎるフォルダを除外しました');
+      if(real==='/' || real===realHome || below(realHome,real) || await holdsHome(real,realHome))log('画像設定: 範囲が広すぎるフォルダを除外しました');
       else if(!(await stat(real)).isDirectory())log('画像設定: フォルダ以外を除外しました');
       else roots.push({given,real});
     } catch { log('画像設定: 確認できないフォルダを除外しました'); }

@@ -11,7 +11,7 @@ export function mediaType(path) {
 }
 
 // 長い本文でも各開始位置からの探索を 400 文字に制限する。
-const candidate=new RegExp(String.raw`(?<![A-Za-z0-9_.~\/])(?:file:\/\/|~\/|\/Users\/)[\p{L}\p{N}\p{M}_.~+@%=\/-]{0,400}?\.(?:${Object.keys(MEDIA_TYPES).join('|')})(?![A-Za-z0-9_%*-]|\.[A-Za-z0-9]|\/[\p{L}\p{N}_.])`,'giu');
+const candidate=new RegExp(String.raw`(?<![A-Za-z0-9_.~\/])(?:file:\/\/|~\/|\/Users\/)[\p{L}\p{N}\p{M}_.~+@%=\/-]{0,400}?\.(?:${Object.keys(MEDIA_TYPES).join('|')})(?![A-Za-z0-9_%*~+@=-]|\.[\p{L}\p{N}]|\/[\p{L}\p{N}_.])`,'giu');
 
 export function findMediaPaths(text) {
   const urls=text.matchAll(/https?:\/\/[^\s<>()（）「」、。]+/gi);

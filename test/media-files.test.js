@@ -31,6 +31,15 @@ test('設定は有効な8件まで。ホーム以上・ファイル・存在し�
   assert.ok(logs.every(m=>!m.includes(home)));
 });
 
+test('macOS の別名で書いたホームとその上位も除外する',{skip:process.platform!=='darwin'},async t=>{
+  const {home,real}=await fixture(t);
+  const alias='/System/Volumes/Data';
+  const logs=[];
+  const roots=await resolveMediaRoots({cosRoot:alias+real,home,configured:[alias+home,alias+join(home,'..'),alias],log:m=>logs.push(m)});
+  assert.deepEqual(roots,[{given:alias+real,real:alias+real}]);
+  assert.deepEqual(logs,Array(3).fill('画像設定: 範囲が広すぎるフォルダを除外しました'));
+});
+
 test('入力・拡張子・範囲・実体の順に検査し、実体の種類で読み取る',async t=>{
   const {home,real,given}=await fixture(t);
   const {locate,read}=createMediaFiles({home,roots:[{real,given}],execFile:assert.fail});

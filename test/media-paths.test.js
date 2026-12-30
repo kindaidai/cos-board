@@ -19,7 +19,17 @@ test('本文のパスを出現順に拾い、URL 内や拡張子の途中では�
     [long+'.png',long+'.png'],[long+'a.png'],
     ['file:///Users/demo/a.png%20b.png','file:///Users/demo/a.png%20b.png'],
     ['~/a.png/日本語.txt ~/a.png* https://example.com/?p=/Users/demo/a.png'],
-    ['~/a.png/日本語.png','~/a.png/日本語.png']
+    ['~/a.png/日本語.png','~/a.png/日本語.png'],
+    ['~/a.png+2.jpg','~/a.png+2.jpg'],
+    ['~/a.png.原本.webp','~/a.png.原本.webp'],
+    ['~/a.png.原本.txt'],
+    ['~/a.png+2.txt'],
+    ['~/a.png~ ~/b.png@2x.png ~/c.png=1','~/b.png@2x.png'],
+    ['~/a.pngを見て。','~/a.png'],
+    ['~/a.pngと~/b.png','~/a.png','~/b.png'],
+    ['~/a.pngとb.pngを見て','~/a.png'],
+    ['~/a.png... ~/b.png。','~/a.png','~/b.png'],
+    ['~/a.png修正版.jpg','~/a.png']
   ]) assert.deepEqual(findMediaPaths(input).map(m=>m.path),paths,input);
 });
 
