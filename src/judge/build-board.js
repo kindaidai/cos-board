@@ -1,3 +1,4 @@
+import {buildSlackIntake} from './slack-intake.js';
 import {mergeAuto} from './merge-auto.js';
 import {workRunView} from '../answer/work-run.js';
 import {permissionToken,permissionSendView} from '../answer/permission-send.js';
@@ -21,7 +22,7 @@ import { taskDiagnostics } from './diagnostics.js';
 import { taskAsks } from './task-asks.js';
 import { buildTurns } from './turns.js';
 import { parsePromptScreen } from '../parse/prompt-screen.js';
-import { COS_TASK_ID, LIMITS, COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateSlackFeed, validateBoard } from '../contract.js';
+import { COS_TASK_ID, LIMITS, COLUMN, COLUMNS, STATE, STATUS, REPORT, ROLE, validateSlackFeed, validateSlackIntake, validateBoard } from '../contract.js';
 import { parseLedger } from '../parse/ledger.js';
 import { parseTaskState } from '../parse/task-state.js';
 import { parseReportLog } from '../parse/report-log.js';
@@ -173,9 +174,10 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
   const settled=settledUrls(verdicts);
   const urls=[...new Set([...board.drafts,...board.columns.flatMap(c=>c.cards)].flatMap(c=>(c.prs??[]).map(p=>p.url)))].sort();
   board.prStages=urls.map(url=>prStage({url,entry:prStatuses?.entries.get(url),problem:prStatuses?.problem,enabled:prStatuses!==null,settled:settled.has(url),now}));
+  const titles=new Map((ledger.value?.rows??[]).map(row=>[row.id,row.title]));
   try{
+    const source=sources.slackFeed;
     const markBlocked=slackSeen===null?'state-dir':!answerEnabled?'answers-off':null;
-    const titles=new Map((ledger.value?.rows??[]).map(row=>[row.id,row.title])),source=sources.slackFeed;
     const relatedSource=source?.kind==='list'?{...source,records:source.records.filter(record=>record.related?.some(id=>titles.has(id)))}:source;
     board.slack=buildSlackFeed({source:relatedSource,seen:slackSeen??new Map(),titles,markBlocked,now});
     if(board.slack!==null&&validateSlackFeed(board.slack).length)throw Error('Slack の契約違反');
@@ -189,9 +191,20 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
     card.slack=items.length?{open:items.filter(item=>!item.handled&&!item.reference).length,reference:items.filter(item=>item.reference).length,handled:items.filter(item=>item.handled).length}:null;
   }
   if(board.slack?.ok===false)board.alerts.push({level:'warn',message:'Slack の記録を読めません: '+board.slack.reason});
+  board.slackIntake=null;
   if(check!==null){
-    try{board.checks=runChecks({now,limits:check.limits,prFacts:check.prFacts,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],cosBrokenAsks:board.cosAsks.asks.filter(a=>a.state==='error'||a.rewritten).map(a=>a.number),slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
+    const cosBrokenAsks=board.cosAsks.asks.filter(a=>a.state==='error'||a.rewritten).map(a=>a.number);
+    try{board.checks=runChecks({now,limits:check.limits,prFacts:check.prFacts,ledger,herdr,tasks:checkTasks,cosRecords:sources.cos?.records??[],cosBrokenAsks,slack:{source:sources.slackFeed??null,seen:slackSeen??new Map()},extras:check.extras});}
     catch(error){board.checks=[checkError('検査を処理できません: '+error.message)];}
+    try{
+      const {slackTriage:triage,events,archive}=check.extras??{};
+      board.slackIntake=buildSlackIntake({source:sources.slackFeed,now,limits:check.limits,seen:slackSeen,triage,events,archive,
+        tasks:checkTasks,titles,cosRecords:sources.cos?.records,cosBrokenAsks});
+      if(board.slackIntake&&validateSlackIntake(board.slackIntake).length)throw Error('Slack の受け取りの契約違反');
+    }catch{
+      board.slackIntake={ok:false,reason:'Slack の受け取りを処理できません'};
+      board.alerts.push({level:'warn',message:board.slackIntake.reason});
+    }
     if(check.onWaitIdleUrls){
       const candidates=new Set(board.checks.filter(row=>row.kind==='wait-idle').map(row=>row.id));
       check.onWaitIdleUrls([...new Set(checkTasks.filter(task=>candidates.has(task.id)).flatMap(task=>task.prUrls))]);

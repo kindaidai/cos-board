@@ -84,3 +84,15 @@ for(const [name,row] of [
  s.tasks['DEMO-101'].asks=[{number:1,protocol:2,state:'waiting',openId:'o',title:'確認'}];s.tasks['DEMO-101'].report.text=report();
  assert.deepEqual(run(s).map(i=>i.kind),['ask','report']);
 });
+
+import {record} from './slack-fixture.js';
+test('見張りの報告の permalink が一致したときだけ急ぎ',()=>{
+ const s=snapshot(),{id,url}=record(),watch='slack-mention-watch';
+ s.slackUrgent=new Set([id]);
+ s.tasks['DEMO-101'].report.text=report('done',url);
+ assert.equal(run(s)[0].urgent,undefined);
+ s.rows=[{id:watch}];s.tasks[watch]=s.tasks['DEMO-101'];
+ assert.equal(run(s)[0].urgent,true);
+ s.tasks[watch].report.text=report('done',id);
+ assert.equal(run(s)[0].urgent,undefined);
+});

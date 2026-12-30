@@ -87,3 +87,45 @@ test('台帳の崩れた行に隠れたタスクの確認印を掃除しない',
  const options=await fixture(t),store=await createEventStore(options.stateDir,{cosRoot:options.cosRoot}),key='report:DEMO-102:1:2026-12-01T00:00:00.000Z';const batch=await store.saveBatch([key],0);await store.markDone(batch.id,0);
  const result=await runEvents(options,{read:async()=>{const s=snapshot();s.ledger.errors=[{line:6,message:'表の行を解釈できません'}];s.ledger.mtime='2026-12-01T00:00:00Z';return s;},sleep:async()=>{}});assert.equal(result.code,0);assert.ok((await store.readSeen()).has(key));assert.match(result.stdout,/^ask\tDEMO-101/m);
 });
+
+import {record} from './slack-fixture.js';
+function withSlackReport(s,urgent){
+ const watch='slack-mention-watch',{id,url}=record();
+ s.rows.push({id:watch});
+ s.tasks[watch]={report:{kind:'text',text:'1\t2026-12-01T01:23:08Z\t2\tdone\twD1:p1\t'+url+'\n'}};
+ if(urgent)s.slackUrgent=new Set([id]);
+ return s;
+}
+for(const [label,arrival,expected,cost=0,urgent=3000,cool=false] of [
+ ['最初から急ぎ',0,3000],['途中で急ぎ',5000,8000],['直前でも延長しない',19000,20000],
+ ['feed なし',Infinity,20000],['再読時間を含める',0,3200,200],['通常と同じ待ち',0,20000,0,20000],
+ ['cooldown 中に急ぎ',22000,25000,0,3000,true],
+])test(label,async t=>{
+ const options=await fixture(t);
+ if(cool)await (await createEventStore(options.stateDir,options)).saveBatch(['ask:DEMO-101:1:o'],0);
+ let time=0,reads=0;
+ const result=await runEvents({...options,intervalMs:1000,settleMs:20000,urgentSettleMs:urgent},{
+  now:()=>time,sleep:async ms=>{time+=ms;},read:async()=>{
+   if(reads++)time+=cost;
+   const s=snapshot();
+   if(time>=arrival||arrival===Infinity)withSlackReport(s,time>=arrival);
+   return s;
+  },
+ });
+ assert.match(result.stdout,/^ask\t[\s\S]+\nreport\t/);
+ assert.equal(time,expected);
+ if(urgent>=20000)assert.equal(reads,2);
+});
+
+test('急ぎを待つ途中で台帳が一時的に読めなくても締め切りを延ばさない',async t=>{
+ const options=await fixture(t);
+ let time=0;
+ const result=await runEvents({...options,intervalMs:1000,settleMs:20000},{
+  now:()=>time,sleep:async ms=>{time+=ms;},read:async()=>{
+   const s=snapshot();
+   s.ledger.ok=time!==1000;
+   return withSlackReport(s,true);
+  },
+ });
+ assert.equal(result.code,0);assert.equal(time,3000);
+});

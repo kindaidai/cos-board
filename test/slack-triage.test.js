@@ -13,7 +13,7 @@ const json=JSON.stringify,path=root=>join(root,'slack','triage.jsonl');
 test('空行・末尾改行なし・最後の印・公開IDとURL・理由と返信URLの除外',async()=>{
  const {parseSlackTriage:parse}=await import('../src/parse/slack-triage.js');
  assert.deepEqual(parse(''),{ok:true,since:null,marks:new Map()});
- for(const [row,mark] of [[ask,{kind:'ask',at,ask:1,openId:'one',url}],[no,{kind:'no-reply',at}],[done,{kind:'replied',at}]]){
+ for(const [row,mark] of [[ask,{kind:'ask',at,ask:1,openId:'one',url}],[no,{kind:'no-reply',at,reason:no.reason}],[done,{kind:'replied',at}]]){
   assert.deepEqual(parse([json(since),'',json(no),json(row)].join('\n')),{ok:true,since:at,marks:new Map([[id,mark]])});
  }
 });

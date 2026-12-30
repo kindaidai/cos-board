@@ -1,9 +1,27 @@
+import {requestSections} from '../parse/brief.js';
 import {COS_TASK_ID,SLACK_WATCH_TASK_ID} from '../contract.js';
 import {slackRefIds} from '../parse/slack-ref.js';
 
 export function routedSlackIds({id,draft,cancel,briefText,stateText,reportText}){
  if(draft||cancel||id===COS_TASK_ID)return [];
  return (id===SLACK_WATCH_TASK_ID?[briefText]:[briefText,stateText,reportText]).flatMap(slackRefIds);
+}
+
+export function slackRoutes(task){
+ const routes=new Map(routedSlackIds(task).map(slackId=>[slackId,{slackId,request:null,at:null}]));
+ if(!routes.size)return [];
+ // 見出し自体の URL も同じ節の依頼として扱う。
+ for(const text of (task.briefText??'').split(/(?=^## 依頼 )/m)){
+  const [section]=requestSections(text);
+  if(!section)continue;
+  for(const id of slackRefIds(text)){
+   const route=routes.get(id);
+   if(route&&(route.request===null||section.number<route.request)){
+    route.request=section.number;route.at=section.at;
+   }
+  }
+ }
+ return [...routes.values()];
 }
 
 export const slackChoices=[/^担当を立てる(?=$|[（(:：\s])/,/^自分で返す(?=$|[（(:：\s])/,/^返さない(?=$|[（(:：\s])/];

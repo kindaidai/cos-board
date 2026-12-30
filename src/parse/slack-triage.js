@@ -25,7 +25,7 @@ export function parseSlackTriage(text){
   if(!valid(row)||row.kind==='since'&&since!==null)return {ok:false,reason:'triage.jsonl の '+(i+1)+' 行目が不正です'};
   const {kind,at,id,ask,openId,url}=row;
   if(kind==='since')since=at;
-  else marks.set(id,kind==='ask'?{kind,at,ask,openId,url}:{kind,at});
+  else marks.set(id,kind==='ask'?{kind,at,ask,openId,url}:kind==='no-reply'?{kind,at,reason:row.reason}:{kind,at});
  }
  return {ok:true,since,marks};
 }

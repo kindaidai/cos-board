@@ -1,3 +1,4 @@
+import {slackMentions,slackReports} from '../judge/slack-reports.js';
 import {judgeSlackOpen,routedSlackIds} from '../judge/slack-open.js';
 import {requestSections} from '../parse/brief.js';
 import {DELIVERY,CHECK,CHECK_KINDS,COS_TASK_ID,VALID_WORKSPACE,REPORT} from '../contract.js';
@@ -127,9 +128,7 @@ export function runChecks({now,limits={},prFacts,ledger,herdr,tasks=[],cosRecord
  for(const record of slack?.source?.kind==='list'?slack.source.records:[]){
   const elapsed=age(record.postedUntil??record.postedAt);
   if(!['me','group'].includes(record.needs)||record.replied||record.reacted||quiet.has(record.id)||slack.seen.has(record.id)||elapsed<0||elapsed>threshold.slackWindowMs)continue;
-  const ts=/\d+\.\d+$/.exec(record.id)?.[0],tokens=[ts,ts?.replace('.',''),record.url].filter(Boolean);
-  const mentions=text=>tokens.some(token=>text?.includes(token));
-  const reports=tasks.flatMap(task=>(task.reports??[]).filter(report=>[REPORT.USER,REPORT.EXTERNAL,REPORT.DONE].includes(report.state)&&mentions(report.text)).map(report=>({id:task.id,report})));
+  const mentions=slackMentions(record),reports=slackReports(record,tasks,mentions);
   if(!reports.length){
    if(age(record.postedAt)>threshold.slackUnreportedMs)add('slack-unreported',record.id,`投稿から ${Math.floor(age(record.postedAt)/60000)} 分、状態報告にありません ${record.url}`);
   }else if(events.ok&&!reports.some(({id,report})=>events.seen.has(reportKey(id,report)))){

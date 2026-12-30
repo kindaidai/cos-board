@@ -1,7 +1,7 @@
 import {readRelays} from '../io/relay.js';
 import {parseCosState} from '../parse/cos-state.js';
 import {createHash} from 'node:crypto';
-import {readSafe,listSafe} from '../io/read-sources.js';
+import {readSafe,listSafe,readSlackFeed} from '../io/read-sources.js';
 import {parseLedger} from '../parse/ledger.js';
 import {parseHerdr} from '../parse/herdr.js';
 import {parseTaskState} from '../parse/task-state.js';
@@ -10,7 +10,7 @@ import {readAskRecords,readHeartbeat} from '../answer/store.js';
 import {taskAsks} from '../judge/task-asks.js';
 import {COS_TASK_ID,VALID_ASK_FILE,LIMITS} from '../contract.js';
 
-export async function readSnapshot({cosRoot,herdr,recordCache,relayCache}) {
+export async function readSnapshot({cosRoot,herdr,recordCache,relayCache,slackFeedCache}) {
  const ledger=await readSafe(cosRoot,[],'ledger.md');
  if(ledger.kind!=='text')return {ledger:{ok:false,missing:ledger.kind==='missing',reason:'台帳がありません、または読めません'},rows:[],relays:[],tasks:{},herdr:null};
  const parsed=parseLedger(ledger.text);
@@ -50,5 +50,7 @@ export async function readSnapshot({cosRoot,herdr,recordCache,relayCache}) {
  }
  const [workspaces,agents]=await commands,errors=[...workspaces.errors,...agents.errors];
  const relays=await readRelays(cosRoot,{cache:relayCache,verifyClosed:false}).then(r=>r.items,()=>[]);
- return {relays,ledger:{ok:true,errors:parsed.errors,mtime:ledger.mtime},rows,tasks,...(cos?{cos}:{}),herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value,workspacesPartial:workspaces.dropped>0,agentsPartial:agents.dropped>0},herdrError:errors.map(e=>e.message).join(' / ')};
+ const feed=await readSlackFeed(cosRoot,{cache:slackFeedCache});
+ const slackUrgent=new Set(feed.kind==='list'?feed.records.filter(r=>['me','group'].includes(r.needs)).map(r=>r.id):[]);
+ return {slackUrgent,relays,ledger:{ok:true,errors:parsed.errors,mtime:ledger.mtime},rows,tasks,...(cos?{cos}:{}),herdr:errors.length?null:{workspaces:workspaces.value,agents:agents.value,workspacesPartial:workspaces.dropped>0,agentsPartial:agents.dropped>0},herdrError:errors.map(e=>e.message).join(' / ')};
 }
