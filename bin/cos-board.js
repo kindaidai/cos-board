@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import {execFile} from 'node:child_process';
+import {homedir} from 'node:os';
+import {readMediaConfig,resolveMediaRoots,createMediaFiles} from '../src/io/media-files.js';
 import {createWorkRunLedger} from '../src/io/work-run-ledger.js';
 import {createPermissionSends} from '../src/answer/permission-send.js';
 import {createCheckExtrasReader} from '../src/check/read-extras.js';
@@ -31,6 +34,11 @@ import { resolveTerminalApp, createActivator } from '../src/io/terminal-app.js';
 try {
   const options = parseOptions(process.argv.slice(2));
   const remote=await readRemoteConfig();
+  const home=homedir();
+  const mediaConfig=await readMediaConfig({home});
+  if(mediaConfig.reason)console.error(mediaConfig.reason);
+  const roots=await resolveMediaRoots({cosRoot:options.cosRoot,configured:mediaConfig.roots,home,log:console.error});
+  const media=createMediaFiles({roots,home,execFile});
   const ticketConfig=await readTicketConfig();
   if(ticketConfig.reason)console.error(ticketConfig.reason);
   if(ticketConfig.prReason)console.error(ticketConfig.prReason);
@@ -54,7 +62,7 @@ try {
     tasks:timelineSources.get(board)??null,ids:timelineTaskIds(board),now:new Date(board.generatedAt),hours,
   });
   const mergeAutoEnabled=options.mergeAuto!=='off';
-  const server = createApp({mergeAutoEnabled,readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onMergeTargets:urls=>prWatch?.request(urls),
+  const server = createApp({media,mergeAutoEnabled,readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onMergeTargets:urls=>prWatch?.request(urls),
     onBoard:board=>prWatch?.request([...board.prStages.map(s=>s.url),...mergeTargetUrls(board)]),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
     const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache,workRuns:answers.workRuns}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
     const board=buildBoard(sources,new Date(),{check:{extras},mergeAutoEnabled,answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,paneQueue:answers.paneQueue?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});

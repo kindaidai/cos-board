@@ -1,3 +1,4 @@
+import {mediaFileRequest,mediaOpenRequest} from './media.js';
 import {createMergePoller} from './merge-auto.js';
 import {workRunRequest} from './work-run.js';
 import {permissionSendRequest} from './permission-send.js';
@@ -14,7 +15,7 @@ import {pairRequest} from './pair.js';
 import {BoardResponse,clientError,sendBoardResponse} from './response.js';
 import {createReopener} from './reopen.js';
 
-export function createApp({mergeAutoEnabled=true,mergeAutoIntervalMs=15000,onMergeTargets,paneQueueIntervalMs=5000,readBoard, readTimeline, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
+export function createApp({media=null,mergeAutoEnabled=true,mergeAutoIntervalMs=15000,onMergeTargets,paneQueueIntervalMs=5000,readBoard, readTimeline, onBoard, herdr, terminal, assets = {}, now = Date.now, checkSkill, answers, remote=null, stateDir=stateDirectory(), cosRoot=process.cwd(), notificationWarning, notify='herdr', notifyPermission='on', ready = Promise.resolve(), log = console.log, reopen={}}) {
   const reopener=createReopener({directory:stateDir,answers,now,log,...reopen});
   const mobile=createRemote({remote,directory:stateDir,cosRoot,now,log});
   const logDenied=createAccessLogger({now,log});
@@ -98,6 +99,8 @@ export function createApp({mergeAutoEnabled=true,mergeAutoIntervalMs=15000,onMer
         const timeline=await timelineFor(value,hours);
         return sendBoardResponse({req,res,access,value:timeline,send});
       }
+      if(req.method==='POST'&&path==='/api/media-open')return await mediaOpenRequest({req,res,access,permissions,media,send,log});
+      if(req.method==='GET'&&path==='/api/media')return await mediaFileRequest({req,res,searchParams,permissions,media,send});
       if(req.method==='POST'&&path==='/api/slack-seen')return await slackSeenRequest({req,res,access,permissions,answers,refresh,invalidate,send,now});
       if(req.method==='POST'&&path==='/api/answer')return await answerRequest({req,res,access,permissions,answers,refresh,invalidate,send,log,now});
       if(req.method==='POST'&&path==='/api/work-run')return await workRunRequest({req,res,access,permissions,answers,herdr,refresh,invalidate,send,log,now,running});

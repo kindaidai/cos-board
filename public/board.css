@@ -186,6 +186,13 @@ dialog::backdrop { background:rgb(0 0 0 / .5); overflow:hidden; overscroll-behav
 .copy-inline code { min-width:0; overflow-wrap:anywhere; }
 .link-host { color:var(--muted); margin-inline-start:.25em; font-size:.85em; }
 .copy-code { font:inherit; font-size:11px; margin:4px; cursor:pointer; }
+.media-open { -webkit-user-select:none; user-select:none; font:inherit; font-size:12px; margin:4px; max-width:100%; overflow-wrap:anywhere; cursor:pointer; }
+.media-inline { display:inline; }
+.media-block { min-width:0; margin-block:1rem; }
+.media-block > .copy-block { margin-block-end:0; }
+.media-gallery { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block-start:1rem; }
+.media-gallery a { max-width:100%; overflow-wrap:anywhere; }
+.media-gallery img { display:block; max-width:min(160px, 100%); max-height:160px; }
 #detail-ticket { font-size:12px; overflow-wrap:anywhere; min-height:0; overflow:auto; }
 a { color:var(--accent); }
 

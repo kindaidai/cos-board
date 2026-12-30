@@ -165,6 +165,8 @@ export async function readAssets() {
   const assets = {};
   for (const [path, name, type] of [
     ['/choice-layout.js','choice-layout.js','text/javascript'],
+    ['/media-paths.js','media-paths.js','text/javascript'],
+    ['/media-links.js','media-links.js','text/javascript'],
     ['/sessions','sessions.html','text/html'],
     ['/sessions.js','sessions.js','text/javascript'],
     ['/timeline-view.js','timeline-view.js','text/javascript'],

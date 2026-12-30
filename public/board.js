@@ -10,6 +10,7 @@ import {mountPaneSendForm} from './pane-send-form.js';
 import {renderPermission,permissionVersion} from './permission-view.js';
 import {parseMarkdown,renderMarkdown,parseDisplayInline,displayText} from './markdown.js';
 import {questionBody} from './question-body.js';
+import {addMediaLinks} from './media-links.js';
 import {createRenderGate,createActivationGuard,hasReadingSelection,allowActivation,nonemptySelection,addCopyButtons,copyButton} from './reading.js';
 import {readToken} from './token.js';
 import {mountAnswerForm} from './answer-form.js';
@@ -59,6 +60,13 @@ const element = (tag, className, text) => {
   }
   return node;
 };
+async function openMedia(path) {
+  try {
+    const response=await fetch('/api/media-open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})});
+    if(response.status===204)return {ok:true};
+    return {ok:false,message:(await response.json()).error};
+  } catch { return {ok:false,message:'ボードと通信できませんでした'}; }
+}
 async function sendFocus(target) {
   const feedback = document.getElementById('focus-status');
   feedback.textContent = 'Herdr の場所を開いています…';
@@ -208,6 +216,7 @@ function openDetail(turn,answer=false) {
     if(detailAsk?.body){
       const prepared=questionBody(content.body,Boolean(answer&&detailAsk.canAnswer&&state.data.canWrite&&detailAsk.choices?.length));
       const markdown=renderMarkdown(parseMarkdown(prepared.body),document);markdown.className='markdown-content';
+      addMediaLinks(markdown,document,{canOpen:state.data.canOperateMac!==false,open:openMedia});
       contents.push(...prepared.metadata.map(line=>element('p','question-metadata',line)),markdown);
     }else contents.push(element('pre','',content.body));
     body.replaceChildren(...guidance,...contents);
