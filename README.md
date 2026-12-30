@@ -397,7 +397,7 @@ FAKE_HERDR_AGENTS="$(node -e 'const j=JSON.parse(require("fs").readFileSync("tes
 | 作業 | `form=work` または `kind=manual` |
 | 判断 | その他 |
 
-判定には省略前の見出しを使います。Slack と Email の印は大文字・小文字を区別せず、半角の丸括弧も使えます。先頭に印が並ぶときは最初の印を使います。「メール」という語や送り先のメールアドレスから Email とは判定しません。
+判定には省略前の見出しを使います。Slack と Email の印は大文字・小文字を区別せず、半角の丸括弧も使えます。先頭に `[Email] [Slack]` のように角括弧の印が並ぶときは、最初の印を使います。「メール」という語や送り先のメールアドレスから Email とは判定しません。
 
 送り先がチャンネル名（`#general` など）・スレッド・DM・Slack なら Slack 宛てです。PR 番号や LINE・WhatsApp 宛ては除きます。ラベルと重なる先頭の印は一覧の題だけで省きます。
 
