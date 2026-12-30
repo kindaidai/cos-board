@@ -1,4 +1,5 @@
-import {COS_TASK_ID,STATE,VALID_WORKSPACE} from '../contract.js';
+import {slackRefIds} from '../parse/slack-ref.js';
+import {COS_TASK_ID,SLACK_WATCH_TASK_ID,STATE,VALID_WORKSPACE} from '../contract.js';
 import {parseReportLog} from '../parse/report-log.js';
 import {askState,heartbeatAlive} from '../answer/state.js';
 
@@ -11,7 +12,7 @@ const order=['ledger-error','ask','ask-error','report','relay','blocked','closed
  */
 export function items(snapshot,now,seen=new Set()) {
  const result=[];
- const add=(kind,key,fields)=>result.push({kind,key,line:[kind,...fields.map(clean)].join('\t')});
+ const add=(kind,key,fields,urgent=false)=>result.push({kind,key,...(urgent?{urgent:true}:{}),line:[kind,...fields.map(clean)].join('\t')});
  for(const error of snapshot.ledger?.errors??[])add('ledger-error',`ledger-error:-:${error.line}:${snapshot.ledger.mtime}`,['-',error.line,error.message]);
  for(const row of snapshot.rows) {
   const id=row.id,task=snapshot.tasks[id]??{};
@@ -29,7 +30,10 @@ export function items(snapshot,now,seen=new Set()) {
     let boundary=0;
     for(const report of reports)if(seen.has(key(report)))boundary=Math.max(boundary,report.seq);
     const pending=boundary?reports.filter(r=>r.seq>boundary):reports.slice(-1);
-    for(const report of pending)if(['need-user','need-external','done'].includes(report.state))add('report',key(report),[id,report.seq,report.request,report.state,report.text]);
+    for(const report of pending)if(['need-user','need-external','done'].includes(report.state)){
+     const urgent=id===SLACK_WATCH_TASK_ID&&slackRefIds(report.text).some(ref=>snapshot.slackUrgent?.has(ref));
+     add('report',key(report),[id,report.seq,report.request,report.state,report.text],urgent);
+    }
    }
   }
   if(snapshot.herdr && row.ledgerStateRaw!==STATE.DRAFT && VALID_WORKSPACE.test(row.workspace??'')) {

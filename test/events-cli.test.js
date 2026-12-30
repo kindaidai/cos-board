@@ -79,3 +79,10 @@ test('無いdoneの警告は、何も出すものがなく待機中でもstderr�
 test('起動時の一覧が一回失敗しても実CLIは読み直して0で項目を出す',async t=>{
  const f=await fixture(t),path=join(f.root,'retry-herdr.mjs'),{chmod}=await import('node:fs/promises');await writeFile(path,`#!${process.execPath}\nimport {existsSync,writeFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';\nconst mark=new URL('./retried',import.meta.url);if(process.argv[2]==='workspace'&&!existsSync(mark)){writeFileSync(mark,'');process.exit(1);}process.stdout.write(execFileSync(${JSON.stringify(process.execPath)},[${JSON.stringify(fakeHerdr)},...process.argv.slice(2)]));\n`);await chmod(path,0o700);const r=await start(t,f,['--herdr',path,'--startup-retries','1']).closed;assert.equal(r.code,0,r.stderr);assert.match(r.stdout,/^ask\tDEMO-101\t/m);
 });
+
+import {parseEventOptions} from '../src/watch/options.js';
+test('急ぎは既定3秒、正の整数で指定',()=>{
+ assert.equal(parseEventOptions([]).urgentSettleMs,3000);
+ assert.equal(parseEventOptions(['--urgent-settle-ms','500']).urgentSettleMs,500);
+ assert.throws(()=>parseEventOptions(['--urgent-settle-ms','0']),/正の整数/);
+});

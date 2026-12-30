@@ -9,7 +9,7 @@ import {createEventStore,eventDirectory} from '../watch/store.js';
 import {readSlackHistory} from '../io/slack-history.js';
 import {readSlackTriage} from '../io/slack-triage.js';
 import {parseTaskState} from '../parse/task-state.js';
-import {routedSlackIds} from '../judge/slack-open.js';
+import {slackRoutes} from '../judge/slack-open.js';
 import {CHECK,LIMITS,PHASE,SLACK_HEARTBEAT,isTimestamp} from '../contract.js';
 const exec=promisify(execFile);
 const defaultCommandOf=async pid=>{try{return (await exec('ps',['-o','command=','-p',String(pid)],{timeout:2000,maxBuffer:65536})).stdout;}catch(error){if(error.code===1)return '';throw error;}};
@@ -77,7 +77,7 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,slackFe
     }));
     if(!slackTriage.ok||slackTriage.since===null)return {ids,movedAt};
     const cutoff=Math.max(Date.parse(slackTriage.since),now()-CHECK.slackOpenMaxAgeMs);
-    const slackIds=new Set(),slackUnreadable=[];
+    const slackIds=new Set(),slackUnreadable=[],routes=[];
     for(const id of ids){
      if(!movedAt[id]||Date.parse(movedAt[id])<cutoff)continue;
      const path=['archive','tasks',id];
@@ -85,9 +85,11 @@ export function createCheckExtrasReader({cosRoot,stateDir,slackHeartbeat,slackFe
      if(files.some(file=>file.kind==='error'))slackUnreadable.push(id);
      const [briefText,stateText,reportText]=files.map(file=>file.text??'');
      const cancel=parseTaskState(stateText).value?.phase===PHASE.CANCEL;
-     for(const key of routedSlackIds({id,cancel,briefText,stateText,reportText}))slackIds.add(key);
+     for(const {slackId,request,at} of slackRoutes({id,cancel,briefText,stateText,reportText})){
+      slackIds.add(slackId);routes.push({id:slackId,task:id,request,at});
+     }
     }
-    return {ids,movedAt,slackIds:[...slackIds],slackUnreadable};
+    return {ids,movedAt,slackIds:[...slackIds],slackRoutes:routes,slackUnreadable};
    }),
    attempt(()=>readInbox(cosRoot)),
    attempt(()=>readRelays(cosRoot,{cache:relayCache,verifyClosed:true})),

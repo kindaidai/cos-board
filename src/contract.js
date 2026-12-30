@@ -5,13 +5,13 @@ export const CHECK=Object.freeze({relayOpenMs:900000,requestUnsentMs:1800000,wat
 export const CHECK_KINDS=Object.freeze(['check-error','watch-dead','slack-watch-stale','check-gap','unreadable','batch-pending','id-reused','need-user-no-ask','cleanup-unsent','ledger-not-done','done-reopened','request-unsent','workspace-missing','lead-missing','stalled','wait-idle','wait-unasked','wait-overdue','wait-peer','inbox-pending','relay-open','ack-not-applied','slack-unreported','slack-unrouted','slack-open']);
 export const SLACK_WATCH_TASK_ID='slack-mention-watch';
 export const SLACK_TRIAGE=Object.freeze(['slack','triage.jsonl']);
-/** @typedef {{kind:'ask',ask:number,openId:string,url:string,at:string}|{kind:'no-reply'|'replied',at:string}} SlackTriageMark */
+/** @typedef {{kind:'ask',ask:number,openId:string,url:string,at:string}|{kind:'no-reply',at:string,reason:string}|{kind:'replied',at:string}} SlackTriageMark */
 /** @typedef {{since:string|null,marks:Map<string,SlackTriageMark>}} SlackTriage */
 export const SLACK_HEARTBEAT=Object.freeze(['tasks',SLACK_WATCH_TASK_ID,'watch','last_checked.txt']);
 /** @typedef {{kind:'check-error'|'watch-dead'|'slack-watch-stale'|'check-gap'|'unreadable'|'batch-pending'|'id-reused'|'need-user-no-ask'|'cleanup-unsent'|'ledger-not-done'|'done-reopened'|'request-unsent'|'workspace-missing'|'lead-missing'|'stalled'|'wait-idle'|'wait-unasked'|'wait-overdue'|'wait-peer'|'inbox-pending'|'relay-open'|'ack-not-applied'|'slack-unreported'|'slack-unrouted'|'slack-open',id:string,message:string}} CheckRow */
 /** @template T @typedef {({ok:true}&T)|{ok:false,reason:string}} CheckExtra */
 /** @typedef {{key:string,name:string,title:string,kind:string}} InboxItem */
-/** @typedef {{relays?:CheckExtra<{items:RelayItem[],unreadable:string[]}>,inbox?:CheckExtra<{items:InboxItem[],unreadable:boolean}>,watch:CheckExtra<{pid:number|null,alive:boolean,startedAt:string|null}>,events:CheckExtra<{used:boolean,latestEmittedAt?:string|null,batches:{id:string,emittedAt:string,keys:string[]}[],seen:Map<string,number>}>,slackWatch:CheckExtra<{enabled:boolean,at:string|null}>,lastCheck:CheckExtra<{at:string|null}>,slackTriage?:CheckExtra<SlackTriage>,slackHistory?:CheckExtra<{records:Map<string,CheckSlackRecord>}>,archive:CheckExtra<{ids:string[],movedAt?:Record<string,string>,slackIds?:string[],slackUnreadable?:string[]}>}} CheckExtras */
+/** @typedef {{relays?:CheckExtra<{items:RelayItem[],unreadable:string[]}>,inbox?:CheckExtra<{items:InboxItem[],unreadable:boolean}>,watch:CheckExtra<{pid:number|null,alive:boolean,startedAt:string|null}>,events:CheckExtra<{used:boolean,latestEmittedAt?:string|null,batches:{id:string,emittedAt:string,keys:string[]}[],seen:Map<string,number>}>,slackWatch:CheckExtra<{enabled:boolean,at:string|null}>,lastCheck:CheckExtra<{at:string|null}>,slackTriage?:CheckExtra<SlackTriage>,slackHistory?:CheckExtra<{records:Map<string,CheckSlackRecord>}>,archive:CheckExtra<{ids:string[],movedAt?:Record<string,string>,slackIds?:string[],slackRoutes?:{id:string,task:string,request:number|null,at:string|null}[],slackUnreadable?:string[]}>}} CheckExtras */
 /** @typedef {{state:'open'|'merged'|'closed',mine:boolean}} PrFact */
 /** @typedef {{id:string,requests:{number:number,delivery:string}[],draft:boolean,done:boolean,prUrls:string[],unresolvedPr:boolean,cancel:boolean,resident:boolean,rule:string,workspace:string,workspacePresent:boolean|null,leadPane:string|null,leadMissing:boolean,stateTrusted:boolean,reportsReadable:boolean,reopenedRequest:number|null,ledgerUpdatedAt:string|null,currentRequest:number|null,currentReport:Report|null,latestReport:Report|null,reports:Report[],asks:Ask[],askFiles?:{number:number,readable:boolean}[],records:CheckAnswerRecord[]&{errors?:string[]},reportText:string|null,stateText:string|null,briefText:string|null}} CheckTask */
 /** @typedef {{number:number,open?:{openId:string}|null,answer?:{withdrawn:boolean,at?:string,choice?:number|null,choiceText?:string,note?:string,auto?:object}|null,ack?:{at:string}|null,applied?:object|null,error?:string|null,ambiguous?:boolean}} CheckAnswerRecord */
@@ -92,7 +92,7 @@ export function prStageOf(github,settled) {
 /** @typedef {{kind:'session', workspace:{id:string,number:number|null,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
 /** @typedef {{asks:Ask[],error:string|null,needsCheck:string|null,waiter:{alive:boolean}}} CosAsks */
-/** @typedef {{checks?:CheckRow[],slack:SlackFeed|null,prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true,agentsPartial?:boolean,workspacesPartial?:boolean}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
+/** @typedef {{checks?:CheckRow[],slack:SlackFeed|null,slackIntake:SlackIntake|null,prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true,agentsPartial?:boolean,workspacesPartial?:boolean}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
 
 const nullable = (check) => (v, p, errors) => v === null || check(v, p, errors);
 const scalar = (test, label) => (v, p, errors) => test(v) || (errors.push(`${p}: ${label}`), false);
@@ -216,6 +216,7 @@ export function validateBoard(board) {
     const urls=[...new Set(cards.flatMap(c=>(c.prs??[]).map(p=>p.url)))].sort();
     if(JSON.stringify(board.prStages?.map?.(s=>s?.url))!==JSON.stringify(urls))errors.push('board.prStages: URL の集合または順番が不整合');
   }
+  if(board?.slackIntake!=null)errors.push(...validateSlackIntake(board.slackIntake));
   if(board?.slack!==undefined&&board.slack!==null)errors.push(...validateSlackFeed(board.slack));
   if(board&&['settings','canWrite','canPaneSend','canOperateMac'].some(key=>Object.hasOwn(board,key)))
     object({settings:object({answers:enumeration(['on','off']),notify:enumeration(['herdr','herdr-silent','none']),notifyPermission:enumeration(['on','off']),via:enumeration(['local','remote'])}),canWrite:boolean,canPaneSend:boolean,canOperateMac:boolean})(board,'board',errors);
@@ -322,3 +323,42 @@ export function validateSlackFeed(value){
 export function validateWorkRunRecord(value){return Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(key=>['taskId','ask','openId','step','attempt','command','commandSha256','cwd','at','workspaceId','paneId','notStarted'].includes(key))&&typeof value.taskId==='string'&&value.taskId!=='cos'&&VALID_ID.test(value.taskId)&&Number.isInteger(value.ask)&&value.ask>=1&&value.ask<=9999&&typeof value.openId==='string'&&VALID_UUID.test(value.openId)&&Number.isInteger(value.step)&&value.step>=0&&value.step<LIMITS.workCommands&&Number.isInteger(value.attempt)&&value.attempt>=1&&value.attempt<=LIMITS.runAttempts&&typeof value.command==='string'&&value.command.trim()&&[...value.command].length<=LIMITS.commandChars&&!/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u.test(value.command)&&typeof value.commandSha256==='string'&&/^[a-f0-9]{64}$/.test(value.commandSha256)&&typeof value.cwd==='string'&&value.cwd.startsWith('/')&&!value.cwd.includes('\0')&&isTimestamp(value.at)&&(!Object.hasOwn(value,'paneId')||value.paneId===null||typeof value.paneId==='string'&&VALID_PANE.test(value.paneId))&&(!Object.hasOwn(value,'notStarted')||typeof value.notStarted==='boolean'));}
 
 export function validateWorkExit(value){return Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&isTimestamp(value.at)&&(Number.isInteger(value.code)&&value.code>=0&&value.code<=255&&value.signal===null||value.code===null&&typeof value.signal==='string'&&/^SIG[A-Z0-9]+$/.test(value.signal)));}
+
+/** @typedef {'received'|'woken'|'unrecorded'|'routed'|'ask'|'no-reply'|'seen'|'replied'} SlackStage */
+/** @typedef {{task:string,title:string|null,request:number|null,current:number|null,archived:boolean,report:{state:string,at:string,text:string}|null}} SlackRoute */
+/** @typedef {{id:string,url:string,from:string|null,channel:string,postedAt:string,postedUntil:string|null,count:number,needs:'me'|'group',summary:string|null,stage:SlackStage,stageAt:string|null,routes:SlackRoute[],ask:{number:number,state:'waiting'|'answered'|'withdrawn'|'missing'}|null,reason:string|null}} SlackIntakeItem */
+/** @typedef {{ok:true,counts:Record<SlackStage,number>,pending:number,oldestPendingAt:string|null,latest:{postedAt:string,from:string|null,channel:string,stage:SlackStage}|null,items:SlackIntakeItem[],omitted:number,partial:boolean}|{ok:false,reason:string}} SlackIntake */
+export const SLACK_STAGES=Object.freeze(['received','woken','unrecorded','routed','ask','no-reply','seen','replied']);
+const intakeStage=enumeration(SLACK_STAGES);
+const intakeMeta={postedAt:timestamp,from:nullable(slackText(120)),channel:slackText(80),stage:intakeStage};
+const intakeRoute=object({
+  task:string,title:nullable(string),request:nullable(integer),current:nullable(integer),archived:boolean,
+  report:nullable(object({state:enumeration(Object.values(REPORT)),at:timestamp,text:slackText(200)})),
+});
+const intakeItem=object({
+  ...intakeMeta,id:slackId,url:scalar(validSlackUrl,'Slack URL が不正'),postedUntil:nullable(timestamp),
+  count:scalar(v=>Number.isInteger(v)&&v>=1&&v<=999,'count は1〜999'),needs:enumeration(['me','group']),
+  summary:nullable(slackText(200)),stageAt:nullable(timestamp),routes:array(intakeRoute),
+  ask:nullable(object({number:integer,state:enumeration(['waiting','answered','withdrawn','missing'])})),reason:nullable(slackText(200)),
+});
+const intakeShape=object({
+  counts:object(Object.fromEntries(SLACK_STAGES.map(stage=>[stage,integer]))),pending:integer,
+  oldestPendingAt:nullable(timestamp),latest:nullable(object(intakeMeta)),items:array(intakeItem),omitted:integer,partial:boolean,
+});
+export function validateSlackIntake(value){
+  const errors=[],path='slackIntake';
+  if(!object({ok:boolean})(value,path,errors))return errors;
+  if(!value.ok){object({reason:string})(value,path,errors);return errors;}
+  intakeShape(value,path,errors);
+  if(errors.length)return errors;
+  const {items,counts,omitted}=value;
+  if(SLACK_STAGES.reduce((n,key)=>n+counts[key],0)!==items.length+omitted)errors.push(path+'.counts: 合計が不整合');
+  if(items.length>LIMITS.slackItems||new Set(items.map(i=>i.id)).size!==items.length)errors.push(path+'.items: 上限または重複');
+  for(const {stage,routes,ask,reason} of items){
+    if(stage!=='replied'&&(stage==='routed')!==(routes.length>0))errors.push(path+'.routes: 段階と不整合');
+    if((stage==='ask')!==(ask!==null))errors.push(path+'.ask: 段階と不整合');
+    if((stage==='no-reply')!==(reason!==null))errors.push(path+'.reason: 段階と不整合');
+    if(routes.some(r=>r.archived&&(r.report!==null||r.current!==null)))errors.push(path+'.routes: 片付け済みの報告または現在の依頼');
+  }
+  return errors;
+}

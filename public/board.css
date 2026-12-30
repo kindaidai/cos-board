@@ -227,6 +227,21 @@ a { color:var(--accent); }
 #detail:has(#detail-body:empty) #detail-ticket { flex:1 1 auto; }
 .pr-fold > summary { cursor:pointer; padding-block:.4rem; color:var(--muted); }
 
+#slack-intake { margin:12px 0; border:1px solid var(--line); border-radius:8px; background:var(--surface); font-size:14px; overflow-wrap:anywhere; }
+#slack-intake summary { padding:10px 12px; cursor:pointer; color:var(--k-slack); border-radius:8px; }
+#slack-intake summary.warn { color:var(--warn); background:var(--warn-bg); }
+#slack-intake summary > :not(:first-child):not(:empty) { margin-inline-start:12px; }
+.intake-latest { color:var(--muted); font-size:13px; }
+@media (min-width:701px) {
+  #slack-intake summary { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #slack-intake details[open] summary { white-space:normal; }
+}
+.intake-list { max-height:60vh; overflow:auto; padding-inline:12px; }
+#slack-intake > .slack-problem { padding-inline:12px; }
+@media (max-width:700px) {
+  #slack-intake summary { display:list-item; min-block-size:44px; }
+  #slack-intake summary > :not(:first-child):not(:empty) { display:block; margin:4px 0 0; }
+}
 .slack-detail.warn { color:var(--warn); background:var(--warn-bg); font-weight:600; }
 .slack-detail.muted { color:var(--muted); }
 .slack-row { padding:12px 0; border-top:1px solid var(--line); }

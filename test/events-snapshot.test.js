@@ -19,3 +19,16 @@ test('崩れた台帳の行を残して読めたタスクを見張り、一覧�
  const s=await readSnapshot({cosRoot:f.root,herdr:{list:async kind=>({ok:true,stdout:JSON.stringify({result:{[kind==='agent'?'agents':'workspaces']:[{}]}})})}});assert.equal(s.ledger.ok,true);assert.ok(s.ledger.errors.length);assert.ok(s.ledger.mtime);assert.equal(s.rows[0].id,'DEMO-101');assert.equal(s.herdr.workspacesPartial,true);assert.equal(s.herdr.agentsPartial,true);
  const {items}=await import('../src/watch/items.js'),result=items(s,Date.now());assert.ok(result.some(i=>i.kind==='ledger-error'&&i.key===`ledger-error:-:5:${s.ledger.mtime}`));assert.ok(result.some(i=>i.kind==='ask'));assert.equal(result.some(i=>i.kind==='closed'),false);
 });
+
+import {line,record} from './slack-fixture.js';
+test('feed が無ければ空、本人・グループ宛てだけ急ぎ',async t=>{
+ const {root}=await setup(t);
+ await fs.writeFile(join(root,'ledger.md'),'## 進行中\n| ID | 状態 | workspace |\n| --- | --- | --- |\n| DEMO-101 | 作業中 | wD1 |\n');
+ const read=()=>readSnapshot({cosRoot:root,herdr:{list:async()=>({ok:false})}});
+ assert.deepEqual((await read()).slackUrgent,new Set());
+ const dir=join(root,'slack/feed');await fs.mkdir(dir,{recursive:true});
+ for(const needs of ['me','group','other','fyi']){
+  await fs.writeFile(join(dir,'2026-12-01.jsonl'),line({needs})+'\n');
+  assert.deepEqual([...(await read()).slackUrgent],['me','group'].includes(needs)?[record().id]:[]);
+ }
+});

@@ -139,3 +139,39 @@ test('履歴の対象は直近に本体がない札だけ。日本時間の投�
  const extras=await readCheckExtras({cosRoot:root,stateDir:join(root,'state')});
  assert.deepEqual([...extras.slackHistory.records.keys()],[]);
 });
+
+import {record as demoRecord} from './slack-fixture.js';
+test('回した先は検査と同じ集合、見出しを含め最小の依頼に一度だけ',async()=>{
+ const {routedSlackIds,slackRoutes}=await import('../src/judge/slack-open.js');
+ const {id,url}=demoRecord(),task={id:'DEMO-101',briefText:url+'\n## 依頼 4\n'+url+'\n## 依頼 2（2026-12-01 01:00） '+url,stateText:url.replace('C0','C1'),reportText:url};
+ for(const extra of [{},{draft:true},{cancel:true},{id:'cos'},{id:'slack-mention-watch'},{briefText:''},{briefText:url}]){
+  const input={...task,...extra};
+  assert.deepEqual(slackRoutes(input).map(r=>r.slackId),[...new Set(routedSlackIds(input))]);
+ }
+ assert.deepEqual(slackRoutes(task),[{slackId:id,request:2,at:new Date(2026,11,1,1).toISOString()},{slackId:id.replace('C0','C1'),request:null,at:null}]);
+ assert.equal(slackRoutes({...task,briefText:url})[0].request,null);
+});
+test('archive の依頼と読み取れないタスクを分ける',async t=>{
+ const {root}=await setup(t),dir=join(root,'archive/tasks/DEMO-101'),{id,url}=demoRecord();
+ await mkdir(dir,{recursive:true});await mkdir(join(root,'slack'),{recursive:true});
+ await writeFile(join(root,'slack/triage.jsonl'),JSON.stringify({v:1,kind:'since',at:new Date(Date.now()-60000).toISOString()}));
+ await writeFile(join(dir,'brief.md'),'## 依頼 3\n'+url);
+ await symlink('brief.md',join(dir,'report.log'));
+ const {archive}=await readCheckExtras({cosRoot:root,stateDir:join(root,'state')});
+ assert.deepEqual(archive.slackRoutes,[{id,task:'DEMO-101',request:3,at:null}]);
+ assert.deepEqual(archive.slackUnreadable,['DEMO-101']);
+});
+
+for(const heading of ['# 参考','## 参考'])test(heading+' で依頼の節を閉じ、後続の URL に番号と日時を付けない',async()=>{
+ const {slackRoutes}=await import('../src/judge/slack-open.js');
+ const {id,url}=demoRecord();
+ const briefText=['## 依頼 3（2026-12-01 01:00）','本文',heading,url].join('\n');
+ assert.deepEqual(slackRoutes({id:'DEMO-101',briefText}),[{slackId:id,request:null,at:null}]);
+});
+
+for(const fence of ['```','~~~'])test('小見出しと '+fence+' 内の見出しでは依頼の節を切り替えない',async()=>{
+ const {slackRoutes}=await import('../src/judge/slack-open.js');
+ const {id,url}=demoRecord();
+ const briefText=['## 依頼 3','### 詳細',fence+'md','# 例','## 依頼 1',fence,url].join('\n');
+ assert.deepEqual(slackRoutes({id:'DEMO-101',briefText}),[{slackId:id,request:3,at:null}]);
+});
