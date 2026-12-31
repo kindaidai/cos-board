@@ -7,24 +7,30 @@ export function prId(url){
 }
 
 // 同名が複数あるときは担当を推測しない。
-export function resolver(config,urls){
+export function resolver(config,urls,reportUrls=urls){
   const aliases=config.repoAliases??{};
-  const repos=new Set([...Object.values(aliases),...Object.keys(config.releaseBranches??{}),
-    ...urls.map(url=>prId(url).split('#')[0])]);
-  function resolve(name){
+  const known=links=>new Set([...Object.values(aliases),...Object.keys(config.releaseBranches??{}),
+    ...links.map(url=>prId(url).split('#')[0])]);
+  const taskRepos=known(urls);
+  const reportRepos=reportUrls===urls?taskRepos:known(reportUrls);
+  function resolve(name,{fromReport=false}={}){
+    const repos=fromReport?reportRepos:taskRepos;
+    if(fromReport && name.includes('/')){
+      return repos.has(name) || config.owners?.includes(name.split('/')[0])?name:null;
+    }
     if(Object.hasOwn(aliases,name))return aliases[name];
     if(name.includes('/'))return name;
     for(const suffix of ['/'+name,'-'+name]){
       const matches=[...repos].filter(repo=>repo.endsWith(suffix));
       if(matches.length)return matches.length===1?matches[0]:null;
     }
-    if(config.owners?.length===1)return config.owners[0]+'/'+name;
+    if(!fromReport && config.owners?.length===1)return config.owners[0]+'/'+name;
   }
-  function links(task){
+  function links(task,options){
     return task.prs.flatMap(ref=>{
       if(prParts(ref))return [ref];
       const [name,n]=ref.split('#');
-      const repo=resolve(name);
+      const repo=resolve(name,options);
       const url='https://github.com/'+repo+'/pull/'+n;
       return repo && prParts(url)?[url]:[];
     });
@@ -35,19 +41,30 @@ export function resolver(config,urls){
 function reviewUrls(text,task,refs){
   const urls=prUrlsIn(text);
   if(urls.length)return urls;
-  const short=[...text.matchAll(/(?<![\w.-])([A-Za-z0-9][\w.-]*(?:\/[\w.-]+)?)\s*#(\d+)/g)];
-  return refs.links(short.length?{prs:short.map(([,name,n])=>name+'#'+n)}:task);
+  const numbers=new Set([...text.matchAll(/#(\d+)/g)].map(m=>m[1]));
+  if(!numbers.size)return refs.links(task);
+  const short=[...text.matchAll(/(?<![\w./-])([A-Za-z0-9][\w.-]*(?:\/[\w.-]+)?)\s*#(\d+)/g)];
+  const resolved=refs.links({prs:short.map(([,name,n])=>name+'#'+n)},{fromReport:true});
+  if(resolved.length)return resolved;
+  return refs.links(task).filter(url=>numbers.has(String(prParts(url).number)));
 }
 
-export function reviewHints(task,refs){
+function reviewRequests(task,refs){
   const last=new Map();
   for(const r of task.reports)if(r.state!=='note')last.set(r.request,r);
   const hints=[];
+  let unresolvedAt=null;
   for(const r of last.values()){
     if(r.state!=='need-external' || !/レビュー|review|approve|承認/i.test(r.text))continue;
-    for(const url of reviewUrls(r.text,task,refs))hints.push({url,since:r.at,task:task.id});
+    const urls=reviewUrls(r.text,task,refs);
+    if(!urls.length && /#\d/.test(r.text))unresolvedAt=Math.max(unresolvedAt??-Infinity,Date.parse(r.at));
+    for(const url of urls)hints.push({url,since:r.at,task:task.id});
   }
-  return hints;
+  return {hints,unresolvedAt};
+}
+
+export function reviewHints(task,refs){
+  return reviewRequests(task,refs).hints;
 }
 
 export function ownership(url,tasks,refs,assigned){
@@ -73,9 +90,11 @@ export function sealEvents({log,config,limits},task,at,newId,urls){
   const needs=task.reports.filter(r=>['need-user','need-external'].includes(r.state));
   const cutoff=Math.max(first,...needs.map(r=>Date.parse(r.at)));
   const current=[...log.waits.values()].filter(w=>!w.closed && w.task===task.id && Date.parse(w.at)>=first);
-  const refs=resolver(config,urls);
+  const {hints,unresolvedAt}=reviewRequests(task,resolver(config,urls));
+  if(unresolvedAt!==null && !current.some(w=>w.kind==='pr' && Date.parse(w.at)>unresolvedAt) &&
+     !(log.none.get(task.id)>unresolvedAt))return [];
   const events=[];
-  const hints=reviewHints(task,refs).sort((a,b)=>Date.parse(b.since)-Date.parse(a.since));
+  hints.sort((a,b)=>Date.parse(b.since)-Date.parse(a.since));
   for(const {url,since} of hints){
     const reported=Date.parse(since);
     if(current.some(w=>coversReview(w,url,reported)))continue;

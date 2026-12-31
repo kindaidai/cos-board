@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,renameSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,renameSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {run} from '../bin/cos-waits.js';
@@ -24,6 +24,56 @@ const report='tasks/task-a/report.log';
 const request='1\t2026-01-01T10:00:00Z\t1\tneed-external\tp\tレビュー '+url+'\n';
 const done='2\t2026-01-02T10:00:00Z\t2\tdone\tp\tok\n';
 const seal=['seal','task-a'],none=['none','task-a','--note','なし'];
+for(const owners of [['acme'],['acme','other']]){
+ for(const [ref,n] of [['PR #12',12],['#12',12],['app#13',13],['acme/tools#14',14]]){
+  test('owners '+owners.length+' 件で '+ref+' のレビュー待ちだけを写す',async t=>{
+   const {call,write,path}=start(t);
+   write('waits/config.json',JSON.stringify({owners,repoAliases:{app:'acme/app'}}));
+   write('ledger.md',header+'| task-a | 作業中 | app#12 app#15 |\n');
+   write(report,request.replace('レビュー '+url,ref+' のレビュー待ち'));
+   assert.equal((await call(seal)).code,0);
+   const repo=n===14?'tools':'app';
+   assert.deepEqual(adds(path).map(w=>w.url),['https://github.com/acme/'+repo+'/pull/'+n]);
+  });
+ }
+ test('owners '+owners.length+' 件で未解決の PR #99 は以前の登録だけでは通さない',async t=>{
+  const {call,write,path}=start(t);
+  write('waits/config.json',JSON.stringify({owners,repoAliases:{app:'acme/app'}}));
+  write(report,done+'3\t2026-01-03T10:00:00Z\t3\tneed-external\tp\tPR #99 のレビュー待ち\n');
+  const args=['add','--task','task-a','--kind','manual','--what','確認','--then','連絡'];
+  assert.equal((await call(args,{now:()=>Date.parse('2026-01-02T12:00Z')})).code,0);
+  assert.equal((await call(seal)).code,1);
+  assert.equal((await call(args)).code,0);
+  assert.equal((await call(seal)).code,1,'報告後でも PR 以外の登録では通さない');
+  assert.equal(adds(path).length,2);
+  assert.equal((await call(none)).code,0);
+  assert.equal((await call(seal)).code,0);
+  assert.equal(adds(path).length,2);
+ });
+}
+test('未知の名前や ask/1 をリポジトリと推測せず、報告後の PR の登録で通す',async t=>{
+ const {call,write,path}=start(t);
+ write(report,request.replace(url,'unknown#13、ask/1 #2'));
+ assert.equal((await call(seal)).code,1);
+ assert.equal((await call(['add','--task','task-a','--kind','pr','--url',url,'--expect','review','--what','確認','--then','連絡'])).code,0);
+ assert.equal((await call(seal)).code,0);
+ assert.equal(adds(path).length,1);
+});
+test('読めない保存先を知らせ、日時の達成と別の未登録の担当も表示する',async t=>{
+ const {call,write,path}=start(t);
+ for(const name of ['task-b','task-c'])mkdirSync(path('archive/tasks/'+name),{recursive:true});
+ write('archive/tasks/task-b/report.log',done);
+ symlinkSync(path('archive/tasks/task-b/report.log'),path('archive/tasks/task-c/report.log'));
+ const add=await call(['add','--kind','datetime','--due','2026-01-01 10:00','--what','開始','--then','確認']);
+ assert.equal(add.code,0);
+ for(const op of ['check','due']){
+  const out=await call([op]);
+  assert.equal(out.code,0);
+  assert.ok(out.stdout.includes('wait-met\t'+add.stdout.trim()+'\t'));
+  assert.match(out.stdout,/^wait-unregistered\ttask-b\t/m);
+  assert.match(out.stdout,/^check-error\twaits-archive\t読めない保存先 1 件: task-c$/m);
+ }
+});
 function adds(path){
  return readFileSync(path('waits/log.jsonl'),'utf8').trim().split('\n').map(JSON.parse).filter(e=>e.op==='add');
 }

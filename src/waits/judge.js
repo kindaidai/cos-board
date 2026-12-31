@@ -79,7 +79,7 @@ export function judge({now,log,tasks=[],facts={},config={},limits=WAITS}){
     const detail=w.what+' → '+w.then+(w.ref?'［'+w.ref+'］':'')+(w.url?' '+w.url:'');
     list.push({id:w.id,kind:w.kind,task:w.task,closed:w.closed,message:(w.closed?'終了':(sleeping?'休止 ':'')+why)+' '+w.look+' '+detail});
     if(w.closed || sleeping)continue;
-    const start=Math.max(Date.parse(w.at),result.start??0);
+    const start=Math.max(Date.parse(w.at),result.start??0,log.seals.get(w.task)??0);
     if(result.reason && now-start>=limits.unknownGraceMs)unread.push(w);
     const due=Date.parse(w.look)<=now,done=result.status==='達成';
     if(done?(result.silent || (w.snoozed && !(result.time>Date.parse(w.snoozed)) && !due)):!due)continue;

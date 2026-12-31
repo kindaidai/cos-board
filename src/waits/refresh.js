@@ -70,7 +70,8 @@ async function github({config,tasks,open,facts,now,available,gh,compare}){
       for(const url of Object.keys(old))prs[url]=failed(old[url],facts.error,now());
     }
   }
-  const refs=resolver(config,[...Object.keys(prs),...wanted]);
+  const found=Object.keys(prs);
+  const refs=resolver(config,[...found,...wanted],[...found,...Object.keys(old)]);
   for(const t of tasks)for(const h of reviewHints(t,refs))wanted.add(h.url);
   const urls=[...wanted].filter(u=>!prs[u] || prs[u].error);
   for(const u of urls)prs[u]=old[u];

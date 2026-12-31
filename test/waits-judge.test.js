@@ -9,6 +9,18 @@ const url='https://github.com/acme/app/pull/12',id='w-12345678';
 const task={id:'task-a',prs:[],repos:[],reports:[]};
 const pr={kind:'pr',url,expect:'review',since:at};
 const fact={okAt:now,mine:true,state:'OPEN',activity:old,review:0,requests:0};
+test('未取得の Slack は登録から 7 時間でも seal から 3 時間は不明の集計を待つ',()=>{
+ const sealed=now-5*60000;
+ const wait=makeAdd({kind:'slack-reply',url:'https://example.slack.com/archives/C1/p1700000000000100',
+  task:task.id,what:'返信',then:'確認'},id,new Date(now-7*3600000).toISOString());
+ const seal={v:1,op:'seal',task:task.id,at:new Date(sealed).toISOString(),carried:[]};
+ const log=foldLog([wait,seal].map(e=>JSON.stringify(e)).join('\n'));
+ assert.deepEqual(log.errors,[]);
+ const config={slack:{enabled:true,keychainService:'test'}};
+ const unknown=time=>judge({now:time,log,config}).rows.some(r=>r.id==='waits-unknown');
+ assert.equal(unknown(now),false);
+ assert.equal(unknown(sealed+3*3600000),true);
+});
 function run(fields,patch={},tasks=[],extra={}){
  const w=fields && makeAdd({what:'確認',then:'進む',...fields},id,at);
  const log=foldLog(w?JSON.stringify(w):'');

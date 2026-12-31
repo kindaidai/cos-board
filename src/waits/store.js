@@ -139,16 +139,27 @@ export async function sealTask(root,id,tasks){
 }
 export async function unregistered(root,{config,log}){
   if(!config.gateSince)return [];
-  const rows=[];
+  const rows=[],unreadable=[];
   for(const name of await folders(root)){
-    const stat=await lstat(join(root,...archive,name));
+    let stat;
+    try{stat=await lstat(join(root,...archive,name));}
+    catch(error){
+      if(error.code!=='ENOENT')unreadable.push(name);
+      continue;
+    }
     if(!stat.isDirectory() || stat.ctimeMs<=Date.parse(config.gateSince))continue;
-    const text=await read(root,[...archive,name],'report.log','');
-    const first=Date.parse(parseReportLog(text).value[0]?.at);
+    const report=await readSafe(root,[...archive,name],'report.log');
+    if(report.kind==='error'){
+      unreadable.push(name);
+      continue;
+    }
+    const first=Date.parse(parseReportLog(report.text??'').value[0]?.at);
     const ids=[name,baseId(name)];
     if(ids.some(id=>log.seals.get(id)>first))continue;
     rows.push({kind:'wait-unregistered',id:baseId(name),time:stat.ctimeMs,
       message:'archive/tasks/'+name+' の待ちを確認して seal してください'});
   }
+  if(unreadable.length)rows.push({kind:'check-error',id:'waits-archive',
+    message:'読めない保存先 '+unreadable.length+' 件: '+unreadable.slice(0,5).join(' ')});
   return rows;
 }

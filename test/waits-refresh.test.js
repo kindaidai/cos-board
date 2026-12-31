@@ -35,6 +35,14 @@ const node={url,createdAt:at,state:'OPEN',viewerDidAuthor:true,isDraft:false,tit
 const response=data=>({kind:'exited',exitCode:0,stdout:JSON.stringify({data:{viewer:{login:'self'},...data}})});
 const input={tasks:[],config,log:foldLog('')};
 const search=pr=>response({search:{nodes:[pr],issueCount:2}});
+test('本文の名前は前回の控えから解決し、未取得の待ちだけからは推測しない',async()=>{
+ const pending=url.replace('/app/','/tools/');
+ const log=foldLog(JSON.stringify(makeAdd({kind:'pr',expect:'review',url:pending,what:'確認',then:'連絡'},'w-00000001',at)));
+ const tasks=[{id:'task-a',prs:[],reports:[{request:1,state:'need-external',at,text:'app#13、tools#14 のレビュー待ち'}]}];
+ const facts=await refresh({tasks,log,config:{},facts:{prs:{[url]:{okAt:now}}}},
+  {now:()=>now,gh:async()=>response({})});
+ assert.deepEqual(Object.keys(facts.prs),[pending,url.replace('12','13')]);
+});
 test('検索の打ち切り、bot を除いた 72 時間、人のコメントとチーム依頼',async()=>{
  const bodies=[];
  const read=pr=>refresh(input,{now:()=>now,gh:async body=>{bodies.push(body);return search(pr);}});
