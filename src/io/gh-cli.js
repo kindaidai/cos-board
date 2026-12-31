@@ -16,3 +16,16 @@ export function createGh({path='gh',env=process.env,timeoutMs=10000}={}) {
     child.stdin.end(JSON.stringify(body));
   });
 }
+
+export function createCompare({path='gh',env=process.env,timeoutMs=10000}={}){
+  return endpoint=>new Promise((resolve,reject)=>{
+    execFile(path,['api','--hostname','github.com','--method','GET',endpoint],
+      {env:{...env,GH_PROMPT_DISABLED:'1',GH_NO_UPDATE_NOTIFIER:'1'},timeout:timeoutMs,maxBuffer:8*1024*1024},
+      (error,stdout)=>{
+        try{
+          if(!error)return resolve(JSON.parse(stdout));
+        }catch{}
+        reject(Error('compare を読めません'));
+      });
+  });
+}
