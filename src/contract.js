@@ -362,3 +362,19 @@ export function validateSlackIntake(value){
   }
   return errors;
 }
+
+export const WAITS=Object.freeze({
+  staleMs:72*3600000,prIdleMs:72*3600000,noReviewerMs:24*3600000,snoozeMaxMs:14*86400000,
+  freshDaily:5,importDaily:5,importVisible:5,queueMaxMs:48*3600000,quietFrom:22,quietTo:9,
+  refreshMs:600000,refreshBudgetMs:60000,factMaxAgeMs:10800000,unknownGraceMs:10800000,slackCallsPerRun:20,
+});
+export const WAIT_KINDS=Object.freeze(['slack-reply','pr','datetime','manual']);
+/** @typedef {{kind:'pr',url:string,expect:'merged'|'released'|'review',since:string|null}|{kind:'slack-reply',url:string,since:string,from:string[]}|{kind:'datetime',due:string}|{kind:'manual'}} WaitTarget */
+/** @typedef {WaitTarget & {v:1,op:'add',at:string,id:string,what:string,then:string,look:string,impact:'high'|'mid'|'low',origin:'cli'|'auto'|'import',task:string|null,ref:string|null,label:string|null,src:string|null}} WaitAdd */
+/** @typedef {{kind:'wait-met'|'wait-stale'|'pr-idle'|'pr-no-reviewer'|'wait-unregistered'|'waits-queue'|'check-error',id:string,message:string,time:number,impact?:string,origin?:string,pr?:string,datetime?:boolean}} WaitRow */
+/** @typedef {{v:1,at:string} & ({op:'close',id:string,reason:'met'|'dropped',note?:string}|{op:'assign',id:string,task:string}|{op:'snooze',id:string,until:string,note?:string}|{op:'none',task:string,note:string}|{op:'seal',task:string,carried:string[]})} WaitChange */
+/** @typedef {WaitAdd|WaitChange} WaitEvent */
+/** @typedef {{okAt?:number,attempt?:number,error?:string,failedAt?:number}} WaitRead */
+/** @typedef {WaitRead & {state?:'OPEN'|'MERGED'|'CLOSED',title?:string,mine?:boolean,draft?:boolean,activity?:number,requests?:number|null,review?:number,merged?:number,closed?:number,oid?:string,released?:number,compare?:WaitRead}} WaitPrFact */
+/** @typedef {WaitRead & {oldest?:string,messages?:{ts:string,user:string}[]}} WaitThread */
+/** @typedef {{started?:number,error?:string|null,prs?:Record<string,WaitPrFact>,threads?:Record<string,WaitThread>,retryAt?:number}} WaitFacts */

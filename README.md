@@ -982,6 +982,61 @@ Mac はトークン、remote は `operate` と登録 cookie が必要です。�
 
 新しい状態取得APIは作らず、`GET /api/board` の `ask.run` に状態・末尾を載せます。実行中の末尾は2秒キャッシュ、終了後は1回読んで固定し、1回の取得で最大4paneまで読みます。remoteは操作直後と、実行中の詳細を開いている間、3秒ごとに取り直します。
 
+## 待ちの台帳 `cos-waits`
+
+担当を閉じたあとも、返信・PR・指定時刻・手作業の待ちを追います。GitHub と Slack への書き込みはありません。
+全コマンドで `--cos-root PATH`（既定 `~/develop/.cos`）と `--state-dir PATH`（既定 `~/.local/state/cos-board`）を指定できます。相対パスはリポジトリ基準です。
+
+### 登録と確認
+
+`ledger.md` の「進行中」表が必要です。最初の登録で `waits/log.jsonl` ができます。台帳はコマンドから追記します。
+
+```sh
+bin/cos-waits add --kind slack-reply --url https://example.slack.com/archives/C000001/p1700000000000100 --from U000002 --what 返事 --then 手順を更新
+bin/cos-waits add --kind pr --url https://github.com/acme/app/pull/12 --expect review --since 2026-01-01T10:00:00Z --task task-a --what レビュー --then 指摘を確認
+bin/cos-waits add --kind datetime --due "2027-01-05 10:00" --what 開始時刻 --then 状態を確認
+bin/cos-waits add --kind manual --look "2027-01-06 09:30" --impact high --what 集計 --then 数字を確認
+bin/cos-waits list --task task-a --all
+bin/cos-waits due
+bin/cos-waits snooze w-12345678 --until "2027-01-07 09:00" --note 再確認
+bin/cos-waits assign acme/app#12 task-a
+bin/cos-waits close w-12345678 --reason met
+```
+
+- `add` が返す ID を使います。`--what` と `--then` は各 1〜200 字の 1 行です。`--impact` は high / mid（既定）/ low。`--ref` で手順の場所、`--label` で覚え書き、移し替えには `--origin import --src sample.tsv:1` を指定できます。同じ移し替え元は登録できません。
+- 日時はローカルの `YYYY-MM-DD HH:MM` または ISO 形式です。`--look` の既定は依頼から 72 時間後です。依頼時刻がなければ登録時刻を使い、datetime は `--due` を使います。
+- Slack は permalink の発言時刻か `--since` より後の返信を見ます。`thread_ts` があるときはその親を読みます。`--from U000002,U000003` を省くと自分と bot 以外を数えます。PR の `--expect` は merged / released / review です。review で `--since` を省くと過去のレビューも数えます。自分の PR のレビュー到着は既存の見張りが通知します。レビュー待ちの PR がマージされると、レビューの有無にかかわらず `wait-met` でマージを知らせます。
+- `assign` と `snooze` は待ちの ID と `owner/repo#番号` に使えます。進行中の担当に渡した待ちは完了まで眠ります。先送りの上限は既定で 14 日です。`limits.snoozeMaxMs` の変更は新しい先送りにだけ適用されます。`close` の理由は met または dropped です。
+- `list` は開いた待ちを表示し、`--all` で終了分も表示します。`due` は順番待ちを含め、時機が来た全件を表示します。どちらもファイルを変更しません。
+
+### 読み取りと見張り
+
+設定例は `<cos-root>/waits/config.json` です。設定を省くと自分の PR の検索と Slack の読み取りは無効です。
+
+```json
+{
+  "v": 1,
+  "owners": ["acme"],
+  "repoAliases": {"web": "acme/app"},
+  "releaseBranches": {"acme/app": "production"},
+  "slack": {"enabled": false, "selfUserId": "U000001", "keychainService": ""},
+  "limits": {}
+}
+```
+
+`bin/cos-waits refresh --if-stale` は前回の開始から 10 分たつと、認証済みの gh で PR を読み、`<state-dir>/waits/facts.json` を更新します。手動更新では `--if-stale` を外せます。裏で起動するときは標準出力と標準エラーを両方閉じます。Slack は enabled を true にし、自分の ID と macOS キーチェーンのサービス名を設定します。読み取る API は `conversations.replies` だけです。鍵と発言本文は保存しません。無効時は日数だけで確認します。
+
+`bin/cos-waits check` は見張り専用です。ローカルのファイルだけを読み、表示履歴を `<state-dir>/waits/shown.json` に保存します。出力は種類・ID・文のタブ区切りです。台帳または ledger.md が読めない場合は終了コード 2 です。
+
+- `wait-met` は達成、`wait-stale` は見る時機を過ぎた待ちです。未取得・失敗・3 時間以上古い控えは不明と表示します。不明が 3 時間続くと `check-error waits-unknown` にまとめます。
+- `pr-idle` は担当がなく、人の動きが 72 時間ない自分の PR を知らせます。未達・不明の待ちが開いている間は通知を止めます。達成済みの待ちは開いたままでも通知を止めません。`pr-no-reviewer` はレビュー待ちから 24 時間たって人やチームへの依頼も新しいレビューもない非 draft の PR です。
+- 新規の期限超過と PR は 1 日 5 件、48 時間の順番待ちで枠を外れます。移し替え分は別枠で 1 日 5 件、同時 5 件です。`waits-queue` は残件を示します。22 時〜翌 9 時は datetime の達成とエラーだけを表示します。日付の区切りは 9 時です。`limits` で `src/contract.js` の `WAITS` を個別に上書きできます。
+- `check-error waits-refresh` は更新停止や検索の打ち切り、`check-error waits-log` は台帳の不正な行を知らせます。不正な行がある間は新規の通知を止めます。
+
+### 担当を閉じる前に
+
+`bin/cos-waits seal task-a` は依頼ごとの最後の報告からレビュー待ちを登録します。残る待ちがないときは `bin/cos-waits none task-a --note 確認済み` で宣言してから seal します。seal は通過で 0、登録や有効な宣言がなければ 1、報告を読めなければ 2 を返します。設定に `gateSince`（UTC の ISO 日時）を加えると、それ以降の archive で seal がない担当を `wait-unregistered` で知らせます。
+
 ## Slack から届いたもの
 
 `<cos-root>/slack/feed/YYYY-MM-DD.jsonl` を読み、台帳のタスクに関係する件をそのカードのボタンから開けます。「あなたの番」の下には、タスクとの関係を問わず本人・グループ宛ての件をまとめた帯があります。ボードは記録を読むだけで、Slack への送信・リアクション・API 呼び出しは行いません。置き場や関連する件が無ければ Slack のボタンは出ません。
