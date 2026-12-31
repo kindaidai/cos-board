@@ -24,6 +24,9 @@ const report='tasks/task-a/report.log';
 const request='1\t2026-01-01T10:00:00Z\t1\tneed-external\tp\tレビュー '+url+'\n';
 const done='2\t2026-01-02T10:00:00Z\t2\tdone\tp\tok\n';
 const seal=['seal','task-a'],none=['none','task-a','--note','なし'];
+function adds(path){
+ return readFileSync(path('waits/log.jsonl'),'utf8').trim().split('\n').map(JSON.parse).filter(e=>e.op==='add');
+}
 function start(t){
  const tools=setup(t);
  mkdirSync(tools.path('tasks/task-a'),{recursive:true});
@@ -74,7 +77,49 @@ test('報告なしと壊れた報告は 2、宣言なしと古い宣言は 1、�
 });
 test('報告に URL がなければ PR 欄を使い、note は無視',async t=>{
  const {call,write,path}=start(t);
- write(report,request.replace(url,'')+done.replace('2\tdone','1\tnote'));
+ write(report,request.replace(url,'ask/1、依頼 3')+done.replace('2\tdone','1\tnote'));
  assert.equal((await call(seal)).code,0);
  assert.equal(JSON.parse(readFileSync(path('waits/log.jsonl'),'utf8').split('\n')[0]).url,url);
+});
+test('1/2 のレビュー後に再依頼すると、1/3 の待ちだけを一度追加する',async t=>{
+ const {call,write,path,tick}=start(t);
+ tick(-3*86400000);
+ write(report,request);
+ assert.equal((await call(seal)).code,0);
+ tick(3*86400000);
+ mkdirSync(path('state/waits'),{recursive:true});
+ const review=Date.parse('2026-01-02T10:00Z'),okAt=Date.parse('2026-01-04T12:00Z');
+ write('state/waits/facts.json',JSON.stringify({started:okAt,prs:{[url]:{state:'OPEN',review,okAt}}}));
+ assert.match((await call(['list'])).stdout,/休止 レビュー/);
+ write(report,request+'2\t2026-01-03T10:00:00Z\t2\tneed-external\tp\t再レビュー '+url+'\n');
+ assert.equal((await call(seal)).code,0);
+ assert.equal((await call(seal)).code,0);
+ assert.deepEqual(adds(path).map(w=>w.since),['2026-01-01T10:00:00.000Z','2026-01-03T10:00:00.000Z']);
+});
+test('merged・released はレビューを代替せず、報告後に CLI で登録したレビューは重複しない',async t=>{
+ const {call,write,path}=start(t);
+ const add=['add','--kind','pr','--task','task-a','--what','確認','--then','連絡','--expect'];
+ for(const expect of ['merged','released'])assert.equal((await call([...add,expect,'--url',url])).code,0);
+ assert.equal((await call([...add,'review','--url',url+'3','--since','2026-01-01T09:59:00Z'])).code,0);
+ write(report,request.trimEnd()+' '+url+'3\n');
+ assert.equal((await call(seal)).code,0);
+ assert.deepEqual(adds(path).filter(w=>w.origin==='auto').map(w=>w.url),[url]);
+});
+test('本文の短縮表記を PR 欄より優先し、解決できなければ登録しない',async t=>{
+ const {call,write,path}=start(t);
+ write('waits/config.json',JSON.stringify({repoAliases:{app:'acme/app'}}));
+ write(report,request.replace(url,'unknown#13'));
+ assert.equal((await call(seal)).code,1);
+ write(report,request.replace(url,'app#13、app #14'));
+ assert.equal((await call(seal)).code,0);
+ assert.deepEqual(adds(path).map(w=>w.url),[url.replace('12','13'),url.replace('12','14')]);
+});
+test('初回報告と同時刻の CLI 登録も同じレビュー依頼として扱う',async t=>{
+ const {call,write,path}=start(t);
+ write(report,request);
+ const args=['add','--kind','pr','--task','task-a','--url',url,'--expect','review',
+  '--what','確認','--then','連絡','--since','2026-01-01T09:59:00Z'];
+ assert.equal((await call(args,{now:()=>Date.parse('2026-01-01T10:00Z')})).code,0);
+ assert.equal((await call(seal)).code,0);
+ assert.equal(adds(path).length,1);
 });

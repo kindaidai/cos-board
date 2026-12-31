@@ -74,13 +74,21 @@ export async function load(root,{write=false,details=true}={}){
   const ledger=parseLedger(await read(root,[],'ledger.md'));
   if(!ledger.value || ledger.errors.length)throw Error('ledger.md が不正です');
   const tasks=ledger.value.rows.filter(t=>t.ledgerStateRaw!=='完了');
+  const unreadable=new Set();
   if(details)await Promise.all(tasks.map(async t=>{
     const dir=['tasks',t.id];
-    const [report,brief]=await Promise.all(['report.log','brief.md'].map(name=>read(root,dir,name,'')));
-    t.reports=parseReportLog(report).value;
-    t.brief=brief;
+    const [report,brief]=await Promise.all(['report.log','brief.md'].map(name=>readSafe(root,dir,name)));
+    if(report.kind==='error' || brief.kind==='error'){
+      unreadable.add(t.id);
+      t.reports=[];
+      t.brief='';
+      return;
+    }
+    t.reports=parseReportLog(report.text??'').value;
+    t.brief=brief.text??'';
   }));
-  return {config,limits,log,tasks,text};
+  const unreadableTasks=tasks.filter(t=>unreadable.has(t.id)).map(t=>t.id);
+  return {config,limits,log,tasks,text,unreadableTasks};
 }
 
 export async function append(root,now,build){

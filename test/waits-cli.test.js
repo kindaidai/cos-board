@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import {mkdtempSync,mkdirSync,writeFileSync,existsSync,appendFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,existsSync,appendFileSync,rmSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {run} from '../bin/cos-waits.js';
@@ -20,6 +20,21 @@ function setup(t){
 }
 
 const manual=['add','--kind','manual','--what','a\tb','--then','c','--look','2026-01-01 10:00'];
+test('担当のファイルを読めなくても日時の達成を通知し、更新を続ける',async t=>{
+ const {call,path}=setup(t);
+ mkdirSync(path('tasks/task-a'),{recursive:true});
+ symlinkSync(path('ledger.md'),path('tasks/task-a/brief.md'));
+ const id=(await call(['add','--kind','datetime','--due','2026-01-01 10:00','--what','開始','--then','確認'])).stdout.trim();
+ for(const op of ['check','due']){
+  const out=await call([op]);
+  assert.equal(out.code,0);
+  assert.ok(out.stdout.includes('wait-met\t'+id+'\t'));
+  assert.match(out.stdout,/^check-error\twaits-task\t読めない担当 1 件: task-a$/m);
+ }
+ symlinkSync(path('ledger.md'),path('tasks/task-a/report.log'));
+ assert.equal((await call(['refresh'])).code,0);
+ assert.equal((await call(['seal','task-a'])).code,2);
+});
 test('読み取り失敗は 2、due と list は書かず、check だけが表示を記録',async t=>{
  const {call,path}=setup(t);
  assert.equal((await call(['check'])).code,2);

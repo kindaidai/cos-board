@@ -1026,16 +1026,21 @@ bin/cos-waits close w-12345678 --reason met
 
 `bin/cos-waits refresh --if-stale` は前回の開始から 10 分たつと、認証済みの gh で PR を読み、`<state-dir>/waits/facts.json` を更新します。手動更新では `--if-stale` を外せます。裏で起動するときは標準出力と標準エラーを両方閉じます。Slack は enabled を true にし、自分の ID と macOS キーチェーンのサービス名を設定します。読み取る API は `conversations.replies` だけです。鍵と発言本文は保存しません。無効時は日数だけで確認します。
 
-`bin/cos-waits check` は見張り専用です。ローカルのファイルだけを読み、表示履歴を `<state-dir>/waits/shown.json` に保存します。出力は種類・ID・文のタブ区切りです。台帳または ledger.md が読めない場合は終了コード 2 です。
+`bin/cos-waits check` は見張り専用です。ローカルのファイルだけを読み、表示履歴を `<state-dir>/waits/shown.json` に保存します。出力は種類・ID・文のタブ区切りです。台帳・設定・`ledger.md` のいずれかが読めない場合は終了コード 2 です。
 
 - `wait-met` は達成、`wait-stale` は見る時機を過ぎた待ちです。未取得・失敗・3 時間以上古い控えは不明と表示します。不明が 3 時間続くと `check-error waits-unknown` にまとめます。
 - `pr-idle` は担当がなく、人の動きが 72 時間ない自分の PR を知らせます。未達・不明の待ちが開いている間は通知を止めます。達成済みの待ちは開いたままでも通知を止めません。`pr-no-reviewer` はレビュー待ちから 24 時間たって人やチームへの依頼も新しいレビューもない非 draft の PR です。
 - 新規の期限超過と PR は 1 日 5 件、48 時間の順番待ちで枠を外れます。移し替え分は別枠で 1 日 5 件、同時 5 件です。`waits-queue` は残件を示します。22 時〜翌 9 時は datetime の達成とエラーだけを表示します。日付の区切りは 9 時です。`limits` で `src/contract.js` の `WAITS` を個別に上書きできます。
 - `check-error waits-refresh` は更新停止や検索の打ち切り、`check-error waits-log` は台帳の不正な行を知らせます。不正な行がある間は新規の通知を止めます。
+- 進行中の担当の `report.log` または `brief.md` を読めない場合、その担当の報告と概要を空として判定・更新を続けます。`check` と `due` は `check-error waits-task` の 1 行で件数と最大 5 件の担当 ID を知らせます。
 
 ### 担当を閉じる前に
 
-`bin/cos-waits seal task-a` は依頼ごとの最後の報告からレビュー待ちを登録します。残る待ちがないときは `bin/cos-waits none task-a --note 確認済み` で宣言してから seal します。seal は通過で 0、登録や有効な宣言がなければ 1、報告を読めなければ 2 を返します。設定に `gateSince`（UTC の ISO 日時）を加えると、それ以降の archive で seal がない担当を `wait-unregistered` で知らせます。
+`bin/cos-waits seal task-a` は依頼ごとの最後の報告（note を除く）からレビュー待ちを登録します。本文の PR URL を優先し、なければ `app#13` や `app #13` を解決します。どちらの表記もないときだけ担当の PR 欄を使います。短縮表記を解決できない場合は担当が登録してください。
+
+同じ PR では最新の報告だけを使います。古いレビュー待ちやマージ・リリース待ちが残っていても、再レビュー依頼は別に登録します。開いているレビュー待ちの依頼時刻が報告以降なら重複登録しません。依頼時刻が不明なら報告後の登録を、CLI からの登録なら依頼時刻にかかわらず報告と同時刻以降の登録を同じ依頼とみなします。
+
+残る待ちがないときは `bin/cos-waits none task-a --note 確認済み` で宣言してから seal します。seal は通過で 0、登録や有効な宣言がなければ 1、対象の担当の `report.log` を読めなければ 2 を返します。設定に `gateSince`（UTC の ISO 日時）を加えると、それ以降の archive で seal がない担当を `wait-unregistered` で知らせます。
 
 ## Slack から届いたもの
 

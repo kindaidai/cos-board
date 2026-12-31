@@ -79,8 +79,11 @@ export async function run(args,deps={}){
     if(op==='list')return {code:0,stdout:format(list.filter(w=>(fields.all || !w.closed) && (!fields.task || w.task===fields.task)))};
     rows.push(...await unregistered(root,data));
     const errors=data.log.errors;
-    if(op==='due' && !errors.length)return {code:0,stdout:format(sorted(rows))};
-    const result=select(rows,{now,errors,limits:data.limits,local:deps.local,shown:await json(state,'shown')});
+    const result=op==='due' && !errors.length?{rows:sorted(rows)}:
+      select(rows,{now,errors,limits:data.limits,local:deps.local,shown:await json(state,'shown')});
+    const ids=data.unreadableTasks;
+    if(ids.length)result.rows.push({kind:'check-error',id:'waits-task',
+      message:'読めない担当 '+ids.length+' 件: '+ids.slice(0,5).join(' ')});
     if(op==='check')await save(state,'shown',result.shown);
     return {code:0,stdout:format(result.rows)};
   }catch(error){
