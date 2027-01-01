@@ -1,3 +1,5 @@
+import {mentionIds} from '../../public/slack-mentions.js';
+import {boardMentionTexts} from './mention-texts.js';
 import {buildSlackIntake} from './slack-intake.js';
 import {mergeAuto} from './merge-auto.js';
 import {workRunView} from '../answer/work-run.js';
@@ -35,8 +37,9 @@ const error = (source, name) => source?.reason ?? `${name} がありません`;
 const parseFile = (source, parse, name) => source?.kind === 'text' ? parse(source.text) : {value: null, errors: [{line: 1, message: error(source, name)}]};
 const parseCommand = (source, kind) => source?.ok ? parseHerdr(source.stdout, kind) : {value: [], warnings:[],dropped:0,errors: [{line: 1, message: error(source, `Herdr ${kind}`)}]};
 
+/** @typedef {(ids:string[])=>Record<string,string>|null} SlackNamesLookup */
 /** @returns {import('../contract.js').Board} */
-export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,paneQueue=null,permissionSends=null,prStatuses=null,slackSeen=null,check=null}={}) {
+export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=false,ticketBaseUrl=null,prRepos={},paneSends=null,paneQueue=null,permissionSends=null,prStatuses=null,slackSeen=null,slackNames=/** @type {SlackNamesLookup|null} */(null),check=null}={}) {
   const ledger = parseFile(sources.ledger, parseLedger, '台帳');
   const workspaces = parseCommand(sources.workspaces, 'workspaces');
   const agents = parseCommand(sources.agents, 'agents');
@@ -212,6 +215,14 @@ export function buildBoard(sources, now, {mergeAutoEnabled=true,answerEnabled=fa
     const lines=board.checks.filter(row=>row.kind!=='unreadable'||row.id==='inbox'||row.id==='relay'),limit=check.limits?.bandLines??CHECK.bandLines,visible=lines.length>limit?Math.max(0,limit-1):limit;
     for(const row of lines.slice(0,visible))board.alerts.push({level:['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind)?'error':'warn',message:`見落としの検査: ${row.id} ${row.message}`});
     if(lines.length>limit)board.alerts.push({level:lines.slice(visible).some(row=>['check-error','watch-dead','slack-watch-stale','check-gap'].includes(row.kind))?'error':'warn',message:`見落としの検査: ほか ${lines.length-visible} 件`});
+  }
+  if(slackNames){
+    try{
+      const names=slackNames(mentionIds(boardMentionTexts(board),LIMITS.slackNameIds));
+      if(names!==null)board.slackNames=names;
+    }catch{
+      console.error('Slack の名前: 対応を読み取れません');
+    }
   }
   const errors = validateBoard(board);
   if (errors.length) throw new Error(`ボードの契約違反: ${errors.join(' / ')}`);

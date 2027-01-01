@@ -38,7 +38,7 @@ export const TURN = Object.freeze({ASK:'ask', PERMISSION:'permission', MERGE:'me
 export const CATEGORY = Object.freeze({PERMISSION:'permission', MERGE:'merge', SLACK:'slack', EMAIL:'email', DECISION:'decision', WORK:'work'});
 export const VALID_ASK_FILE = /^\d{1,4}\.md$/;
 /** @typedef {{urls:string[],auto:boolean,merged:boolean,blocked:{code:string,reason:string}|null}} Merge */
-export const LIMITS = Object.freeze({mediaBytes:8388608, mergeTargets:10, paneQueueTtlMs:86400000, paneClaimGraceMs:30000, paneQueueRetryMs:60000, timelineHoursDefault:12, timelineHoursMax:72, timelineEvents:40, timelineMarks:1000, timelineTextChars:1000, permissionSends:200, workCommands:8, commandChars:1000, runTailLines:30, runTailReads:4, runAttempts:5, slackTriageBytes:1048576, slackFeedFiles:14, slackHistoryFiles:90, slackFeedBytes:1048576, slackLineBytes:8192, slackItems:50, slackProblems:5, slackSeen:2000, askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
+export const LIMITS = Object.freeze({slackNameIds:100, slackNameChars:80, mediaBytes:8388608, mergeTargets:10, paneQueueTtlMs:86400000, paneClaimGraceMs:30000, paneQueueRetryMs:60000, timelineHoursDefault:12, timelineHoursMax:72, timelineEvents:40, timelineMarks:1000, timelineTextChars:1000, permissionSends:200, workCommands:8, commandChars:1000, runTailLines:30, runTailReads:4, runAttempts:5, slackTriageBytes:1048576, slackFeedFiles:14, slackHistoryFiles:90, slackFeedBytes:1048576, slackLineBytes:8192, slackItems:50, slackProblems:5, slackSeen:2000, askFiles:30, askBytes:65536, briefBytes:1048576, promptReads:8, promptLines:40, lineChars:300, summaryChars:200, titleChars:120, questionChars:300});
 /** @typedef {{merge?:Merge,form:'question'|'work',paneOnly:boolean,needsMac:boolean,file:string,number:number,answered:boolean,stale:boolean,subject:string|null,title:string,question:string,options:string[],request:number|null,since:string|null,body:string|null,error:string|null,protocol:1|2,state:'waiting'|'answered'|'acked'|'applied'|'withdrawn'|'legacy-answered'|'error',openId:string|null,deadline:string|null,rewritten:boolean,choices:{id:number,text:string,recommended:boolean}[],answer:{auto?:{reason:'pr-merged',urls:string[]},answerId:string,by:string,at:string,choice:number|null,choiceText:string,note:string,withdrawn:boolean}|null,canAnswer:boolean,answerBlocked:{code:string,reason:string}|null}} Ask */
 /** @typedef {{ok:true,question:string,context:string[],options:string[],text:string}|{ok:false,reason:string}} Prompt */
 /** @typedef {'ask'|'permission'|'merge'|'manual'} TurnKind */
@@ -92,7 +92,7 @@ export function prStageOf(github,settled) {
 /** @typedef {{kind:'session', workspace:{id:string,number:number|null,label:string}, isCos:boolean, blocked:boolean, panes:Pane[]}} SessionCard */
 /** @typedef {{key:ColumnKey,title:string,available:boolean,cards:(TaskCard|SessionCard)[]}} Column */
 /** @typedef {{asks:Ask[],error:string|null,needsCheck:string|null,waiter:{alive:boolean}}} CosAsks */
-/** @typedef {{checks?:CheckRow[],slack:SlackFeed|null,slackIntake:SlackIntake|null,prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true,agentsPartial?:boolean,workspacesPartial?:boolean}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
+/** @typedef {{slackNames?:Record<string,string>,checks?:CheckRow[],slack:SlackFeed|null,slackIntake:SlackIntake|null,prStages:PrStage[],cosAsks:CosAsks,generatedAt:string,refreshSeconds:1,turns:Turn[],cos:{status:'idle'|'working'|'blocked'|'done'|'unknown',workspaceId:string,paneId:string,number:number|null}|null,ledger:({ok:true,lastSync:string|null,limit:number|null,activeCount:number}|{ok:false,reason:string}),herdr:({ok:true,agentsPartial?:boolean,workspacesPartial?:boolean}|{ok:false,reason:string}),alerts:{level:'error'|'warn',message:string}[],drafts:TaskCard[],columns:Column[]}} Board */
 
 const nullable = (check) => (v, p, errors) => v === null || check(v, p, errors);
 const scalar = (test, label) => (v, p, errors) => test(v) || (errors.push(`${p}: ${label}`), false);
@@ -206,6 +206,12 @@ export function validateBoard(board) {
     cosAsks: object({asks:array(ask),error:nullable(string),needsCheck:nullable(string),waiter:object({alive:boolean})}),
     herdr: source({}), turns: array(turn), cos: nullable(object({status:enumeration(Object.values(STATUS)),workspaceId:string,paneId:string,number:nullable(integer)})), alerts: array(object({level: enumeration(['error', 'warn']), message: string})), drafts: array(task),
     columns: array(object({key: enumeration(COLUMNS.map(([key]) => key)), title: string, available: boolean, cards: array(card)}))})(board, 'board', errors);
+  const names=board?.slackNames;
+  if(names!==undefined&&(!names||typeof names!=='object'||Array.isArray(names)||
+    Object.keys(names).length>LIMITS.slackNameIds||
+    Object.entries(names).some(([id,name])=>!VALID_SLACK_NAME_ID.test(id)||!validSlackName(name)))){
+    errors.push('board.slackNames: ID、名前または件数が不正');
+  }
   for(const key of ['agentsPartial','workspacesPartial'])if(board?.herdr?.[key]!==undefined)boolean(board.herdr[key],'board.herdr.'+key,errors);
   if (Array.isArray(board?.columns) && (board.columns.length !== COLUMNS.length || board.columns.some((column, i) => column?.key !== COLUMNS[i]?.[0]))) errors.push(`board.columns: ${COLUMNS.length} 列を規定の順で指定`);
   if (Array.isArray(board?.turns) && new Set(board.turns.map(t=>t?.key)).size !== board.turns.length) errors.push('board.turns: キーが重複');
@@ -274,6 +280,11 @@ export function validateAnswerRecord(v,kind) {
   return true;
 }
 
+export const VALID_SLACK_NAME_ID=/^[UWSCG][A-Z0-9]{1,20}$/;
+export function validSlackName(v){
+  return typeof v==='string'&&v.trim().length>0&&[...v].length<=LIMITS.slackNameChars&&
+    !/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/u.test(v);
+}
 export const VALID_SLACK_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 export function validSlackUrl(value){
   if(typeof value!=='string'||[...value].length>500||/[\s\u0000-\u001f\u007f-\u009f]/u.test(value))return false;

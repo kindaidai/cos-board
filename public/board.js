@@ -10,6 +10,7 @@ import {createPaneSendStore,paneSendState,submitPaneSend,cancelPaneSend} from '.
 import {mountPaneSendForm} from './pane-send-form.js';
 import {renderPermission,permissionVersion} from './permission-view.js';
 import {parseMarkdown,renderMarkdown,parseDisplayInline,displayText} from './markdown.js';
+import {decorateMentions,refreshMentionNames} from './slack-mentions.js';
 import {questionBody} from './question-body.js';
 import {addMediaLinks} from './media-links.js';
 import {createRenderGate,createActivationGuard,hasReadingSelection,allowActivation,nonemptySelection,addCopyButtons,copyButton} from './reading.js';
@@ -59,6 +60,10 @@ const element = (tag, className, text) => {
     node.textContent = text;
     if(['p','li','h3'].includes(tag)&&/\*\*|`/.test(String(text)))node.replaceChildren(...parseDisplayInline(text).map(part=>renderMarkdown(part,document)));
   }
+  return node;
+};
+const mention=node=>{
+  decorateMentions(node,{names:state.data?.slackNames,document});
   return node;
 };
 async function openMedia(path) {
@@ -217,6 +222,7 @@ function openDetail(turn,answer=false) {
     if(detailAsk?.body){
       const prepared=questionBody(content.body,Boolean(answer&&detailAsk.canAnswer&&state.data.canWrite&&detailAsk.choices?.length));
       const markdown=renderMarkdown(parseMarkdown(prepared.body),document);markdown.className='markdown-content';
+      mention(markdown);
       addMediaLinks(markdown,document,{canOpen:state.data.canOperateMac!==false,open:openMedia});
       contents.push(...prepared.metadata.map(line=>element('p','question-metadata',line)),markdown);
     }else contents.push(element('pre','',content.body));
@@ -235,6 +241,7 @@ function openDetail(turn,answer=false) {
       answerTarget={taskId:turn.taskId,file:turn.askFile,openId:ask.openId};
       const draftKey=JSON.stringify([turn.key,ask.openId]);
       answerForm=mountAnswerForm({
+        decorate:mention,
         taskId:turn.taskId,container:document.getElementById('answer-form'),actionsContainer:document.getElementById('answer-actions'),ask,compact,leadWorking:card.leadWorking,waiterAlive:card.waiter?.alive!==false,
         draft:answerDrafts.get(draftKey)??'',onDraftChange:note=>answerDrafts.set(draftKey,note),
         onSuccess:()=>answerDrafts.delete(draftKey),onClose:()=>dialog.close(),
@@ -325,10 +332,10 @@ function detailButton(turn,label,scope='list') {
 }
 function appendQuestion(parent, source) {
   const view=questionView(source);
-  if (view.question) parent.append(element('p','turn-question',view.question));
+  if (view.question) parent.append(mention(element('p','turn-question',view.question)));
   if (view.options.length) {
     const list=element('ul','turn-options');
-    for (const option of view.options) list.append(element('li',option.recommended ? 'recommended' : '',option.text));
+    for (const option of view.options) list.append(mention(element('li',option.recommended ? 'recommended' : '',option.text)));
     parent.append(list);
   }
 }
@@ -347,7 +354,8 @@ function turnRow(turn) {
   const subject=element('strong','turn-subject',subjectText);
   subject.title=subjectText;
   description.append(element('strong','turn-kind',view.categoryLabel),subject);
-  if(subjectText!==view.summary)description.append(element('p','turn-summary',summaryLines(view.summary).join('\n')));
+  if(subjectText===view.summary)mention(subject);
+  else description.append(mention(element('p','turn-summary',summaryLines(view.summary).join('\n'))));
   if(turn.needsMac)description.append(element('span','badge','Mac が要る'));
   appendQuestion(description,turn);
   if(turn.merge)description.append(element('p','turn-meta',turn.merge.auto?
@@ -667,6 +675,7 @@ function render({data,fetchedAt,connected}) {
   document.title = `(${rows.length}) CoS ボード`;
   addCopyButtons(board,document);addCopyButtons(document.getElementById('turns'),document);
   const restoreId=focusedId?.startsWith('turn-filter:')&&!data.turns.length?'turn-heading':focusedId;
+  refreshMentionNames(document.querySelectorAll('.slack-mention'),state.data?.slackNames);
   restoreFocus(restoreId);
 }
 const renderGate=createRenderGate({selected:()=>pairing.phase==='ready'&&hasReadingSelection(window.getSelection?.(),document),render:()=>render(state)});

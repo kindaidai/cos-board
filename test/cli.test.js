@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { request } from 'node:http';
-import { cp, mkdir } from 'node:fs/promises';
+import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
@@ -18,8 +18,9 @@ test('起動引数の既定値・port 0・不正値を検査する', () => {
   for (const args of [['--port','-1'],['--port','65536'],['--port','1e3'],['--port'],['--unknown','1']]) assert.throws(()=>cli.parseOptions(args));
 });
 
-async function startFixture(t, extra = []) {
+async function startFixture(t, extra = [], prepare) {
   const f = await fixtureDirectory(t);
+  await prepare?.(f);
   const child = spawn(process.execPath, ['bin/cos-board.js', '--port', '0', '--cos-root', f.root, '--herdr', fakeHerdr, '--skill-path', fileURLToPath(new URL('./fixtures/chief-of-staff.md', import.meta.url)), ...extra], {env:f.env});
   let stderr = '';
   child.stderr.on('data', data => {stderr += data;});
@@ -44,6 +45,18 @@ async function startFixture(t, extra = []) {
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
   return {...f, child, url};
 }
+
+test('CLI は手動設定した名前のうち問いに出た分だけを返す',async t=>{
+  const f=await startFixture(t,[],async ({directory,root,env})=>{
+    env.COS_BOARD_CONFIG=join(directory,'config.json');
+    await writeFile(env.COS_BOARD_CONFIG,JSON.stringify({slackNames:{names:{S1:'team-a',S2:'team-b'}}}));
+    const ask=join(root,'tasks','DEMO-101','ask');
+    await mkdir(ask);
+    await writeFile(join(ask,'1.md'),'# ask/1 確認\n## 問い\n<!subteam^S1> 宛てですか\n');
+  });
+  const response=await fetch(f.url+'/api/board');
+  assert.deepEqual((await response.json()).slackNames,{S1:'team-a'});
+});
 
 test('CLIはフィクスチャで起動し、不正なURLでもプロセスが落ちない', {timeout:5000}, async t => {
   const f = await startFixture(t);

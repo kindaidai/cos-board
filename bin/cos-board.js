@@ -6,6 +6,7 @@ import {createWorkRunLedger} from '../src/io/work-run-ledger.js';
 import {createPermissionSends} from '../src/answer/permission-send.js';
 import {createCheckExtrasReader} from '../src/check/read-extras.js';
 import {createNotified} from '../src/io/notified.js';
+import {createSlackNames,readSlackNamesConfig} from '../src/io/slack-names.js';
 import {createSlackSeen} from '../src/io/slack-seen.js';
 import {reportPaneDrop} from '../src/server/pane-send.js';
 import {createPaneSendQueue,paneQueueDirectory} from '../src/io/pane-send-queue.js';
@@ -35,6 +36,9 @@ try {
   const options = parseOptions(process.argv.slice(2));
   const remote=await readRemoteConfig();
   const home=homedir();
+  const config=await readSlackNamesConfig({home});
+  if(config.reason)console.error(config.reason);
+  const names=await createSlackNames({directory:stateDirectory(),config,log:console.error});
   const mediaConfig=await readMediaConfig({home});
   if(mediaConfig.reason)console.error(mediaConfig.reason);
   const roots=await resolveMediaRoots({cosRoot:options.cosRoot,configured:mediaConfig.roots,home,log:console.error});
@@ -65,7 +69,9 @@ try {
   const server = createApp({media,mergeAutoEnabled,readTimeline,remote,stateDir:stateDirectory(),cosRoot:options.cosRoot,notificationWarning:()=>watch?.warning(),onMergeTargets:urls=>prWatch?.request(urls),
     onBoard:board=>prWatch?.request([...board.prStages.map(s=>s.url),...mergeTargetUrls(board)]),herdr, terminal, assets, checkSkill, answers, notify:options.notify, notifyPermission:options.notifyPermission, ready, readBoard:async () => {
     const [sources,extras]=await Promise.all([readSources({cosRoot:options.cosRoot,herdr,blockedWatch,screenCache,recordCache,slackFeedCache,workRuns:answers.workRuns}),readExtras().catch(error=>({error:{ok:false,reason:'追加の記録を読めません: '+error.message}}))]);
-    const board=buildBoard(sources,new Date(),{check:{extras},mergeAutoEnabled,answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,paneQueue:answers.paneQueue?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
+    const board=buildBoard(sources,new Date(),{
+      slackNames:names.resolve,
+      check:{extras},mergeAutoEnabled,answerEnabled:answers.enabled,slackSeen:answers.slackSeen?.entries()??null,paneSends:answers.paneSends?.entries()??null,paneQueue:answers.paneQueue?.entries()??null,permissionSends:answers.permissionSends.entries(),ticketBaseUrl:ticketConfig.base,prRepos:ticketConfig.prRepos,prStatuses:prWatch?.snapshot()??null});
     timelineSources.set(board,sources.tasks);
     return board;
   }});

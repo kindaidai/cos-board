@@ -348,3 +348,14 @@ a { color:var(--accent); }
 
 .work-login-link { display:inline-flex; align-items:center; min-block-size:44px; padding:8px 16px; border:1px solid var(--accent); border-radius:6px; color:var(--accent); overflow-wrap:anywhere; }
 .work-login-code { font-family:monospace; font-size:1.5rem; overflow-wrap:anywhere; }
+
+.slack-mention[data-slack-label]::before {
+  content:attr(data-slack-label); display:inline-block; max-width:100%; font-weight:700; margin-inline-end:.3em; unicode-bidi:isolate;
+}
+.slack-mention[data-slack-label] > .slack-mention-id { font-size:.8em; opacity:.78; }
+.slack-mention[data-slack-note]::after { content:attr(data-slack-note); color:var(--warn); unicode-bidi:isolate; }
+.answer-choice[aria-pressed="true"] .slack-mention[data-slack-note]::after { color:inherit; }
+@media (max-width:700px) {
+  /* 送る文面は文章なので、宛先が右へ隠れないように折り返す。 */
+  #detail-body .markdown-content pre:has(.slack-mention) { white-space:pre-wrap; overflow-wrap:anywhere; }
+}

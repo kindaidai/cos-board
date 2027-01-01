@@ -14,18 +14,19 @@ function observeActions(container,actions) {
 }
 
 // フォームだけを描画し、ボードの定期描画とは寿命を分ける。
-export function mountAnswerForm({container,ask,actionsContainer=null,staleNotice=null,compact=false,leadWorking,waiterAlive=true,send,taskId,draft='',onDraftChange=()=>{},onSuccess=()=>{},onPhaseChange=()=>{},onClose=()=>{},clock={now:()=>Date.now(),setTimeout:(...args)=>globalThis.setTimeout(...args),clearTimeout:id=>globalThis.clearTimeout(id)}}) {
+export function mountAnswerForm({container,ask,decorate=()=>{},actionsContainer=null,staleNotice=null,compact=false,leadWorking,waiterAlive=true,send,taskId,draft='',onDraftChange=()=>{},onSuccess=()=>{},onPhaseChange=()=>{},onClose=()=>{},clock={now:()=>Date.now(),setTimeout:(...args)=>globalThis.setTimeout(...args),clearTimeout:id=>globalThis.clearTimeout(id)}}) {
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const button=(text,action)=>{const n=node('button',text);n.type='button';n.addEventListener('click',action);return n;};
   let disabledReason=null,destroyed=false,closeTimer,selectedChoice=null,stopObserving=()=>{},noteOpen=Boolean(draft),details;
   const warning=node('small','押すとすぐ記録され、取り消せません');
   warning.setAttribute('tabindex','-1');
   const question=node('p',ask.question);question.className='answer-question';
+  decorate(question);
   const choices=node('div');choices.className='answer-choices';
   choices.dataset.size=choiceSize(ask.choices.map(o=>o.text));
   const controls=[];
   const submit=choice=>{if(disabledReason===null&&!destroyed)void controller.submit(choice,note.value);};
-  for(const option of ask.choices){const b=button(`${option.id}. ${option.text}${option.recommended?' ★':''}`,()=>{if(compact){selectedChoice=option.id;render();}else submit(option.id);});b.className='answer-choice'+(option.recommended?' recommended':'');choices.append(b);controls.push(b);}
+  for(const option of ask.choices){const b=button(`${option.id}. ${option.text}${option.recommended?' ★':''}`,()=>{if(compact){selectedChoice=option.id;render();}else submit(option.id);});b.className='answer-choice'+(option.recommended?' recommended':'');decorate(b);choices.append(b);controls.push(b);}
   const work=ask.form==='work',summary=node('summary','文章で答える');
   const label=node('label',work?'補足（できないときは理由。2000 字まで）':'自由記述（2000 字まで）');label.htmlFor='answer-note';
   const note=node('textarea');note.id='answer-note';note.name='note';note.maxLength=2000;note.rows=4;note.value=draft;
@@ -53,6 +54,7 @@ export function mountAnswerForm({container,ask,actionsContainer=null,staleNotice
     if(compact){
       choices.setAttribute('role','group');choices.setAttribute('aria-label','選択肢');
       actions.replaceChildren(message,selection,jumpButton,cancelButton,sendButton);actions.hidden=false;
+      decorate(question);
       container.replaceChildren(question,...notices,choices,details,warning);
       if(!actionsContainer)container.append(actions);
     }else{
@@ -85,6 +87,7 @@ export function mountAnswerForm({container,ask,actionsContainer=null,staleNotice
     cancelButton.hidden=selection.hidden=!selected;
     cancelButton.disabled=locked||!selected;
     selection.textContent=selected?'選択中: '+selected.id+'. '+selected.text:'';
+    decorate(selection);
   }
   const controller=createAnswerController({send,taskId,form:ask.form,clock,onChange:state=>{
     if(state.succeeded)onSuccess();
