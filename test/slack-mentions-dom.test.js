@@ -109,6 +109,17 @@ test('一覧は設定に従い、開いた詳細には名前だけの更新が�
   assert.equal(detail.dataset.slackLabel,'@例');
 });
 
+test('一覧で題が要約の代わりになるときは、題に名前を付ける',async t=>{
+  const text='<@U000001> に送る';
+  const {nodes,data,poll}=await showBoard(t,{turns:[{...row(1),subject:text,summary:text}]});
+  data.slackNames=names;
+  await poll();
+  const subject=all(nodes.turns).find(n=>n.className==='turn-subject');
+  assert.equal(all(nodes.turns).some(n=>n.className==='turn-summary'),false);
+  assert.equal(subject.textContent,text);
+  assert.deepEqual(mentions(subject).map(n=>n.dataset.slackLabel),['@例 太郎']);
+});
+
 test('地の文の *<@U000001>* には名前だけを付ける',()=>{
   const root=render('宛先は *<@U000001>* です');
   decorateMentions(root,{document,names});

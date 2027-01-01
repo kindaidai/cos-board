@@ -354,7 +354,8 @@ function turnRow(turn) {
   const subject=element('strong','turn-subject',subjectText);
   subject.title=subjectText;
   description.append(element('strong','turn-kind',view.categoryLabel),subject);
-  if(subjectText!==view.summary)description.append(mention(element('p','turn-summary',summaryLines(view.summary).join('\n'))));
+  if(subjectText===view.summary)mention(subject);
+  else description.append(mention(element('p','turn-summary',summaryLines(view.summary).join('\n'))));
   if(turn.needsMac)description.append(element('span','badge','Mac が要る'));
   appendQuestion(description,turn);
   if(turn.merge)description.append(element('p','turn-meta',turn.merge.auto?
