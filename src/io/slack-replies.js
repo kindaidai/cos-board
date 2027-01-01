@@ -1,13 +1,6 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {keychain} from './keychain.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {thread,slackTimestamp} from '../waits/log.js';
-
-async function keychain(service){
-  const {stdout}=await promisify(execFile)('/usr/bin/security',
-    ['find-generic-password','-s',service,'-w'],{timeout:10000});
-  return stdout.trim();
-}
 
 async function replies(fetch,token,params){
   const url=new URL('https://slack.com/api/conversations.replies');
