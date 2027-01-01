@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import {syncBuiltinESMExports} from 'node:module';
+import {syncFs} from '../src/io/fs-backend.js';
 import {join} from 'node:path';
 import {setup,question} from './answer-helpers.js';
 import {parseAskContract} from '../src/answer/ask-contract.js';
@@ -11,7 +11,6 @@ import {openAsk} from '../src/answer/operations.js';
 const info={start:'開始',parent:1,command:'claude'};
 const ioError=()=>Object.assign(new Error('一時的な読み取り失敗'),{code:'EIO'});
 function guard(t){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);t.after(()=>{clearTimeout(timer);controller.abort();});return controller.signal;}
-function mockFs(t,name,implementation){const original=fs[name];t.mock.method(fs,name,(...args)=>implementation(original,...args));syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});}
 
 test('依頼番号の説明付き表記を受け入れ、表示用の番号と一致する',()=>{
  for(const value of ['1（全 2 問のうち 1 問目）','12 補足','12: 補足','123説明','1']){
@@ -35,11 +34,11 @@ for(const kind of ['directory','records','heartbeat','lead']) for(const permanen
  const {root,dir,args}=await setup(t);await openAsk(args);let armed=false,failures=0,loops=0;
  const target=kind==='directory'?join(root,'tasks',args.id):kind==='records'?join(dir,'1.open.json'):kind==='heartbeat'?join(dir,'wait.json'):join(dir,'../lead');
  const method=kind==='directory'?'lstat':'open';
- mockFs(t,method,async(original,path,...rest)=>{
+ const backend={...syncFs,async [method](path,...rest){
   if(armed&&String(path)===target&&(permanent||failures<2)){failures++;throw ioError();}
-  return original(path,...rest);
- });
- const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:guard(t)},{alive:()=>{armed=true;return ++loops<20;},processInfo:async()=>info});
+  return syncFs[method](path,...rest);
+ }};
+ const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:guard(t)},{fs:backend,alive:()=>{armed=true;return ++loops<20;},processInfo:async()=>info});
  assert.equal(result.code,6);
  if(permanent){assert.match(result.reason,/5/);assert.ok(failures>=5);}
  else {assert.equal(failures,2);assert.match(result.reason,/プロセスが終了/);}
@@ -51,8 +50,8 @@ test('待ち受け中にleadが交代したら、回答を通知せず終了す�
 });
 test('heartbeat は起動時に読んだleadのsessionを保持する',async t=>{
  const {dir,args}=await setup(t);let observed=null,loops=0;
- mockFs(t,'rename',async(original,from,to)=>{if(to===join(dir,'wait.json'))observed=JSON.parse(await fs.readFile(from,'utf8'));return original(from,to);});
- const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:guard(t)},{alive:()=>{if(++loops===1)args.actor.session='changed-object';return loops<4;},processInfo:async()=>info});
+ const backend={...syncFs,async rename(from,to){if(to===join(dir,'wait.json'))observed=JSON.parse(await fs.readFile(from,'utf8'));return syncFs.rename(from,to);}};
+ const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:guard(t)},{fs:backend,alive:()=>{if(++loops===1)args.actor.session='changed-object';return loops<4;},processInfo:async()=>info});
  // 初回の書き込み内容を検査し、終了時は元どおり削除する。
  assert.equal(result.code,6);assert.match(result.reason,/プロセスが終了/);assert.equal(observed.session,'lead-session');
 });
