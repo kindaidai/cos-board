@@ -282,7 +282,7 @@ export function validateAnswerRecord(v,kind) {
 
 export const VALID_SLACK_NAME_ID=/^[UWSCG][A-Z0-9]{1,20}$/;
 export function validSlackName(v){
-  return typeof v==='string'&&v.length>0&&[...v].length<=LIMITS.slackNameChars&&
+  return typeof v==='string'&&v.trim().length>0&&[...v].length<=LIMITS.slackNameChars&&
     !/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/u.test(v);
 }
 export const VALID_SLACK_ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;

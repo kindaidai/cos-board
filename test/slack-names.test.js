@@ -40,7 +40,7 @@ test('設定がなければ無効、不正な項目だけを値を出さずに�
   assert.equal(store.enabled,false);
   await run(store);
   assert.deepEqual(keys,[]);
-  await writeFile(path,JSON.stringify({slackNames:{...config,names:{...config.names,X1:'秘密',U1:'a\tb',G1:'a\u202eb',C1:'a'.repeat(81)}}}));
+  await writeFile(path,JSON.stringify({slackNames:{...config,names:{...config.names,X1:'秘密',U1:'a\tb',G1:'a\u202eb',C1:'a'.repeat(81),U3:'  '}}}));
   assert.deepEqual(await read(),{...config,reason:'Slack の名前の設定: 不正な項目を除外しました'});
 });
 
