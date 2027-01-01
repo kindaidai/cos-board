@@ -588,6 +588,8 @@ heartbeatのsessionは起動時に読んだleadを保持し、待機中にlead�
 SIGTERM / SIGINT で止めた wait は終了コード7と「答えは受け取っていません。問いが残っていれば走らせ直してください」という理由を返し、自分の heartbeat を片付けます。
 wait.jsonは2秒ごとに更新し、新しい待ち受けが生きていれば古い方が終了コード3で終了します。
 SIGTERM / SIGINT や終了時は、自分のownerのwait.jsonだけを消します。
+`cos-answer wait` は、起動時の主担当の確認から終了時の heartbeat の削除まで、ファイルの読み書きに同期 fs を使います。
+macOS で libuv のワーカースレッドが応答しなくなると、非同期 fs の完了を待ったまま答えを通知できなくなるためです。
 
 終了コードは `0:作成・成功 / 2:不正な引数や状態 / 3:すでに存在 / 4:権限なし / 5:保存失敗 / 6:待ち受けの起動・継続失敗 / 7:待ち受けをSIGTERM・SIGINTで停止`。
 stdoutはタブ区切りで、openはopenId、putはanswerId・作成有無・by・日時とwaiterのalive/none、

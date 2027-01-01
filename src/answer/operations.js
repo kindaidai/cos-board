@@ -18,11 +18,11 @@ export const cleanNote=text=>{
 };
 const invalid=reason=>({code:'invalid',reason});
 const when=now=>new Date(now??Date.now()).toISOString();
-export async function identifyActor(cosRoot,id,session) {
+export async function identifyActor(cosRoot,id,session,{fs}={}) {
   if(!session)return {role:null,session:null};
-  const lead=VALID_ID.test(id??'') ? await readSafe(cosRoot,['tasks',id],'lead') : null;
+  const lead=VALID_ID.test(id??'') ? await readSafe(cosRoot,['tasks',id],'lead',{fs}) : null;
   if(lead?.kind==='text'&&lead.text.split(/\r?\n/)[0].trim()===session)return {role:'lead',session};
-  const cos=await readSafe(cosRoot,[],'cos.state');
+  const cos=await readSafe(cosRoot,[],'cos.state',{fs});
   return {role:cos.kind==='text'&&parseCosSession(cos.text)===session?'cos':null,session};
 }
 // 主担当を兼ねていても CoS として扱う（identifyActor は主担当を先に返す）。

@@ -6,6 +6,7 @@ import * as ops from '../src/answer/operations.js';
 import {readHeartbeat} from '../src/answer/store.js';
 import {heartbeatAlive} from '../src/answer/state.js';
 import {readSafe} from '../src/io/read-sources.js';
+import {syncFs} from '../src/io/fs-backend.js';
 import {waitForAnswers,nextSteps,receipt} from '../src/answer/wait.js';
 const status={ok:0,already:3,invalid:2,forbidden:4,storage:5};
 function parse(argv) {
@@ -35,7 +36,7 @@ function parse(argv) {
 }
 async function main(){
   const {command,id,ask,reason,cosRoot,options}=parse(process.argv.slice(2));
-  const actor=await ops.identifyActor(cosRoot,id,process.env.CLAUDE_CODE_SESSION_ID);
+  const actor=await ops.identifyActor(cosRoot,id,process.env.CLAUDE_CODE_SESSION_ID,command==='wait'?{fs:syncFs}:undefined);
   if(command!=='pending'&&!actor.role){console.error('呼び出し元に権限がありません');return 4;}
   const args={cosRoot,id,ask,actor,reason,request:options.request,choice:options.choice,note:options.note};
   if(command==='pending'){
