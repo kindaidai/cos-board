@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
+import {syncFs} from '../src/io/fs-backend.js';
 import {spawn} from 'node:child_process';
 import {join,resolve} from 'node:path';
 import {setup,question} from './answer-helpers.js';
@@ -54,17 +55,17 @@ test('J3 CLIは一覧と記録のI/O失敗を終了コード5とstderrで返す'
 test('J5 heartbeat書き込みは一時失敗から回復し、5回連続で終了する',async t=>{
  for(const permanent of [false,true])await t.test(String(permanent),async t=>{
   const {args,dir}=await setup(t);let attempts=0,loops=0;
-  mockFs(t,'rename',async(original,from,to)=>{if(to===join(dir,'wait.json')){attempts++;if(permanent||attempts<3)throw error();}return original(from,to);});
-  const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:signal(t)},{processInfo:async()=>info,alive:()=>++loops<12});
+  const backend={...syncFs,async rename(from,to){if(to===join(dir,'wait.json')){attempts++;if(permanent||attempts<3)throw error();}return syncFs.rename(from,to);}};
+  const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:signal(t)},{fs:backend,processInfo:async()=>info,alive:()=>++loops<12});
   assert.equal(result.code,6);if(permanent){assert.equal(attempts,5);assert.match(result.reason,/5/);}else{assert.equal(attempts,3);assert.match(result.reason,/プロセスが終了/);}
  });
 });
 test('J5 後始末の失敗は成功・失敗の終了コードを変えずstderr一行に出す',async t=>{
  for(const answered of [true,false])await t.test(String(answered),async t=>{
   const {args,dir}=await setup(t);await ops.openAsk(args);if(answered)await ops.putAnswer({...args,actor:{role:'cos',session:'cos-session'},choice:1});
-  mockFs(t,'unlink',async(original,path,...rest)=>{if(path===join(dir,'wait.json'))throw error();return original(path,...rest);});
+  const backend={...syncFs,async unlink(path,...rest){if(path===join(dir,'wait.json'))throw error();return syncFs.unlink(path,...rest);}};
   const messages=[];t.mock.method(console,'error',line=>messages.push(line));let loops=0;
-  const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:signal(t)},{processInfo:async()=>info,alive:()=>++loops<3});
+  const result=await waitForAnswers({...args,ownerPid:123,intervalMs:1,signal:signal(t)},{fs:backend,processInfo:async()=>info,alive:()=>++loops<3});
   assert.equal(result.code,answered?0:6);assert.equal(messages.length,1);assert.ok(!messages[0].includes('\n'));
  });
 });

@@ -5,7 +5,8 @@ import {parseSlackFeed} from '../parse/slack-feed.js';
 import { createHash } from 'node:crypto';
 import { readAskRecords, readHeartbeat } from '../answer/store.js';
 import { askState } from '../answer/state.js';
-import { lstat, open, readdir } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
+import { asyncFs } from './fs-backend.js';
 import { constants } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,47 +18,47 @@ import { COS_TASK_ID, STATE, REPORT, VALID_ID, VALID_ASK_NUMBER, VALID_ASK_FILE,
 
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const failure = error => error.code === 'ENOENT' ? {kind:'missing'} : {kind:'error',reason:String(error.message).replace(/[\r\n]+/g,' ')};
-async function checkDirectories(root, directories) {
+async function checkDirectories(root, directories, fs) {
   let directory = resolve(root);
   const checked = [];
   for (const part of ['', ...directories]) {
     directory = resolve(directory, part || '.');
-    const info = await lstat(directory);
+    const info = await fs.lstat(directory);
     if (info.isSymbolicLink() || !info.isDirectory()) throw new Error(directory+': 通常のディレクトリではありません');
     checked.push({path:directory,info});
   }
   return {directory,checked};
 }
-async function recheck(checked) {
+async function recheck(checked, fs) {
   for (const item of checked) {
-    const info = await lstat(item.path);
+    const info = await fs.lstat(item.path);
     if (info.isSymbolicLink() || !info.isDirectory() || !sameFile(info,item.info)) throw new Error(item.path+': 検査中にディレクトリが差し替わりました');
   }
 }
-export async function listSafe(root, directories, {throwIOErrors = false} = {}) {
+export async function listSafe(root, directories, {fs = asyncFs, throwIOErrors = false} = {}) {
   try {
-    const {directory,checked} = await checkDirectories(root,directories);
-    const names = await readdir(directory);
-    await recheck(checked);
+    const {directory,checked} = await checkDirectories(root,directories, fs);
+    const names = await fs.readdir(directory);
+    await recheck(checked, fs);
     return {kind:'list',names};
   } catch(error) {
     if(throwIOErrors && error.code && error.code!=='ENOENT')throw error;
     return failure(error);
   }
 }
-export async function readSafe(root, directories, filename, {maxBytes = Infinity, throwIOErrors = false, raw = false} = {}) {
+export async function readSafe(root, directories, filename, {fs = asyncFs, maxBytes = Infinity, throwIOErrors = false, raw = false} = {}) {
   try {
-    const {directory,checked:checkedDirectories} = await checkDirectories(root,directories);
+    const {directory,checked:checkedDirectories} = await checkDirectories(root,directories, fs);
     const path = resolve(directory, filename);
-    const info = await lstat(path);
+    const info = await fs.lstat(path);
     if (info.isSymbolicLink() || !info.isFile()) return {kind:'error',reason:`${path}: 通常のファイルではありません`};
     // 最終要素のsymlink・FIFOを防ぎ、親が途中で差し替わった場合も内容を読む前に拒否する。
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const file = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const opened = await file.stat();
       if (!opened.isFile() || !sameFile(opened, info)) return {kind:'error',reason:`${path}: 検査中にファイルが差し替わりました`};
-      await recheck(checkedDirectories);
-      const current = await lstat(path);
+      await recheck(checkedDirectories, fs);
+      const current = await fs.lstat(path);
       if (current.isSymbolicLink() || !current.isFile() || !sameFile(current, opened)) return {kind:'error',reason:`${path}: 検査中にファイルが差し替わりました`};
       if (opened.size > maxBytes) return {kind:'error',reason:path+': 大きすぎて読めません'};
       // サイズ検査後に伸びるファイルでも、上限を超えた本文は読み込まない。
