@@ -14,10 +14,23 @@ test('一覧を優先し、題・カードの要約・文字列以外を含め�
   assert.deepEqual([...boardMentionTexts(board)],['要約','問い','候補','確認','選択','本文','カード','下書き']);
 });
 
-test('応答には掲載した ID の名前だけを付ける',()=>{
-  const source={kind:'text',text:question.replace('質問','<@U1>')};
-  const cos={asks:{kind:'list',files:[{name:'1.md',source}]},records:[{number:1,error:null,
+function askWith(text){
+  const source={kind:'text',text:question.replace('質問',text)};
+  return {asks:{kind:'list',files:[{name:'1.md',source}]},records:[{number:1,error:null,
     open:{openId:'00000000-0000-4000-8000-000000000001',request:2,at:now.toISOString(),options:[]}}]};
+}
+
+test('101 種類の ID がある札でも名前の問い合わせは100件までに収める',()=>{
+  const ids=Array.from({length:101},(_,i)=>'U'+i);
+  const cos=askWith(ids.map(id=>'<@'+id+'>').join(' '));
+  let received;
+  const board=buildBoard({cos},now,{slackNames:ids=>{received=ids;return {};}});
+  assert.deepEqual(validateBoard(board),[]);
+  assert.deepEqual(received,ids.slice(0,100));
+});
+
+test('応答には掲載した ID の名前だけを付ける',()=>{
+  const cos=askWith('<@U1>');
   let received;
   const board=buildBoard({cos},now,{slackNames:ids=>{received=ids;return {U1:'例 太郎'};}});
   assert.deepEqual(received,['U1']);

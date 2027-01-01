@@ -87,6 +87,10 @@ async function saveEntries(directory,uid,entries){
 }
 
 const authErrors=new Set(['invalid_auth','not_authed','account_inactive','token_revoked','token_expired']);
+const idErrors=new Set(['user_not_found','users_not_found','user_not_visible','channel_not_found']);
+const temporaryErrors=new Set(['internal_error','fatal_error','service_unavailable','request_timeout']);
+const communicationFailure='通信または応答の読み取りに失敗しました';
+
 function retryDelay(response){
   const seconds=Number(response.headers?.get('Retry-After'));
   return (Number.isFinite(seconds)&&seconds>0?seconds:60)*1000;
@@ -102,15 +106,13 @@ async function fetchName(fetch,token,id){
   if(!response.ok)throw Error();
   const data=await response.json();
   if(data?.ok===false){
-    if(data.error==='ratelimited')return {retry:retryDelay(response)};
-    if(authErrors.has(data.error))return {auth:true};
-    return {missing:true};
+    const {error}=data;
+    return error==='ratelimited'?{error,retry:retryDelay(response)}:{error};
   }
   if(data?.ok!==true)throw Error();
   const user=data.user;
   const candidates=isUser?[user?.real_name,user?.profile?.real_name,user?.profile?.display_name,user?.name]:[data.channel?.name];
-  const name=candidates.find(v=>typeof v==='string'&&v.trim())?.trim();
-  return {name:validSlackName(name)?name:null};
+  return {name:candidates.map(v=>typeof v==='string'?v.trim():null).find(validSlackName)??null};
 }
 
 const day=86400000;
@@ -121,7 +123,8 @@ export async function createSlackNames({directory,config={},key=keychain,fetch=g
   const {keychainService,names={}}=config;
   const enabled=Boolean(keychainService||Object.keys(names).length);
   const logged=new Set();
-  function warn(reason){
+  function warn(reason,code){
+    if(typeof code==='string'&&/^[a-z_]{1,40}$/.test(code))reason+=' ('+code+')';
     if(logged.has(reason))return;
     logged.add(reason);
     try{log('Slack の名前: '+reason);}catch{}
@@ -142,9 +145,10 @@ export async function createSlackNames({directory,config={},key=keychain,fetch=g
   }
 
   let pending=null,lastStart=-Infinity,retryAt=0,failures=0;
-  function pause(reason){
+  const skippedUntil=new Map();
+  function pause(reason,code){
     retryAt=now()+delays[Math.min(failures++,delays.length-1)];
-    warn(reason);
+    warn(reason,code);
   }
   async function update(ids){
     let token;
@@ -158,17 +162,28 @@ export async function createSlackNames({directory,config={},key=keychain,fetch=g
         const result=await fetchName(fetch,token,id);
         if(result.retry){
           retryAt=now()+result.retry;
-          return warn('呼び出し回数の制限に達しました');
+          return warn('呼び出し回数の制限に達しました',result.error);
         }
-        if(result.auth)return pause('認証できません');
-        if(result.missing)warn('指定の ID の名前を取得できません');
-        const name=result.missing?entries.get(id)?.name??null:result.name;
+        let name=result.name;
+        if('error' in result){
+          const {error}=result;
+          if(authErrors.has(error))return pause('認証できません',error);
+          if(temporaryErrors.has(error))return pause(communicationFailure,error);
+          if(!idErrors.has(error)){
+            // 権限の不足や知らない失敗で、ほかの ID の取得まで止めない。
+            skippedUntil.set(id,now()+3600000);
+            warn('名前の読み取りを断られました',error);
+            continue;
+          }
+          warn('指定の ID の名前を取得できません',error);
+          name=entries.get(id)?.name??null;
+        }
         entries.set(id,{name,at:now()});
         changed=true;
       }
       failures=0;
     }catch{
-      pause('通信または応答の読み取りに失敗しました');
+      pause(communicationFailure);
     }finally{
       if(changed){
         trimEntries(entries);
@@ -181,9 +196,11 @@ export async function createSlackNames({directory,config={},key=keychain,fetch=g
     if(!keychainService||pending)return;
     const at=now();
     if(at<retryAt||at-lastStart<5000)return;
+    for(const [id,until] of skippedUntil)if(at>=until)skippedUntil.delete(id);
     const targets=new Set();
     for(const id of ids){
       if(!VALID_SLACK_NAME_ID.test(id)||id.startsWith('S')||Object.hasOwn(names,id))continue;
+      if(skippedUntil.has(id))continue;
       const entry=entries.get(id);
       if(entry&&at-entry.at<(entry.name===null?day:7*day))continue;
       targets.add(id);
@@ -195,5 +212,10 @@ export async function createSlackNames({directory,config={},key=keychain,fetch=g
       .catch(()=>warn('取得処理に失敗しました'))
       .finally(()=>{pending=null;});
   }
-  return {enabled,lookup,request,idle:()=>pending??Promise.resolve()};
+  function resolve(ids){
+    if(!enabled)return null;
+    request(ids);
+    return lookup(ids);
+  }
+  return {enabled,lookup,request,resolve,idle:()=>pending??Promise.resolve()};
 }

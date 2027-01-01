@@ -108,3 +108,21 @@ test('一覧は設定に従い、開いた詳細には名前だけの更新が�
   assert.equal(mentions(nodes['detail-body'])[0],detail);
   assert.equal(detail.dataset.slackLabel,'@例');
 });
+
+test('地の文の *<@U000001>* には名前だけを付ける',()=>{
+  const root=render('宛先は *<@U000001>* です');
+  decorateMentions(root,{document,names});
+  const [user]=mentions(root);
+  assert.equal(user.dataset.slackLabel,'@例 太郎');
+  assert.equal(user.dataset.slackNote,undefined);
+});
+
+test('詳細の回答欄の選択肢ボタンに名前が付く',async t=>{
+  const {nodes,data,poll}=await showBoard(t,{turns:[row(1)]});
+  data.slackNames=names;
+  data.cosAsks.asks[0].choices=[{id:1,text:'<@U000001> に頼む'}];
+  await poll();
+  buttons(nodes.turns).find(b=>b.textContent==='答える').click();
+  const choice=buttons(nodes['answer-form']).find(b=>b.textContent.includes('<@U000001>'));
+  assert.deepEqual(mentions(choice).map(n=>n.dataset.slackLabel),['@例 太郎']);
+});

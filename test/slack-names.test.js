@@ -47,7 +47,7 @@ test('設定がなければ無効、不正な項目だけを値を出さずに�
 test('控えを再利用し、見つからない ID は24時間、名前は7日で更新する',async t=>{
   const {options,clock,keys,calls,responses,path}=await setup(t);
   const ids=['S1','S2','U2','C1','W1','G1'];
-  responses.push(failure('missing_scope'),user,{ok:true,channel:{name:'general'}});
+  responses.push(failure('channel_not_found'),user,{ok:true,channel:{name:'general'}});
   const store=await createSlackNames(options);
   assert.equal(store.enabled,true);
   await run(store,ids);
@@ -88,6 +88,14 @@ test('不正な取得名を除き、空欄はプロフィール、ユーザー�
   const ids=['U3','U4','U5','U6','U7','U8'];
   await run(store,ids);
   assert.deepEqual(store.lookup(ids),{U6:'例',U7:'表示',U8:'代替'});
+});
+
+test('使えない名前の欄は飛ばし、次の欄の名前を使う',async t=>{
+  const {options,responses}=await setup(t);
+  const store=await createSlackNames(options);
+  responses.push({ok:true,user:{real_name:'a'.repeat(81),profile:{real_name:'a\u202eb',display_name:' 表示 '},name:'代替'}});
+  await run(store);
+  assert.deepEqual(store.lookup(['U1']),{U1:'表示'});
 });
 
 test('認証・通信の失敗で後続を止め、間隔を延ばし、旧名とログの機密を守る',async t=>{
@@ -193,4 +201,96 @@ test('途中の認証失敗でも先に得た名前は保存し、成功した�
   clock.at+=30000;await run(store,['U4']);
   assert.equal(calls.length,5);
   assert.deepEqual(store.lookup(['U4']),{U4:'例 太郎'});
+});
+
+test('resolve は取得を始め、次回は名前を返す',async t=>{
+  const {options}=await setup(t);
+  const {resolve,idle}=await createSlackNames(options);
+  assert.deepEqual(resolve(['U1']),{});
+  await idle();
+  assert.deepEqual(resolve(['U1']),{U1:'例 太郎'});
+});
+
+test('無効な resolve は null を返す',async t=>{
+  const {options}=await setup(t);
+  const {resolve}=await createSlackNames({...options,config:{}});
+  assert.equal(resolve(['U1']),null);
+});
+
+test('ID 固有の失敗だけを名前なしとして控える',async t=>{
+  const {options,responses,path,logs}=await setup(t);
+  const errors=['user_not_found','users_not_found','user_not_visible','channel_not_found'];
+  responses.push(...errors.map(failure));
+  const ids=['U1','U3','W1','C1'];
+  await run(await createSlackNames(options),ids);
+  assert.deepEqual(JSON.parse(await readFile(path,'utf8')).entries,
+    Object.fromEntries(ids.map(id=>[id,{name:null,at:0}])));
+  for(const code of errors)assert.ok(logs.some(line=>line.includes(code)),code);
+});
+
+test('権限不足と知らない失敗は控えを変えず次へ進み、その ID だけを1時間見送る',async t=>{
+  const {options,clock,calls,responses,path,logs}=await setup(t);
+  const store=await createSlackNames(options);
+  await run(store);
+  clock.at=7*day;
+  const ids=['U1','U3','W1','C1'];
+  const errors=['missing_scope','no_permission','access_denied','unknown_example'];
+  responses.push(...errors.map(failure),user);
+  await run(store,[...ids,'U4']);
+  assert.deepEqual(JSON.parse(await readFile(path,'utf8')).entries,
+    {U1:{name:'例 太郎',at:0},U4:{name:'例 太郎',at:7*day}});
+  for(const code of errors)assert.ok(logs.some(line=>line.includes(code)),code);
+  clock.at+=5000;await run(store,[...ids,'U5']);
+  assert.equal(calls.length,7);
+  assert.match(calls.at(-1)[0],/user=U5$/);
+  clock.at=7*day+3600000-1;await run(store,ids);
+  assert.equal(calls.length,7);
+  clock.at++;await run(store,ids);
+  assert.equal(calls.length,11);
+});
+
+test('権限不足でも再起動後はすぐ取り直す',async t=>{
+  const {options,responses,path}=await setup(t);
+  responses.push(failure('missing_scope'));
+  await run(await createSlackNames(options));
+  await assert.rejects(readFile(path),{code:'ENOENT'});
+  const again=await createSlackNames(options);
+  await run(again);
+  assert.deepEqual(again.lookup(['U1']),{U1:'例 太郎'});
+});
+
+test('一時的な失敗は後続を止め、控えを変えず30秒から5分まで待つ',async t=>{
+  const {options,responses,clock,calls,path,logs}=await setup(t);
+  const store=await createSlackNames(options);
+  await run(store);
+  clock.at=7*day;
+  for(const [code,seconds] of [['internal_error',30],['fatal_error',60],['service_unavailable',120],
+    ['request_timeout',300]]){
+    responses.push(failure(code));
+    const before=calls.length;
+    await run(store,['U1','U3']);
+    assert.equal(calls.length,before+1);
+    assert.deepEqual(JSON.parse(await readFile(path,'utf8')).entries.U1,{name:'例 太郎',at:0});
+    assert.ok(logs.some(line=>line.includes(code)),code);
+    clock.at+=seconds*1000-1;await run(store,['U3']);
+    assert.equal(calls.length,before+1);
+    clock.at++;
+  }
+  await run(store);
+  assert.equal(calls.length,6);
+});
+
+test('ログには安全な形式のエラーコードだけを添える',async t=>{
+  const {options,responses,logs,clock}=await setup(t);
+  const store=await createSlackNames(options);
+  for(const error of ['invalid_auth','ratelimited','a'.repeat(40),'a'.repeat(41),'fake-token 例 太郎',['secret']]){
+    responses.push({...failure(error),body:'架空の本文'});
+    await run(store);
+    clock.at+=3600000;
+  }
+  const text=logs.join('\n');
+  assert.match(text,/invalid_auth/);
+  assert.match(text,/ratelimited/);
+  assert.match(text,/a{40}/);
+  assert.doesNotMatch(text,/a{41}|fake-token|例 太郎|secret|架空の本文/);
 });
