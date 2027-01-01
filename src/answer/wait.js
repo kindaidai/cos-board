@@ -3,7 +3,7 @@ import {promisify} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import {syncFs} from '../io/fs-backend.js';
 import {join,basename} from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
+import {setTimeout as delay,setImmediate as yieldToLoop} from 'node:timers/promises';
 import {checkWritable,readHeartbeat,readAskRecords} from './store.js';
 import {askState} from './state.js';
 import {identifyActor} from './operations.js';
@@ -120,6 +120,9 @@ export async function waitForAnswers(args,deps={}) {
           await pause();continue;
         }
       }
+      // 同期 fs の間は停止要求のハンドラーが動かないので、通知の前にイベントループへ戻す。
+      // ps の完了から続く回は、1 回目の setImmediate がシグナルの受け取りより先に動くので 2 回戻す。
+      await yieldToLoop();await yieldToLoop();
       if(args.signal?.aborted)return stopped();
       const answers=records.filter(r=>askState(r)==='answered'&&!r.ambiguous&&['board','cos'].includes(r.answer.by));
       if(answers.length)return {code:0,stdout:answers.map(r=>`answer\t${args.id}\t${r.number}\t${r.answer.answerId}\n${nextSteps(args.id,r.number,r.answer.answerId)}`).join('')};
